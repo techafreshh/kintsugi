@@ -113,6 +113,8 @@ describe("static export contract", () => {
   it("copies the web export into dist/public and adds a root start script", () => {
     expect(rootPkg.scripts?.postbuild).toContain("apps/web/out");
     expect(rootPkg.scripts?.postbuild).toContain("dist/public");
+    // A fresh copy per build: stale export files must never linger in dist/public.
+    expect(rootPkg.scripts?.postbuild).toContain("rm -rf dist/public");
     expect(rootPkg.scripts?.start).toContain("dist/src/receiver/app.js");
   });
 

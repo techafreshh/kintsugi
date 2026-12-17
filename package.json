@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "npm run build -w @kintsugi/shared && npm run build -w @kintsugi/core && npm run build -w @kintsugi/server && npm run build -w @kintsugi/web && npm run build -w @kintsugi/runner && tsc -p tsconfig.build.json",
-    "postbuild": "mkdir -p dist/public && cp -r apps/web/out/. dist/public/",
+    "postbuild": "rm -rf dist/public && mkdir -p dist/public && cp -r apps/web/out/. dist/public/",
     "start": "node dist/src/receiver/app.js",
     "start:api": "node apps/server/dist/main.js",
     "start:web": "npm run start -w @kintsugi/web",
