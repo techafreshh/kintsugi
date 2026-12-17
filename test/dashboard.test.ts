@@ -11,11 +11,11 @@ afterEach(() => {
 });
 
 /** Fresh store-backed app per test so suites never share rows. */
-function makeApp(env: Record<string, string> = {}): { app: Hono; store: Store } {
+function makeApp(env: Record<string, string> = {}, webRoots: string[] = []): { app: Hono; store: Store } {
   const settings = loadSettings({ ...process.env, ...env });
   const store = openStore(":memory:");
   openStores.push(store);
-  return { app: createApp({ store, settings }), store };
+  return { app: createApp({ store, settings, webRoots }), store };
 }
 
 const workflowBefore = {
@@ -43,11 +43,11 @@ function seedDiffEvent(store: Store, eventId = "evt-diff"): void {
   });
 }
 
-describe("GET / dashboard page", () => {
+describe("GET /dashboard legacy htmx page", () => {
   it("contains Metrics, Events, and a feed pill container", async () => {
     const { app, store } = makeApp();
     store.insertEvent({ executionId: "fresh-1", payload: { ok: true } });
-    const res = await app.request("/");
+    const res = await app.request("/dashboard");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
@@ -58,10 +58,20 @@ describe("GET / dashboard page", () => {
 
   it("renders an explicit empty block when no events exist", async () => {
     const { app } = makeApp();
-    const html = await (await app.request("/")).text();
+    const html = await (await app.request("/dashboard")).text();
     expect(html).toContain('<div id="feed');
     const feed = await (await app.request("/dashboard/feed")).text();
     expect(feed).toContain("no events");
+  });
+
+  it("no longer serves the htmx page at GET /", async () => {
+    const { app } = makeApp();
+    const res = await app.request("/");
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const body = await res.text();
+    expect(body).not.toContain("kintsugi dashboard");
+    expect(body).not.toContain("htmx");
   });
 });
 
@@ -111,7 +121,7 @@ describe("dashboard token round-trip", () => {
   it("embeds data-token and gates Approve via the Bearer header", async () => {
     const { app, store } = makeApp({ DASHBOARD_TOKEN: "s3cret" });
     store.insertEvent({ executionId: "evt-gate", payload: {} });
-    const index = await (await app.request("/")).text();
+    const index = await (await app.request("/dashboard")).text();
     expect(index).toContain('data-token="s3cret"');
     const detail = await (await app.request("/dashboard/events/evt-gate")).text();
     expect(detail).toContain("Approve");

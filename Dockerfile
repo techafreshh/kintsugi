@@ -1,6 +1,6 @@
 # Kintsugi demo image (issue #22): one image, multiple commands.
 #   docker build -t kintsugi:latest .
-#   docker run kintsugi:latest kintsugi api       # receiver dashboard + webhook API
+#   docker run kintsugi:latest kintsugi api       # receiver: v2 web shell at / + legacy /dashboard + webhook API
 #   docker run kintsugi:latest kintsugi worker    # repair-loop poller
 #   docker run kintsugi:latest mock-upstream      # chaos mock upstream
 # The default command serves the API; docker-compose.yml overrides it per service.
@@ -28,7 +28,6 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY runner/package.json runner/
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/public ./public
 RUN npm ci --omit=dev --workspaces=false \
  && chmod +x dist/src/cli.js dist/src/mockupstream/app.js \
  && ln -s /app/dist/src/cli.js /usr/local/bin/kintsugi \

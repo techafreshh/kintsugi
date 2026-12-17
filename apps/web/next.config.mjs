@@ -2,6 +2,11 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Static export: the legacy receiver hosts apps/web/out (copied to
+  // dist/public by the root postbuild) at `/`, and serve-export.mjs serves
+  // the same directory for `npm run start:web`.
+  output: "export",
+  trailingSlash: true,
   // `next dev` otherwise writes AGENTS.md blocks into apps/web; this repo owns
   // its root AGENTS.md, so disable both generators to keep the tree clean.
   agentRules: false,

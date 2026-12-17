@@ -12,7 +12,7 @@ Built for a global AI hackathon.
 
 n8n workflows fail at 3am for boring, repeatable reasons — a renamed API field, a transient 429, a hand edit that broke a Code node. Kintsugi exists to close that loop automatically: every failed execution is captured, diagnosed, patched, and sandbox-verified before a human ever looks at it, with low-risk fixes promoted on their own and anything destructive parked for approval. The golden seam is the point — the repair should be visible, reviewable, and reversible.
 
-Verified runtime: Node 22, `npm ci && npm run build && node dist/src/receiver/app.js`, readiness probe `GET /healthz`.
+Verified runtime: Node 22, `npm ci && npm run build && node dist/src/receiver/app.js` (or `npm start`), readiness probe `GET /healthz`. `GET /` serves the v2 web shell (static export built from `apps/web`); the legacy htmx dashboard lives at `GET /dashboard`.
 
 ## Quickstart
 
@@ -37,6 +37,7 @@ The repo is an npm workspace: `packages/shared` (framework-free contracts), `pac
 - `npm run migrate` applies pending SQL files in `apps/server/migrations` in order, records them in `schema_migrations`, and reports pending count (idempotent: a second run prints `applied 0 migration(s), 0 pending migrations`).
 - `npm run start:api` serves the v2 API on `PORT` (default `8080`); `GET /healthz` returns `200 {"ok":true}` without touching Postgres.
 - `npm run dev:web` (alias `npm run dev`) serves the Next.js app shell on `PORT` (default `3000`) at `/` with the inbox-first navigation (Overview, Failures, Instances, Audit, Reports, Settings). The web origin also answers the non-UI readiness probe `GET /healthz` → `200 {"ok":true}`.
+- `npm run build` exports the web app statically into `dist/public/`, which the receiver (`node dist/src/receiver/app.js`, `kintsugi api`, `npm start`) hosts at `/` alongside the v1 JSON API — so the receiver port itself shows the v2 shell (with `/dashboard` keeping the legacy htmx page). `npm run start:web` serves the same export standalone via `apps/web/scripts/serve-export.mjs`.
 - UI stack: Tailwind CSS v4 + coss (shadcn family) primitives in `apps/web/components/ui/`, recorded in `docs/UI_LIBRARY.md`; `DESIGN.md` is the visual source of truth and `AGENTS.md` records folder responsibilities and budgets.
 
 ## Architecture
@@ -82,7 +83,8 @@ How it works: every failed execution lands in the store via `POST /error-hook`. 
 | `POST` | `/repair-events/:id/reject` | Reject the parked fix; token-gated |
 | `POST` | `/repair-events/:id/revert` | Restore the baseline snapshot; token-gated |
 | `POST` | `/telegram/webhook` | Telegram approval callbacks; `200 {"ok":true}` on valid updates (400 on malformed JSON; orchestrator failures still answer 200 so Telegram does not retry) |
-| `GET` | `/` | Live server-rendered htmx dashboard (`renderIndex`): metrics chips, event feed, detail pane; static assets in `public/` still serve alongside it |
+| `GET` | `/` | v2 Next.js web shell (static export served from `dist/public` / `apps/web/out`): inbox-first Overview plus the nav routes; `GET /healthz` still wins as `200 {"ok":true}` |
+| `GET` | `/dashboard` | Legacy server-rendered htmx dashboard (`renderIndex`): metrics chips, event feed, detail pane |
 | `GET` | `/dashboard/feed` | Feed fragment: one status-pill per event, htmx-swapped into the dashboard (`renderFeed`; `no events yet` when empty) |
 | `GET` | `/dashboard/events/:id` | Detail fragment: diagnosis, side-by-side workflow diff, verification log, agent-trace timeline, Approve/Reject/Revert buttons (`renderDetail`; unknown id → `404`) |
 
@@ -90,7 +92,9 @@ Contract notes: unknown routes return JSON `404` (never 5xx); malformed JSON bod
 
 ## Dashboard
 
-`GET /` serves the live server-rendered htmx dashboard (`renderIndex` in `src/receiver/dashboard.ts`, wired in `createApp`): metrics chips (totals by status and tier), an event feed of status pills, and a detail pane. The feed auto-loads from `GET /dashboard/feed`, and clicking a pill swaps in `GET /dashboard/events/:id` — diagnosis text, side-by-side before/after workflow diff, sandbox verification log, per-event agent-trace timeline (from `llm_traces`), and Approve/Reject/Revert buttons that POST to the token-gated action endpoints.
+`GET /` on the receiver port serves the v2 web shell: the static Next.js export of `apps/web` (built by `npm run build` into `dist/public/`, override with `KINTSUGI_WEB_ROOT`) with the inbox-first Overview and the Overview / Failures / Instances / Audit / Reports / Settings navigation. The web shell is dark-theme Tailwind CSS v4 + coss primitives; see `DESIGN.md`.
+
+The legacy server-rendered htmx dashboard stays supported at `GET /dashboard` (`renderIndex` in `src/receiver/dashboard.ts`, wired in `createApp`): metrics chips (totals by status and tier), an event feed of status pills, and a detail pane. The feed auto-loads from `GET /dashboard/feed`, and clicking a pill swaps in `GET /dashboard/events/:id` — diagnosis text, side-by-side before/after workflow diff, sandbox verification log, per-event agent-trace timeline (from `llm_traces`), and Approve/Reject/Revert buttons that POST to the token-gated action endpoints.
 
 > [!NOTE]
 > The feed and dashboard fragment routes are publicly viewable. Only the approve/reject/revert mutations require `Authorization: Bearer <token>` matching `DASHBOARD_TOKEN` when it is set (unset means open for local use).
@@ -139,6 +143,7 @@ Every variable is optional: unset (or blank) disables the feature that uses it, 
 | `TELEGRAM_NOTIFIER_ENABLED` | off | Opt-in Tier-2 approval cards. Only the exact value `true` (trimmed, case-insensitive) enables sends; anything else keeps the notifier off with zero outbound calls. |
 | `TELEGRAM_API_BASE_URL` | built-in `https://api.telegram.org` | Override for tests pointing at a stub server. |
 | `KINTSUGI_DB_PATH` | `kintsugi.db` in the working directory | SQLite file for repair events, snapshots, decisions, LLM traces, and metrics. Use `:memory:` only for scratch/testing. |
+| `KINTSUGI_WEB_ROOT` | `dist/public`, then `apps/web/out` | Static web-export root the receiver hosts at `/`; blank falls through to the built-output defaults, nonexistent directories are ignored. |
 | `N8N_BASE_URL` | unset (n8n flows off) | n8n instance root URL (the client appends `/api/v1`); both this and `N8N_API_KEY` blank keeps every n8n-backed flow off. |
 | `N8N_API_KEY` | unset (n8n flows off) | n8n API key sent as `X-N8N-API-KEY` on every client request. |
 | `TINYFISH_API_KEY` | unset (search off) | TinyFish search credentials; unset (or blank) keeps diagnose enrichment offline with zero outbound search calls. |
@@ -152,7 +157,7 @@ Every variable is optional: unset (or blank) disables the feature that uses it, 
 - Credential redaction (`src/security/redact.ts`): secret-shaped strings (JWTs, provider keys, `Bearer` values, `password=`/`token=`/`apiKey=` assignments) become `[REDACTED]`; every `credentials` key is dropped from workflow views sent to the LLM, snapshots, or the dashboard. Credentials are never read, exported, or modified.
 - Secrets live in `.env` only (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `N8N_API_KEY`, `TELEGRAM_BOT_TOKEN`); never logged, never committed. `.gitignore` and `.dockerignore` both exclude `.env`, databases, and runtime data.
 - Sandbox safety: HTTP-node hosts are checked against an egress allowlist (warn-only finding on the result); the sandbox workflow copy is deleted after verification unless explicitly kept.
-- Dashboard/API auth: the live `GET /` page and the feed/detail fragment endpoints are publicly viewable; approve, reject, and revert require `DASHBOARD_TOKEN` when set.
+- Dashboard/API auth: the web shell at `GET /`, the legacy dashboard at `GET /dashboard`, and the feed/detail fragment endpoints are publicly viewable; approve, reject, and revert require `DASHBOARD_TOKEN` when set.
 - Patches are applied by code and validated: only affected nodes, only resolvable paths, exact-diff check — unrelated-node edits are rejected.
 
 ## Search
@@ -169,7 +174,7 @@ Opt-in web-search enrichment for hard diagnoses (evidence only — it never chan
 One image (`kintsugi:latest`), multiple commands:
 
 - `docker build -t kintsugi:latest .` — builds from Node 22 (builder) to `node:22-slim` (runner).
-- `docker run kintsugi:latest kintsugi api` — receiver dashboard + webhook API (the default command).
+- `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
 - `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
 - `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
 
@@ -187,7 +192,7 @@ All kintsugi services read the same optional `.env` file (a missing file is fine
 
 One binary, four subcommands (`src/cli.ts`, `bin/kintsugi`):
 
-- `kintsugi api` — serve the receiver dashboard + webhook API (mirrors `node dist/src/receiver/app.js`).
+- `kintsugi api` — serve the v2 web shell at `/`, the legacy dashboard at `/dashboard`, and the webhook API (mirrors `node dist/src/receiver/app.js` and `npm start`).
 - `kintsugi worker` — run the repair-loop poller until `SIGINT`/`SIGTERM`.
 - `kintsugi fix <event-id>` — inline single-event repair: runs the full repair turn for one stored event and prints a verdict report; exit `0` when the turn completes, `1` on error.
 - `kintsugi seed-demo` — install the demo workflows into the configured n8n; prints exactly two lines to stdout (`demo <id>`, `error-trigger <id>`) and exits `0`. Missing n8n configuration exits `2` with a message on stderr.
