@@ -104,10 +104,13 @@ function waitForListen(child: ChildProcess, needle: string): Promise<void> {
 }
 
 describe("static export contract", () => {
-  it("configures Next.js for a trailing-slash static export", () => {
+  it("configures Next.js for a trailing-slash static export without redirecting dev /healthz", () => {
     const config = read("apps/web/next.config.mjs");
     expect(config).toMatch(/output:\s*["']export["']/);
     expect(config).toContain("trailingSlash: true");
+    // Dev/preview readiness probes hit /healthz directly; a 308 to /healthz/
+    // leaves the visual tour with zero captureable routes.
+    expect(config).toContain("skipTrailingSlashRedirect: true");
   });
 
   it("copies the web export into dist/public and adds a root start script", () => {
