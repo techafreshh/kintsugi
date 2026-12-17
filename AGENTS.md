@@ -15,7 +15,7 @@ API, Next.js app). Read this before editing.
 | `apps/server/src/api/` | HTTP route handlers (one file per domain; `/healthz` lives in `health.ts`). |
 | `apps/server/src/db/` | Postgres pool, migration runner, and migrate CLI wiring. No SQL in route handlers. |
 | `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`), applied by `npm run migrate` and recorded in `schema_migrations`. |
-| `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`. |
+| `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`; `healthz/route.ts` is the non-UI readiness mirror (`{"ok":true}`). |
 | `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
 | `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
 | `apps/web/lib/` | Framework-neutral helpers (`cn()`). |
@@ -48,7 +48,7 @@ npm test                # vitest run (unit + static contracts + e2e)
 npx tsc --noEmit        # typecheck whole repo
 npm run migrate         # apply pending Postgres migrations (idempotent)
 npm run start:api       # v2 API on PORT (default 8080); GET /healthz -> {"ok":true}
-npm run dev:web         # Next.js dev server (PORT, default 3000) at /
+npm run dev:web         # Next.js dev server (PORT, default 3000) at /    (alias: npm run dev)
 docker compose up -d db # Postgres 16 on 127.0.0.1:5432
 ```
 

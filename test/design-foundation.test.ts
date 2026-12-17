@@ -53,6 +53,8 @@ describe("v2 workspace shape", () => {
     expect(rootPkg.scripts?.["start:api"]).toContain("apps/server/dist/main.js");
     expect(rootPkg.scripts?.["dev:web"]).toContain("@kintsugi/web");
     expect(rootPkg.scripts?.migrate).toContain("apps/server/dist/db/migrate-cli.js");
+    expect(rootPkg.scripts?.dev).toContain("dev:web");
+    expect(rootPkg.scripts?.["start:web"]).toContain("@kintsugi/web");
   });
 
   it("keeps the legacy receiver runtime and package bins intact", () => {
@@ -146,6 +148,21 @@ describe("design foundation docs and UI config", () => {
     expect(design).toMatch(/no brand accent/i);
     expect(design).toContain("360px");
     expect(design).toMatch(/^## Do \/ Don't/m);
+  });
+
+  it("DESIGN.md carries every UI-contract section heading", () => {
+    for (const heading of [
+      "## Visual direction",
+      "## Color tokens",
+      "## Typography",
+      "## Layout and spacing",
+      "## Components",
+      "## Motion",
+      "## Responsive behavior",
+      "## Do / Don't",
+    ]) {
+      expect(design, heading).toContain(heading);
+    }
   });
 
   it("AGENTS.md records folder responsibilities, dependency direction, commands, and budget", () => {
@@ -253,6 +270,19 @@ describe("web shell, navigation, and states", () => {
     for (const route of ["page", "failures/page", "instances/page", "audit/page", "reports/page", "settings/page"]) {
       expect(existsSync(`apps/web/app/${route}.tsx`), route).toBe(true);
     }
-    expect(existsSync("apps/web/app/healthz")).toBe(false);
+  });
+
+  it("serves a non-UI /healthz route handler on the web origin", () => {
+    expect(existsSync("apps/web/app/healthz/route.ts")).toBe(true);
+    expect(existsSync("apps/web/app/healthz/page.tsx")).toBe(false);
+    const route = read("apps/web/app/healthz/route.ts");
+    expect(route).toContain("Response.json({ ok: true })");
+    expect(route).not.toContain("@kintsugi/shared");
+  });
+
+  it("allows screenshot dev origins in next.config.mjs", () => {
+    const config = read("apps/web/next.config.mjs");
+    expect(config).toContain("allowedDevOrigins");
+    expect(config).toContain("127.0.0.1");
   });
 });

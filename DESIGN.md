@@ -4,7 +4,7 @@ Source of truth for the Kintsugi web UI (v2). Read this before any UI change;
 it is derived from the product's repair-operator workflow, never from an
 external brand. `apps/web/app/globals.css` mirrors these tokens.
 
-## Direction
+## Visual direction
 
 - **Dark, precise, technical.** An operator's control room: quiet near-black
   surfaces, thin borders, compact data, nothing decorative.
@@ -62,21 +62,14 @@ radius, `xl` = radius+4px. No token outside this table is introduced ad hoc.
 - Numeric KPI values and table columns use `tabular-nums`.
 - Use the ellipsis character `…` in loading copy ("Loading…").
 
-## Spacing & layout
+## Layout and spacing
 
 - 4px spacing grid: Tailwind's default `--spacing` (4px) is the only rhythm.
   Common steps: 4 / 8 / 12 / 16 / 24 / 32px.
-- Max content width `1440px`, centered. Page padding 16px on mobile, 32px on
-  desktop.
-- **App shell:** at `md` and up, a 224px (`14rem`) left rail holds the brand
-  and stacked primary nav; content sits right. Below `md`, the brand and a
-  wrapping chip nav stack above content. All grid/flex children carry
-  `min-w-0`; never a fixed-width card; long JSON/code scrolls inside its own
-  container (`overflow-x-auto`), never the page.
+- Max content width `1440px`, centered.
 - **Primary navigation (exact labels, fixed order):** Overview (`/`),
   Failures (`/failures`), Instances (`/instances`), Audit (`/audit`),
   Reports (`/reports`), Settings (`/settings`).
-- The shell must not overflow horizontally at 360px or 390px.
 
 ## Components
 
@@ -117,6 +110,19 @@ Every data surface ships four visible states:
   transitions disabled). Never use `transition: all`; list properties.
 - No dropdown/modal/page-swap transitions are required by the shell. Future
   motion follows the transitions-dev snippets with their built-in guards.
+
+## Responsive behavior
+
+- **Breakpoint:** `md` (768px). At `md` and up, a 224px (`14rem`) left rail
+  holds the brand and stacked primary nav; content sits right. Below `md`, the
+  brand and a wrapping chip nav stack above content.
+- Page padding 16px on mobile, 32px on desktop (`md` and up).
+- All grid/flex children carry `min-w-0`; never a fixed-width card. Long
+  JSON/code scrolls inside its own container (`overflow-x-auto`), never the
+  page.
+- The shell must not overflow horizontally at 360px or 390px; verified at
+  1280×720 desktop, 390×844 and 360×800 mobile with no horizontal page
+  overflow.
 
 ## Accessibility & interaction
 
