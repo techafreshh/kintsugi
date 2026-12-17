@@ -1,0 +1,25 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "apps/web/app/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "apps/web/components",
+    "utils": "apps/web/lib/utils",
+    "ui": "apps/web/components/ui",
+    "lib": "apps/web/lib",
+    "hooks": "apps/web/hooks"
+  },
+  "registries": {
+    "@coss": "https://raw.githubusercontent.com/cosscom/ui/main/apps/ui/public/r/{name}.json",
+    "@efferd": "https://efferd.com/r/{style}/{name}.json",
+    "@beui": "https://beui.dev/r/{name}.json"
+  }
+}

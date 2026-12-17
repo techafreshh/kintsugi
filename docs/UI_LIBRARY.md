@@ -1,0 +1,58 @@
+# UI library ledger
+
+Project UI stack for the v2 web app (`apps/web`): Next.js 16 App Router +
+React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
+
+## Tailwind CSS v4 (chosen 2026-12-17, issue #84)
+
+- Why: the factory React/Next stack requires Tailwind CSS as the styling
+  foundation and the shadcn-family components are written against Tailwind v4.
+- Installed: `tailwindcss@^4.3.5`, `@tailwindcss/postcss@^4.3.5` in
+  `apps/web/package.json`; PostCSS plugin in `apps/web/postcss.config.mjs`;
+  `@import "tailwindcss"` in `apps/web/app/globals.css`.
+- Theme: DESIGN.md tokens mapped through `@theme inline` in
+  `apps/web/app/globals.css`; no remote fonts, `html` is `color-scheme: dark`.
+
+## coss (shadcn family primitives, chosen 2026-12-17, issue #84)
+
+- Why: React 19 + Tailwind v4 needs Base UI–backed accessible primitives with
+  a shadcn-compatible API; coss is the approved inner-component library.
+- Registry: `"@coss": "https://raw.githubusercontent.com/cosscom/ui/main/apps/ui/public/r/{name}.json"`
+  in both repo-root `components.json` and `apps/web/components.json`.
+- Installed (`npx shadcn@latest add @coss/<name>` shape; registry JSONs
+  fetched from the same URLs and vendored under `apps/web/components/ui/` with
+  imports rewritten to `@/lib/utils` and `@/components/ui/spinner`):
+  - `button` (+ transitive `spinner`)
+  - `card`
+  - `badge`
+  - `skeleton`
+  - `alert`
+- Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
+  `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
+  `lucide-react@^1.93.0` in `apps/web/package.json`.
+- Theme: wired to DESIGN.md tokens (`--radius: 0.5rem`, dark semantic colors,
+  system sans UI + mono execution data); coss semantic `info`/`success`/
+  `warning`/`destructive` tokens set explicitly from DESIGN.md.
+- Rule reminder: one component, one library source; never mix libraries inside
+  one component.
+
+## efferd (blocks registry, configured 2026-12-17, issue #84)
+
+- Why: configured now for future page-section blocks; no efferd blocks are
+  installed in the walking skeleton.
+- Registry template: `"@efferd": "https://efferd.com/r/{style}/{name}.json"` in
+  both `components.json` files (free blocks only; no Pro blocks, no token).
+
+## beUI (motion registry, configured 2026-12-17, issue #84)
+
+- Why: configured for future animated components; no beUI components are
+  installed in the walking skeleton.
+- Registry template: `"@beui": "https://beui.dev/r/{name}.json"` in both
+  `components.json` files.
+
+## @ui-sdk behavior layer
+
+- Not installed: no custom composite widget exists in the walking skeleton;
+  the five standard coss primitives cover the shell and its states. React 19+
+  is present, so a future custom widget may add exact-pinned `@ui-sdk/core` +
+  `@ui-sdk/react` per the ui skill and record it here as a behavior layer.

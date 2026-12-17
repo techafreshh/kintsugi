@@ -1,0 +1,15 @@
+/** Primary navigation contract (issue #84): exact labels and order. */
+export interface NavItem {
+  label: string;
+  href: string;
+  description: string;
+}
+
+export const NAV_ITEMS: readonly NavItem[] = [
+  { label: "Overview", href: "/", description: "Failure inbox and repair activity" },
+  { label: "Failures", href: "/failures", description: "Open failure queue" },
+  { label: "Instances", href: "/instances", description: "Connected n8n instances" },
+  { label: "Audit", href: "/audit", description: "Every automated decision" },
+  { label: "Reports", href: "/reports", description: "Weekly health summaries" },
+  { label: "Settings", href: "/settings", description: "Workspace configuration" },
+];
