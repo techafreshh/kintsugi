@@ -29,6 +29,16 @@ Verified runtime: Node 22, `npm ci && npm run build && node dist/src/receiver/ap
 8. `docker compose --profile dev up --build`
    - All-in-one demo instead of steps 4-7: receiver API, worker, mock upstream, plus n8n.
 
+## Workspace baseline (v2)
+
+The repo is an npm workspace: `packages/shared` (framework-free contracts), `packages/core` (pure domain modules, with legacy `src/` paths re-exported as shims), `apps/server` (v2 API + Postgres migrations), `apps/web` (Next.js App Router shell), and `runner` (background jobs). The legacy v1 receiver, CLI, dashboard, and tests stay supported unchanged.
+
+- `docker compose up -d db` starts Postgres 16 on `127.0.0.1:5432` (db/user/password `kintsugi`, overridable via `POSTGRES_*` and `DATABASE_URL`).
+- `npm run migrate` applies pending SQL files in `apps/server/migrations` in order, records them in `schema_migrations`, and reports pending count (idempotent: a second run prints `applied 0 migration(s), 0 pending migrations`).
+- `npm run start:api` serves the v2 API on `PORT` (default `8080`); `GET /healthz` returns `200 {"ok":true}` without touching Postgres.
+- `npm run dev:web` (alias `npm run dev`) serves the Next.js app shell on `PORT` (default `3000`) at `/` with the inbox-first navigation (Overview, Failures, Instances, Audit, Reports, Settings). The web origin also answers the non-UI readiness probe `GET /healthz` → `200 {"ok":true}`.
+- UI stack: Tailwind CSS v4 + coss (shadcn family) primitives in `apps/web/components/ui/`, recorded in `docs/UI_LIBRARY.md`; `DESIGN.md` is the visual source of truth and `AGENTS.md` records folder responsibilities and budgets.
+
 ## Architecture
 
 ```text

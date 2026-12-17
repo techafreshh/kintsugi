@@ -1,0 +1,86 @@
+# AGENTS.md — operating rules for this repository
+
+Kintsugi: a self-repairing agent for n8n. The repo hosts the legacy v1 repair
+engine (`src/`, single package) alongside the v2 workspace baseline (Postgres,
+API, Next.js app). Read this before editing.
+
+## Folder responsibilities
+
+| Path | Responsibility |
+|---|---|
+| `packages/shared/` | Framework-free shared contracts (`@kintsugi/shared`), e.g. the `/healthz` shape. No Node I/O, no dependencies. |
+| `packages/core/` | Pure domain modules moved out of legacy `src/` (`sanitize`, `redact`, `workflowDiff`, `workflowView`, `connections`, `patchOps`, `tier`; `@kintsugi/core`). No Node I/O, no framework imports. |
+| `apps/server/src/main.ts` | Thin v2 API entrypoint: compose config + `createApp()` + serve. No route definitions. |
+| `apps/server/src/app.ts` | Composes route registration and JSON 404/500 fallbacks. |
+| `apps/server/src/api/` | HTTP route handlers (one file per domain; `/healthz` lives in `health.ts`). |
+| `apps/server/src/db/` | Postgres pool, migration runner, and migrate CLI wiring. No SQL in route handlers. |
+| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`), applied by `npm run migrate` and recorded in `schema_migrations`. |
+| `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`; `healthz/route.ts` is the non-UI readiness mirror (`{"ok":true}`). |
+| `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
+| `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
+| `apps/web/lib/` | Framework-neutral helpers (`cn()`). |
+| `runner/` | Background job workspace (`@kintsugi/runner`); idle in the v2 skeleton. |
+| `src/` | Legacy v1 repair engine, CLI, receiver, dashboard, store, notifier, sandbox. Pure modules re-export `packages/core/src/*` via one-line compatibility shims. |
+| `test/`, `e2e/` | Vitest suites (unit + static contract + e2e scenarios). Static contract tests read repo text so they run without external services. |
+| `docs/`, `DESIGN.md` | `docs/UI_LIBRARY.md` records the UI library ledger; `DESIGN.md` is the visual source of truth. |
+| `.agents/PRDs/` | Product briefs (read-only reference). |
+
+## Dependency direction
+
+- UI (`apps/web/app` → `apps/web/features` → `apps/web/components` & `lib`) →
+  transport → domain. Domain code never imports React/Next or HTTP framework
+  code.
+- `apps/server` → `@kintsugi/shared`; `apps/server/src/api` → `app.ts` wiring
+  only; `db/` owns `pg` and SQL.
+- `@kintsugi/core` and `@kintsugi/shared` stay pure: no Node builtins, no
+  framework imports, no I/O.
+- Legacy `src/` may import from `packages/core` (today via relative shims);
+  core never imports legacy `src/`.
+- No circular imports; no new abstraction with a single caller unless it is a
+  real seam.
+
+## Commands
+
+```bash
+npm ci                  # clean install (root workspaces)
+npm run build           # builds shared → core → server → web → runner → legacy tsc
+npm test                # vitest run (unit + static contracts + e2e)
+npx tsc --noEmit        # typecheck whole repo
+npm run migrate         # apply pending Postgres migrations (idempotent)
+npm run start:api       # v2 API on PORT (default 8080); GET /healthz -> {"ok":true}
+npm run dev:web         # Next.js dev server (PORT, default 3000) at /    (alias: npm run dev)
+docker compose up -d db # Postgres 16 on 127.0.0.1:5432
+```
+
+Legacy runtime entrypoints stay supported: `node dist/src/receiver/app.js` and
+`./bin/kintsugi <api|worker|fix|seed-demo>`.
+
+## File budget & structure
+
+- Source files: soft limit 400 lines, hard cap 800 lines. A new source file
+  must not exceed 800 lines. Test files: hard cap 1500 lines.
+- Files already over the hard cap may shrink or stay flat but must never grow:
+  `src/orchestrator/orchestrator.ts` (946 lines) is the known ratchet file — do
+  not add to it; extract a seam first if the issue needs behavior there.
+- A file is a module boundary, not a bucket: entrypoints compose, domain
+  modules own behavior. Split by responsibility, not by line count.
+- `components/ui/*` vendored library source is exempt from "rewrite" pressure
+  but still kept under the 800-line cap; only edit it to fix imports or wire
+  tokens.
+
+## Working conventions
+
+- TypeScript strict, ESM (`nodenext`), `.js` extensions in relative imports.
+- All tests run under Vitest (`vitest.config.ts`); workspace packages resolve
+  to source via aliases so tests work before `npm run build`.
+- Every HTTP contract has a test; static repo contracts are tested by reading
+  files (see `test/docker-compose.test.ts`, `test/readme.test.ts`).
+- CI (`.github/workflows/ci.yml`) runs `npm ci`, `npx tsc --noEmit`,
+  `npm run build`, `npx vitest run` — all four must pass.
+- Commit lockfile changes with manifest changes. Only commit work inside the
+  repo; never edit git config.
+- Never require Node above 22 (engines, Docker tags, docs).
+- Keep `README.md`'s required headings and ≤10 numbered Quickstart steps;
+  `test/readme.test.ts` pins them.
+- Postgres defaults: db/user/password `kintsugi` on `127.0.0.1:5432`;
+  `DATABASE_URL` overrides. The v2 `/healthz` route never touches the DB.
