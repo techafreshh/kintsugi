@@ -3,6 +3,8 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+.next/
+.turbo/
 
 # Secrets — never commit
 .env

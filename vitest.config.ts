@@ -1,6 +1,17 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+const sharedEntry = fileURLToPath(new URL("./packages/shared/src/index.ts", import.meta.url));
+const coreEntry = fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    // Resolve workspace packages to source so tests run before a build.
+    alias: [
+      { find: /^@kintsugi\/shared$/, replacement: sharedEntry },
+      { find: /^@kintsugi\/core$/, replacement: coreEntry },
+    ],
+  },
   test: {
     environment: "node",
     include: ["test/**/*.test.ts", "e2e/**/*.test.ts"],

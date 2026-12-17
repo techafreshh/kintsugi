@@ -8,6 +8,11 @@
 FROM node:22 AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/core/package.json packages/core/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY runner/package.json runner/
 RUN npm ci
 COPY . .
 RUN npm run build
@@ -17,9 +22,14 @@ ENV NODE_ENV=production
 ENV PORT=8080
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/core/package.json packages/core/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY runner/package.json runner/
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
-RUN npm ci --omit=dev \
+RUN npm ci --omit=dev --workspaces=false \
  && chmod +x dist/src/cli.js dist/src/mockupstream/app.js \
  && ln -s /app/dist/src/cli.js /usr/local/bin/kintsugi \
  && ln -s /app/dist/src/mockupstream/app.js /usr/local/bin/kintsugi-mock-upstream \

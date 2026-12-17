@@ -12,8 +12,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "npm run build -w @kintsugi/shared && npm run build -w @kintsugi/core && npm run build -w @kintsugi/server && npm run build -w @kintsugi/web && npm run build -w @kintsugi/runner && tsc -p tsconfig.build.json",
     "postbuild": "mkdir -p dist/public && cp -r public/. dist/public/",
+    "start:api": "node apps/server/dist/main.js",
+    "dev:web": "npm run dev -w @kintsugi/web",
+    "migrate": "node apps/server/dist/db/migrate-cli.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -27,5 +30,10 @@
     "@types/node": "^22.20.5",
     "typescript": "~5.9.3",
     "vitest": "^5.0.5"
-  }
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "runner"
+  ]
 }

@@ -10,6 +10,25 @@
 name: kintsugi
 
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kintsugi}
+      POSTGRES_USER: ${POSTGRES_USER:-kintsugi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kintsugi}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - kintsugi-pgdata:/var/lib/postgresql/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kintsugi} -d ${POSTGRES_DB:-kintsugi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build: .
     image: kintsugi:latest
@@ -125,4 +144,5 @@ networks:
 
 volumes:
   kintsugi-data:
+  kintsugi-pgdata:
   n8n-data:

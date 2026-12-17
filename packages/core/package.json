@@ -1,0 +1,45 @@
+{
+  "name": "@kintsugi/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sanitize": {
+      "types": "./dist/sanitize.d.ts",
+      "import": "./dist/sanitize.js"
+    },
+    "./redact": {
+      "types": "./dist/redact.d.ts",
+      "import": "./dist/redact.js"
+    },
+    "./workflowDiff": {
+      "types": "./dist/workflowDiff.d.ts",
+      "import": "./dist/workflowDiff.js"
+    },
+    "./workflowView": {
+      "types": "./dist/workflowView.d.ts",
+      "import": "./dist/workflowView.js"
+    },
+    "./connections": {
+      "types": "./dist/connections.d.ts",
+      "import": "./dist/connections.js"
+    },
+    "./patchOps": {
+      "types": "./dist/patchOps.d.ts",
+      "import": "./dist/patchOps.js"
+    },
+    "./tier": {
+      "types": "./dist/tier.d.ts",
+      "import": "./dist/tier.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}
