@@ -52,7 +52,8 @@ function makeExportFixture(): string {
   tempDirs.push(dir);
   writeFileSync(
     join(dir, "index.html"),
-    "<!DOCTYPE html><html><head><title>Kintsugi — repair inbox</title></head>" +
+    "<!DOCTYPE html><html><head><title>Kintsugi — repair inbox</title>" +
+      '<meta name="application-name" content="kintsugi"></head>' +
       "<body>Repair operator console Overview Failures Instances Audit Reports Settings</body></html>",
   );
   mkdirSync(join(dir, "failures"), { recursive: true });
@@ -127,6 +128,14 @@ describe("static export contract", () => {
   it("no longer ships a static htmx shell that could shadow the export", () => {
     expect(() => readFileSync("public/index.html")).toThrow();
   });
+
+  it("exports the lowercase kintsugi product token in the root metadata", () => {
+    const layout = read("apps/web/app/layout.tsx");
+    const metadata = /export const metadata: Metadata = \{[\s\S]*?\n\};/.exec(layout)?.[0] ?? "";
+    expect(metadata).toContain('applicationName: "kintsugi"');
+    expect(metadata).toContain('title: "Kintsugi — repair inbox"');
+    expect(read("apps/web/components/app-shell.tsx")).toContain("Kintsugi");
+  });
 });
 
 describe("resolveWebRoots", () => {
@@ -153,7 +162,10 @@ describe("receiver hosts the v2 web shell", () => {
     expect(root.headers.get("content-type")).toContain("text/html");
     const rootHtml = await root.text();
     expect(rootHtml).toContain("Kintsugi");
+    expect(rootHtml).toContain("kintsugi");
     expect(rootHtml).toContain("Repair operator console");
+    expect(rootHtml).toContain("Overview");
+    expect(rootHtml).not.toContain("htmx");
     expect(rootHtml).not.toContain("kintsugi dashboard");
 
     const failures = await app.request("/failures");
@@ -193,7 +205,9 @@ describe("standalone export server", () => {
     const root = await fetch(`http://127.0.0.1:${port}/`);
     expect(root.status).toBe(200);
     expect(root.headers.get("content-type")).toContain("text/html");
-    expect(await root.text()).toContain("Repair operator console");
+    const rootHtml = await root.text();
+    expect(rootHtml).toContain("Repair operator console");
+    expect(rootHtml).toContain("kintsugi");
 
     const health = await fetch(`http://127.0.0.1:${port}/healthz`);
     expect(health.status).toBe(200);

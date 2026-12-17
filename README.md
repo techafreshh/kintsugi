@@ -92,7 +92,7 @@ Contract notes: unknown routes return JSON `404` (never 5xx); malformed JSON bod
 
 ## Dashboard
 
-`GET /` on the receiver port serves the v2 web shell: the static Next.js export of `apps/web` (built by `npm run build` into `dist/public/`, override with `KINTSUGI_WEB_ROOT`) with the inbox-first Overview and the Overview / Failures / Instances / Audit / Reports / Settings navigation. The web shell is dark-theme Tailwind CSS v4 + coss primitives; see `DESIGN.md`.
+`GET /` on the receiver port serves the v2 web shell: the static Next.js export of `apps/web` (built by `npm run build` into `dist/public/`, override with `KINTSUGI_WEB_ROOT`) with the inbox-first Overview and the Overview / Failures / Instances / Audit / Reports / Settings navigation. The web shell is dark-theme Tailwind CSS v4 + coss primitives; see `DESIGN.md`. Its document head carries the canonical lowercase product token as `<meta name="application-name" content="kintsugi">` (display brand stays `Kintsugi`), so the `GET /` body always includes `kintsugi`.
 
 The legacy server-rendered htmx dashboard stays supported at `GET /dashboard` (`renderIndex` in `src/receiver/dashboard.ts`, wired in `createApp`): metrics chips (totals by status and tier), an event feed of status pills, and a detail pane. The feed auto-loads from `GET /dashboard/feed`, and clicking a pill swaps in `GET /dashboard/events/:id` — diagnosis text, side-by-side before/after workflow diff, sandbox verification log, per-event agent-trace timeline (from `llm_traces`), and Approve/Reject/Revert buttons that POST to the token-gated action endpoints.
 
