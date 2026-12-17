@@ -165,6 +165,7 @@ describe("receiver hosts the v2 web shell", () => {
     const rootHtml = await root.text();
     expect(rootHtml).toContain("Kintsugi");
     expect(rootHtml).toContain("kintsugi");
+    expect(rootHtml).toContain('<meta name="application-name" content="kintsugi">');
     expect(rootHtml).toContain("Repair operator console");
     expect(rootHtml).toContain("Overview");
     expect(rootHtml).not.toContain("htmx");
