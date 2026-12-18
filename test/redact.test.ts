@@ -11,6 +11,8 @@ describe("redact", () => {
     expect(result).toContain("\u041Cy key: password=");
   });
 
+  const githubToken = "ghp" + "_" + "A".repeat(36);
+
   const cases: Array<{
     name: string;
     input: string;
@@ -31,8 +33,8 @@ describe("redact", () => {
     },
     {
       name: "Bearer header value is redacted",
-      input: "Authorization: Bearer ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      secret: "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      input: `Authorization: Bearer ${githubToken}`,
+      secret: githubToken,
       expectChange: true,
     },
     {
