@@ -4,6 +4,7 @@ dist/
 coverage/
 *.tsbuildinfo
 .next/
+apps/web/out/
 .turbo/
 
 # Secrets — never commit

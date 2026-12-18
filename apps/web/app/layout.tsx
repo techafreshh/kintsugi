@@ -5,6 +5,10 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Kintsugi — repair inbox",
+  // Canonical lowercase product token (CLI/package/runtime name) — display
+  // brand stays "Kintsugi" per DESIGN.md; exported HTML carries it as
+  // <meta name="application-name" content="kintsugi">.
+  applicationName: "kintsugi",
   description:
     "Operator console for the Kintsugi self-repairing agent: failures, instances, audit, and reports.",
 };

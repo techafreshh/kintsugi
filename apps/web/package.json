@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p ${PORT:-3000}",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p ${PORT:-3000}"
+    "start": "node scripts/serve-export.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

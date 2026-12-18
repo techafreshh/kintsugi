@@ -19,6 +19,8 @@ API, Next.js app). Read this before editing.
 | `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
 | `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
 | `apps/web/lib/` | Framework-neutral helpers (`cn()`). |
+| `apps/web/next.config.mjs`, `apps/web/scripts/serve-export.mjs` | Static export config (`output: "export"`, trailing slashes) and the dependency-free export server behind `npm run start:web`. |
+| `src/receiver/web-shell.ts` | Locates the built web export (`KINTSUGI_WEB_ROOT` → `dist/public` → `apps/web/out`) and mounts it at `/` after the API routes; the legacy htmx dashboard stays at `/dashboard`. |
 | `runner/` | Background job workspace (`@kintsugi/runner`); idle in the v2 skeleton. |
 | `src/` | Legacy v1 repair engine, CLI, receiver, dashboard, store, notifier, sandbox. Pure modules re-export `packages/core/src/*` via one-line compatibility shims. |
 | `test/`, `e2e/` | Vitest suites (unit + static contract + e2e scenarios). Static contract tests read repo text so they run without external services. |
@@ -47,6 +49,7 @@ npm run build           # builds shared → core → server → web → runner �
 npm test                # vitest run (unit + static contracts + e2e)
 npx tsc --noEmit        # typecheck whole repo
 npm run migrate         # apply pending Postgres migrations (idempotent)
+npm start               # receiver on PORT (default 8080): v2 web shell at /, v1 API, legacy dashboard at /dashboard
 npm run start:api       # v2 API on PORT (default 8080); GET /healthz -> {"ok":true}
 npm run dev:web         # Next.js dev server (PORT, default 3000) at /    (alias: npm run dev)
 docker compose up -d db # Postgres 16 on 127.0.0.1:5432

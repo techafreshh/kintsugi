@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 import { loadSettings, type Settings } from "../config/settings.js";
 import { createOrchestrator, type Orchestrator } from "../orchestrator/orchestrator.js";
@@ -10,9 +8,7 @@ import { renderDetail, renderFeed, renderIndex } from "./dashboard.js";
 import type { LLMPort } from "../llm/port.js";
 import { handleTelegramUpdate } from "../notify/telegram.js";
 import { openStore, type Store, type StoredRepairEvent } from "../store/store.js";
-
-/** Static roots tried in order: built output first, repo source fallback. */
-const STATIC_ROOTS = ["dist/public", "public"] as const;
+import { registerWebShell, resolveWebRoots } from "./web-shell.js";
 
 export interface CreateAppOptions {
   store: Store;
@@ -21,6 +17,8 @@ export interface CreateAppOptions {
   orchestrator?: Orchestrator | null | undefined;
   /** Injectable Telegram transport for the webhook answer path; defaults to global fetch. */
   fetchFn?: typeof fetch | null | undefined;
+  /** Static web-export roots to host at `/`; defaults to `resolveWebRoots()`. */
+  webRoots?: string[] | undefined;
 }
 
 /** Wire spelling of a stored status (issue #26): the store keeps the
@@ -176,7 +174,13 @@ function isAuthorized(c: Context, settings: Settings): boolean {
  * tests can inject `:memory:` stores while the module-level `app` singleton
  * below keeps the default file-backed wiring for `main()`.
  */
-export function createApp({ store, settings, orchestrator, fetchFn }: CreateAppOptions): Hono {
+export function createApp({
+  store,
+  settings,
+  orchestrator,
+  fetchFn,
+  webRoots,
+}: CreateAppOptions): Hono {
   const app = new Hono();
 
   // Telegram approval callbacks go through the orchestrator (the only
@@ -315,15 +319,14 @@ export function createApp({ store, settings, orchestrator, fetchFn }: CreateAppO
     return c.html(html);
   });
 
-  // Dashboard entry: dynamic server-rendered page. Static files still serve
-  // other assets via serveStatic below; GET / itself is always the live page.
-  app.get("/", (c) => c.html(renderIndex(store, settings)));
+  // Legacy htmx dashboard entry (issue #44): `/` serves the v2 web shell
+  // (issue #120), so the server-rendered page lives under the `/dashboard`
+  // prefix alongside its feed/detail fragments.
+  app.get("/dashboard", (c) => c.html(renderIndex(store, settings)));
 
-  // Static dashboard assets; registered after every API route so API shapes
-  // are never shadowed. Missing files fall through to the JSON notFound below.
-  for (const root of STATIC_ROOTS) {
-    if (existsSync(root)) app.use("/*", serveStatic({ root }));
-  }
+  // v2 web shell static export; registered after every API route so API
+  // shapes are never shadowed. Missing files fall through to the JSON notFound.
+  registerWebShell(app, webRoots ?? resolveWebRoots());
 
   // Pinned contract: unknown routes are JSON 404s, never 5xx or HTML.
   app.notFound((c) => c.json({ error: "not found" }, 404));
