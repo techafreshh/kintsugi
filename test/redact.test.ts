@@ -12,6 +12,7 @@ describe("redact", () => {
   });
 
   const githubToken = "ghp" + "_" + "A".repeat(36);
+  const openAiStyle = "sk-" + "abcdefghijklmnop" + "1234";
 
   const cases: Array<{
     name: string;
@@ -27,8 +28,8 @@ describe("redact", () => {
     },
     {
       name: "api_key= bare assignment is redacted",
-      input: "api_key=sk-abcdefghijklmnop1234",
-      secret: "sk-abcdefghijklmnop1234",
+      input: `api_key=${openAiStyle}`,
+      secret: openAiStyle,
       expectChange: true,
     },
     {
