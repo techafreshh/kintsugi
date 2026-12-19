@@ -44,6 +44,38 @@ function uniqueTokens(tokens: readonly string[] | undefined): string[] {
   return result;
 }
 
+/** Caller-supplied digest function (keeps this module free of Node builtins). */
+export type InlineContentHasher = (content: string) => string;
+
+export interface InlineBlockHashes {
+  scriptHashes: string[];
+  styleHashes: string[];
+}
+
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const INLINE_STYLE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
+const SRC_ATTRIBUTE = /(?:^|\s)src\s*=/i;
+
+/**
+ * Hash inline script/style block bodies in `html`, skipping external
+ * `<script src=...>` tags; duplicates collapse in first-seen order.
+ */
+export function extractInlineHashes(html: string, hash: InlineContentHasher): InlineBlockHashes {
+  const scriptHashes: string[] = [];
+  for (const match of html.matchAll(INLINE_SCRIPT)) {
+    if (SRC_ATTRIBUTE.test(match[1] ?? "")) continue;
+    scriptHashes.push(hash(match[2] ?? ""));
+  }
+  const styleHashes: string[] = [];
+  for (const match of html.matchAll(INLINE_STYLE)) {
+    styleHashes.push(hash(match[2] ?? ""));
+  }
+  return {
+    scriptHashes: uniqueTokens(scriptHashes),
+    styleHashes: uniqueTokens(styleHashes),
+  };
+}
+
 /**
  * Policy for HTML responses: inline `<script>` and `<style>` blocks are
  * permitted only through exact SHA-256 hashes, and any extra script origin
@@ -66,4 +98,22 @@ export function htmlContentSecurityPolicy(options: HtmlCspOptions = {}): string 
     "form-action 'self'; " +
     "frame-ancestors 'none'"
   );
+}
+
+export interface HtmlContentSecurityPolicyForHtmlOptions {
+  hash: InlineContentHasher;
+  scriptOrigins?: readonly string[] | undefined;
+}
+
+/** Derive the exact HTML policy for one response body from its inline blocks. */
+export function htmlContentSecurityPolicyForHtml(
+  html: string,
+  options: HtmlContentSecurityPolicyForHtmlOptions,
+): string {
+  const { scriptHashes, styleHashes } = extractInlineHashes(html, options.hash);
+  return htmlContentSecurityPolicy({
+    scriptHashes,
+    styleHashes,
+    scriptOrigins: options.scriptOrigins,
+  });
 }
