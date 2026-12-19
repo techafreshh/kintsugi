@@ -55,6 +55,16 @@ function isDashboardPath(pathname: string): boolean {
   return pathname === "/dashboard" || pathname.startsWith("/dashboard/");
 }
 
+/** Build the exact HTML policy for one response body and request pathname. */
+export function contentSecurityPolicyForHtml(html: string, pathname: string): string {
+  const { scriptHashes, styleHashes } = extractInlineHashes(html);
+  return htmlContentSecurityPolicy({
+    scriptHashes,
+    styleHashes,
+    scriptOrigins: isDashboardPath(pathname) ? DASHBOARD_SCRIPT_ORIGINS : [],
+  });
+}
+
 /**
  * Set the Content-Security-Policy header on every receiver response: HTML gets
  * a hash-allowlisted policy matching the observed body, everything else gets
@@ -64,20 +74,15 @@ function isDashboardPath(pathname: string): boolean {
 export function registerSecurityHeaders(app: Hono): void {
   app.use("*", async (c, next) => {
     await next();
+    // Static file serving may already set an exact policy from the full file
+    // (HEAD responses have no body to hash here); preserve it.
+    if (c.res.headers.has(CONTENT_SECURITY_POLICY_HEADER)) return;
     const contentType = (c.res.headers.get("content-type") ?? "").toLowerCase();
     if (!contentType.includes("text/html")) {
       c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
       return;
     }
     const html = await c.res.clone().text();
-    const { scriptHashes, styleHashes } = extractInlineHashes(html);
-    c.header(
-      CONTENT_SECURITY_POLICY_HEADER,
-      htmlContentSecurityPolicy({
-        scriptHashes,
-        styleHashes,
-        scriptOrigins: isDashboardPath(c.req.path) ? DASHBOARD_SCRIPT_ORIGINS : [],
-      }),
-    );
+    c.header(CONTENT_SECURITY_POLICY_HEADER, contentSecurityPolicyForHtml(html, c.req.path));
   });
 }

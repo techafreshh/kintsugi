@@ -168,6 +168,10 @@ describe("legacy receiver CSP", () => {
     expect(csp).not.toContain(tokenFor(""));
     expect(await res.text()).toContain("Repair operator console");
 
+    const head = await app.request("/", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(csp);
+
     const health = await app.request("/healthz");
     expect(health.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
     const missing = await app.request("/nope");

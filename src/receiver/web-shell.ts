@@ -1,6 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
+import { CONTENT_SECURITY_POLICY_HEADER } from "../../packages/shared/src/security.js";
+import { contentSecurityPolicyForHtml } from "./security-headers.js";
 
 /**
  * Hosting for the v2 Next.js static export (issue #120): `npm run build`
@@ -31,6 +33,27 @@ export function resolveWebRoots(env: NodeJS.ProcessEnv = process.env): string[] 
  */
 export function registerWebShell(app: Hono, roots: readonly string[] = resolveWebRoots()): void {
   for (const root of roots) {
-    if (existsSync(root)) app.use("/*", serveStatic({ root }));
+    if (!existsSync(root)) continue;
+    app.use(
+      "/*",
+      serveStatic({
+        root,
+        // Hash the complete file here so HEAD/Range responses carry the same
+        // inline-block allowlist as a full GET (their bodies are empty/partial).
+        onFound(path, c) {
+          const contentType = (c.res.headers.get("content-type") ?? "").toLowerCase();
+          if (!contentType.includes("text/html")) return;
+          try {
+            const html = readFileSync(path, "utf8");
+            c.header(
+              CONTENT_SECURITY_POLICY_HEADER,
+              contentSecurityPolicyForHtml(html, c.req.path),
+            );
+          } catch {
+            // Let the security middleware hash the response body as fallback.
+          }
+        },
+      }),
+    );
   }
 }
