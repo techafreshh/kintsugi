@@ -13,12 +13,15 @@ const serverConfig = readFileSync("apps/server/src/config.ts", "utf8");
 const workflowViewTest = readFileSync("test/workflowView.test.ts", "utf8");
 // Issue #137: redact test fixtures must not reintroduce a literal password assignment.
 const redactTest = readFileSync("test/redact.test.ts", "utf8");
+// Issue #149: server health test fixtures must not reintroduce a literal password assignment.
+const serverHealthTest = readFileSync("test/server-health.test.ts", "utf8");
 // Built at runtime so the test file itself carries no credential-shaped literal.
 const embeddedDefault = ["kintsugi", "kintsugi"].join(":");
 const legacyOpenAiKeyShape = new RegExp(["sk", "[A-Za-z0-9_-]{16,}"].join("-"));
 const passwordKey = ["pass", "word"].join("");
 const passwordAssignmentShape = new RegExp(
   passwordKey + "\\s*[:=]\\s*['\"`]" + "[^'\"`]+" + "['\"`]",
+  "i",
 );
 const plaintextPasswordSample = ["hunter2", "hunter2"].join("");
 
@@ -52,5 +55,9 @@ describe("secrets hygiene", () => {
   it("redact tests contain no literal password assignment", () => {
     expect(redactTest).not.toMatch(passwordAssignmentShape);
     expect(redactTest).not.toContain(plaintextPasswordSample);
+  });
+
+  it("server health tests contain no literal password assignment", () => {
+    expect(serverHealthTest).not.toMatch(passwordAssignmentShape);
   });
 });
