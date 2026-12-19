@@ -4,6 +4,7 @@
  * status transitions that append one `audit_events` `status_transition` row.
  * All SQL runs under `tenantScope`; RLS is the isolation authority.
  */
+import type { EvidencePointer } from "../../pipeline/evidence.js";
 import type { TimelineNode } from "../../pipeline/timeline.js";
 import {
   isFailureId,
@@ -29,7 +30,7 @@ const FAILURE_COLUMNS = `id, tenant_id, instance_id, workflow_id, execution_id,
   capture_completed_at, created_at, updated_at`;
 
 const DIAGNOSIS_COLUMNS = `id, tenant_id, failure_id, failure_class, summary,
-  confidence, created_at`;
+  root_cause, confidence, rule_hits, evidence, created_at`;
 
 const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, patch,
   created_at, updated_at`;
@@ -127,7 +128,33 @@ function mapFailure(row: Record<string, unknown>): FailureRecord {
   };
 }
 
+function parseStringArray(value: unknown): string[] {
+  const parsed = parseJson(value, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((entry): entry is string => typeof entry === "string");
+}
+
+function parseEvidence(value: unknown): EvidencePointer[] {
+  const parsed = parseJson(value, []);
+  if (!Array.isArray(parsed)) return [];
+  const pointers: EvidencePointer[] = [];
+  for (const entry of parsed) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    pointers.push({
+      kind: String(record.kind ?? "unknown"),
+      node: nullableString(record.node),
+      path: String(record.path ?? ""),
+      quote: String(record.quote ?? ""),
+    });
+  }
+  return pointers;
+}
+
 function mapDiagnosis(row: Record<string, unknown>): FailureDiagnosis {
+  const rootCause = nullableString(row.root_cause);
   return {
     id: String(row.id),
     tenantId: String(row.tenant_id),
@@ -136,6 +163,9 @@ function mapDiagnosis(row: Record<string, unknown>): FailureDiagnosis {
     summary: nullableString(row.summary),
     confidence: toNullableNumber(row.confidence),
     createdAt: toIso(row.created_at),
+    rootCause: rootCause ?? nullableString(row.summary),
+    ruleHits: parseStringArray(row.rule_hits),
+    evidence: parseEvidence(row.evidence),
   };
 }
 

@@ -23,6 +23,7 @@ import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
+import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
@@ -31,6 +32,11 @@ import {
   createInstanceService,
   type InstanceService,
 } from "./instances/service.js";
+import {
+  createDiagnosisService,
+  createJsonArtifactReader,
+  type DiagnosisService,
+} from "./pipeline/diagnose.js";
 import { createJobQueue } from "./queue/job-queue.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -43,6 +49,7 @@ export interface CreateAppOptions {
   instances?: InstanceService;
   capture?: WebhookCaptureService;
   failures?: FailureService;
+  diagnosis?: DiagnosisService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -67,6 +74,18 @@ function createDefaultFailureService(): FailureService {
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
   return createFailureService({ repository: createFailuresRepository(pool) });
+}
+
+function createDefaultDiagnosisService(
+  artifacts: ArtifactStore,
+): DiagnosisService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createDiagnosisService({
+    repository: createDiagnosisRepository(pool),
+    artifactReader: createJsonArtifactReader(artifacts),
+  });
 }
 
 function createDefaultCaptureService(
@@ -97,6 +116,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const capture =
     options.capture ?? createDefaultCaptureService(instances, artifacts);
   const failures = options.failures ?? createDefaultFailureService();
+  const diagnosis = options.diagnosis ?? createDefaultDiagnosisService(artifacts);
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -112,7 +132,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   );
   registerArtifactRoutes(app, artifacts);
   registerInstanceRoutes(app, instances);
-  registerFailureRoutes(app, failures);
+  registerFailureRoutes(app, failures, diagnosis);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {

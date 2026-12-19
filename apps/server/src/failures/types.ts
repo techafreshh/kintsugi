@@ -3,6 +3,7 @@
  * repository records and port, and service outcomes. Framework- and SQL-free
  * so routes, use cases, and repositories share one contract.
  */
+import type { EvidencePointer } from "../pipeline/evidence.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 
 export type FailureStatus =
@@ -61,6 +62,9 @@ export interface FailureDiagnosis {
   summary: string | null;
   confidence: number | null;
   createdAt: string;
+  rootCause?: string | null;
+  ruleHits?: string[];
+  evidence?: EvidencePointer[];
 }
 
 export interface FailurePatch {
