@@ -40,6 +40,7 @@ services:
     environment:
       PORT: "8080"
       KINTSUGI_DB_PATH: /data/kintsugi.db
+      KINTSUGI_ARTIFACTS_DIR: /data/artifacts
       DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -79,6 +80,7 @@ services:
     command: ["kintsugi", "worker"]
     environment:
       KINTSUGI_DB_PATH: /data/kintsugi.db
+      KINTSUGI_ARTIFACTS_DIR: /data/artifacts
       LLM_PROVIDER: ${LLM_PROVIDER:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}

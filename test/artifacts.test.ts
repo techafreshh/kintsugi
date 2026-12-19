@@ -1,0 +1,413 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  API_CONTENT_SECURITY_POLICY,
+  CONTENT_SECURITY_POLICY_HEADER,
+} from "@kintsugi/shared";
+import { createApp } from "../apps/server/src/app.js";
+import {
+  ARTIFACT_RETENTION_DAYS_ENV,
+  ARTIFACTS_DIR_ENV,
+  ArtifactStore,
+  buildArtifactKey,
+  createArtifactStore,
+  createArtifactKey,
+  createRetentionHandler,
+  DEFAULT_RETENTION_DAYS,
+  isSafeArtifactSegment,
+  loadArtifactSettings,
+  parseArtifactKey,
+  resolveArtifactsDir,
+  resolveRetentionDays,
+  runRetention,
+} from "../apps/server/src/artifacts/index.js";
+import { main as retentionMain, parseRetentionArgs } from "../apps/server/src/artifacts/retention-cli.js";
+import type {
+  AuthContext,
+  AuthService,
+  LoginInput,
+  LoginResult,
+} from "../apps/server/src/auth/service.js";
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const TOKEN_A = "tok-tenant-a";
+const TOKEN_B = "tok-tenant-b";
+
+const CONTEXT_A: AuthContext = { tenantId: TENANT_A, userId: USER_A, role: "owner" };
+const CONTEXT_B: AuthContext = { tenantId: TENANT_B, userId: USER_B, role: "member" };
+
+class TwoTenantAuth implements AuthService {
+  async login(_input: LoginInput): Promise<LoginResult | null> {
+    return null;
+  }
+
+  async verifySession(token: string): Promise<AuthContext | null> {
+    if (token === TOKEN_A) return CONTEXT_A;
+    if (token === TOKEN_B) return CONTEXT_B;
+    return null;
+  }
+
+  async logout(_token: string, _tenantId: string): Promise<void> {
+    return undefined;
+  }
+}
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "kintsugi-artifacts-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function cookie(token: string): Record<string, string> {
+  return { cookie: `theme=dark; kintsugi_session=${token}` };
+}
+
+describe("artifact keys and segments", () => {
+  it("builds and parses tenant-prefixed opaque keys", () => {
+    const key = buildArtifactKey(TENANT_A, "artifact-1");
+    expect(key).toBe(`tenant/${TENANT_A}/artifact-1`);
+    expect(key.startsWith(`tenant/${TENANT_A}/`)).toBe(true);
+    expect(createArtifactKey(TENANT_A, "artifact-1")).toBe(key);
+    expect(parseArtifactKey(key)).toEqual({ tenantId: TENANT_A, artifactId: "artifact-1" });
+  });
+
+  it("rejects traversal and invalid segments", () => {
+    for (const bad of ["", ".", "..", "../escape", "a/b", ".hidden", "has space", "x".repeat(129)]) {
+      expect(isSafeArtifactSegment(bad), bad).toBe(false);
+      expect(() => buildArtifactKey(bad, "artifact")).toThrow();
+    }
+    expect(() => buildArtifactKey(TENANT_A, "../escape")).toThrow();
+    expect(parseArtifactKey(`tenant/${TENANT_A}/../escape`)).toBeNull();
+    expect(parseArtifactKey(`other/${TENANT_A}/artifact-1`)).toBeNull();
+    expect(parseArtifactKey(`tenant/${TENANT_A}`)).toBeNull();
+    expect(parseArtifactKey(`tenant/${TENANT_A}/a/b`)).toBeNull();
+  });
+});
+
+describe("artifact config", () => {
+  it("resolves configured dirs and falls back when blank", () => {
+    expect(resolveArtifactsDir({}, "/work")).toBe("/work/data/artifacts");
+    expect(resolveArtifactsDir({ [ARTIFACTS_DIR_ENV]: "  " }, "/work")).toBe(
+      "/work/data/artifacts",
+    );
+    expect(resolveArtifactsDir({ [ARTIFACTS_DIR_ENV]: " /tmp/artifacts " }, "/work")).toBe(
+      "/tmp/artifacts",
+    );
+    expect(resolveArtifactsDir({ [ARTIFACTS_DIR_ENV]: "relative/artifacts" }, "/work")).toBe(
+      "/work/relative/artifacts",
+    );
+  });
+
+  it("resolves retention days with primary, fallback, invalid, and zero semantics", () => {
+    expect(resolveRetentionDays({})).toBe(DEFAULT_RETENTION_DAYS);
+    expect(resolveRetentionDays({ [ARTIFACT_RETENTION_DAYS_ENV]: " 0 " })).toBe(0);
+    expect(resolveRetentionDays({ [ARTIFACT_RETENTION_DAYS_ENV]: " 7 " })).toBe(7);
+    expect(resolveRetentionDays({ [ARTIFACT_RETENTION_DAYS_ENV]: "nope" })).toBe(30);
+    expect(resolveRetentionDays({ [ARTIFACT_RETENTION_DAYS_ENV]: "-3" })).toBe(30);
+    expect(
+      resolveRetentionDays({ [ARTIFACT_RETENTION_DAYS_ENV]: "", RETENTION_DAYS: "12" }),
+    ).toBe(12);
+    expect(loadArtifactSettings({ [ARTIFACTS_DIR_ENV]: "/tmp/a", [ARTIFACT_RETENTION_DAYS_ENV]: "5" })).toEqual({
+      artifactsDir: "/tmp/a",
+      retentionDays: 5,
+    });
+  });
+
+  it("constructs stores from root strings, options, and env records", () => {
+    const root = makeTempDir();
+    expect(new ArtifactStore(root).root).toBe(root);
+    expect(createArtifactStore({ root }).root).toBe(root);
+    expect(new ArtifactStore({ env: { [ARTIFACTS_DIR_ENV]: root } }).root).toBe(root);
+    expect(new ArtifactStore({ [ARTIFACTS_DIR_ENV]: root } as Record<string, string>).root).toBe(root);
+    expect(
+      new ArtifactStore({ root, retentionDays: 0 }).retentionDays,
+    ).toBe(0);
+  });
+});
+
+describe("ArtifactStore", () => {
+  it("stores under tenant/<tenant_id>/ and hides absolute paths in metadata", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const stored = store.store({
+      tenantId: TENANT_A,
+      data: "captured-payload",
+      contentType: "application/json",
+    });
+
+    expect(stored.key.startsWith(`tenant/${TENANT_A}/`)).toBe(true);
+    expect(stored.objectKey).toBe(stored.key);
+    expect(stored.tenantId).toBe(TENANT_A);
+    expect(stored.size).toBe(Buffer.byteLength("captured-payload"));
+    expect(stored.contentType).toBe("application/json");
+    expect(existsSync(join(root, stored.key))).toBe(true);
+    expect(JSON.stringify(stored)).not.toContain(root);
+    expect(stored.key.split("/")).toHaveLength(3);
+  });
+
+  it("supports positional store input, custom ids, deterministic createdAt, and JSON payloads", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore(root);
+    const createdAt = new Date("2024-01-01T00:00:00.000Z");
+    const stored = store.store(TENANT_A, { hello: "world" }, {
+      id: "artifact-json",
+      createdAt,
+    });
+
+    expect(stored.id).toBe("artifact-json");
+    expect(stored.key).toBe(`tenant/${TENANT_A}/artifact-json`);
+    expect(stored.createdAt).toBe(createdAt.toISOString());
+    expect(store.read(TENANT_A, "artifact-json")?.toString("utf8")).toBe('{"hello":"world"}');
+    expect(store.stat(stored.key)?.tenantId).toBe(TENANT_A);
+  });
+
+  it("round-trips bytes through read, get, and open and lists only the tenant's files", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore(root);
+    const a = store.store({ tenantId: TENANT_A, data: Buffer.from([1, 2, 3]) });
+    const b = store.store({ tenantId: TENANT_B, data: "other-tenant" });
+
+    expect([...(store.read(TENANT_A, a.id) ?? [])]).toEqual([1, 2, 3]);
+    expect([...(store.get(TENANT_A, a.id)?.data ?? [])]).toEqual([1, 2, 3]);
+    expect(store.exists(TENANT_A, a.id)).toBe(true);
+    expect(store.exists(TENANT_A, b.id)).toBe(false);
+    expect(store.list(TENANT_A).map((item) => item.key)).toEqual([a.key]);
+    expect(store.list(TENANT_B).map((item) => item.key)).toEqual([b.key]);
+    expect(store.list()).toHaveLength(2);
+
+    return new Promise<void>((resolve, reject) => {
+      const opened = store.open(TENANT_A, a.id);
+      if (opened === null) {
+        reject(new Error("expected artifact stream"));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      opened.stream.on("data", (chunk: string | Buffer) => chunks.push(Buffer.from(chunk)));
+      opened.stream.on("error", reject);
+      opened.stream.on("end", () => {
+        expect([...Buffer.concat(chunks)]).toEqual([1, 2, 3]);
+        expect(opened.key).toBe(a.key);
+        resolve();
+      });
+    });
+  });
+
+  it("deletes artifacts and rejects traversal reads/deletes", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore(root);
+    const stored = store.store({ tenantId: TENANT_A, data: "bye" });
+    expect(store.delete(TENANT_A, stored.id)).toBe(true);
+    expect(store.delete(TENANT_A, stored.id)).toBe(false);
+    expect(store.open(TENANT_A, stored.id)).toBeNull();
+    expect(store.read("..", "escape")).toBeNull();
+    expect(store.delete("../escape", "id")).toBe(false);
+    expect(() => store.store({ tenantId: "../escape", data: "x" })).toThrow();
+    expect(() => store.store({ tenantId: TENANT_A, data: "x", id: "../escape" })).toThrow();
+    expect(existsSync(join(root, "..", "escape"))).toBe(false);
+  });
+});
+
+describe("artifact retention", () => {
+  it("deletes only artifacts older than the cutoff and reports counts", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root, retentionDays: 5 });
+    const now = new Date("2024-02-01T00:00:00.000Z");
+    const oldDate = new Date("2024-01-10T00:00:00.000Z");
+    const freshDate = new Date("2024-01-30T00:00:00.000Z");
+    const old = store.store({ tenantId: TENANT_A, data: "old", createdAt: oldDate });
+    const fresh = store.store({ tenantId: TENANT_B, data: "fresh", createdAt: freshDate });
+
+    const result = runRetention(store, { now });
+    expect(result).toEqual({
+      scanned: 2,
+      deleted: 1,
+      kept: 1,
+      cutoff: new Date(now.getTime() - 5 * 86_400_000).toISOString(),
+      retentionDays: 5,
+    });
+    expect(result.deleted).toBeGreaterThanOrEqual(1);
+    expect(store.exists(TENANT_A, old.id)).toBe(false);
+    expect(store.exists(TENANT_B, fresh.id)).toBe(true);
+  });
+
+  it("returns zero counts when the artifacts directory is absent", () => {
+    const root = join(makeTempDir(), "missing");
+    const result = runRetention({ root, days: 1, now: new Date("2024-02-01T00:00:00Z") });
+    expect(result).toEqual({
+      scanned: 0,
+      deleted: 0,
+      kept: 0,
+      cutoff: new Date("2024-01-31T00:00:00.000Z").toISOString(),
+      retentionDays: 1,
+    });
+  });
+
+  it("resolves env-configured root and days", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const old = store.store({
+      tenantId: TENANT_A,
+      data: "old",
+      createdAt: new Date("2023-01-01T00:00:00.000Z"),
+    });
+    const env = {
+      [ARTIFACTS_DIR_ENV]: root,
+      [ARTIFACT_RETENTION_DAYS_ENV]: "3",
+    };
+    const result = runRetention(env, { now: new Date("2024-01-01T00:00:00.000Z") });
+    expect(result.deleted).toBe(1);
+    expect(result.retentionDays).toBe(3);
+    expect(store.exists(TENANT_A, old.id)).toBe(false);
+  });
+
+  it("wraps retention as a handler accepting option overrides and pg-boss job arrays", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const old = store.store({
+      tenantId: TENANT_A,
+      data: "old",
+      createdAt: new Date("2024-01-01T00:00:00.000Z"),
+    });
+    const handler = createRetentionHandler(store);
+    const kept = handler({ days: 30, now: new Date("2024-01-02T00:00:00.000Z") });
+    expect(kept.deleted).toBe(0);
+    expect(store.exists(TENANT_A, old.id)).toBe(true);
+
+    const deleted = handler([
+      { data: { days: 0, now: new Date("2024-01-03T00:00:00.000Z") } },
+    ]);
+    expect(deleted.deleted).toBe(1);
+    expect(store.exists(TENANT_A, old.id)).toBe(false);
+  });
+
+  it("parses CLI flags and prints one compact JSON result line", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    store.store({
+      tenantId: TENANT_A,
+      data: "old",
+      createdAt: new Date("2023-01-01T00:00:00.000Z"),
+    });
+    expect(parseRetentionArgs(["--days", "4", "--root", root])).toEqual({
+      days: 4,
+      root,
+    });
+    expect(parseRetentionArgs(["--days=0"])).toEqual({ days: 0 });
+    expect(() => parseRetentionArgs(["--days", "nope"])).toThrow(/invalid --days/);
+
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const result = retentionMain(["--days", "7"], {
+      [ARTIFACTS_DIR_ENV]: root,
+    });
+    expect(result.deleted).toBe(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("\n");
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      scanned: 1,
+      deleted: 1,
+      kept: 0,
+      retentionDays: 7,
+    });
+  });
+});
+
+describe("GET /api/artifacts/:id", () => {
+  function makeArtifactApp(): {
+    app: ReturnType<typeof createApp>;
+    store: ArtifactStore;
+    artifactId: string;
+    bytes: Buffer;
+  } {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const bytes = Buffer.from("tenant-a-payload");
+    const stored = store.store({
+      tenantId: TENANT_A,
+      data: bytes,
+      contentType: "application/octet-stream",
+    });
+    const app = createApp({ auth: new TwoTenantAuth(), artifacts: store });
+    return { app, store, artifactId: stored.id, bytes };
+  }
+
+  it("returns 401 JSON with CSP when no session is present", async () => {
+    const { app, artifactId } = makeArtifactApp();
+    const res = await app.request(`/api/artifacts/${artifactId}`);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(res.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
+    expect(await res.json()).toEqual({ error: "unauthorized" });
+  });
+
+  it("streams the caller tenant's artifact bytes with content headers and CSP", async () => {
+    const { app, artifactId, bytes } = makeArtifactApp();
+    const res = await app.request(`/api/artifacts/${artifactId}`, {
+      headers: cookie(TOKEN_A),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/octet-stream");
+    expect(res.headers.get("content-length")).toBe(String(bytes.length));
+    expect(res.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
+    expect(Buffer.from(await res.arrayBuffer()).toString("utf8")).toBe(bytes.toString("utf8"));
+  });
+
+  it("returns 404 JSON for another tenant's artifact id", async () => {
+    const { app, artifactId } = makeArtifactApp();
+    const res = await app.request(`/api/artifacts/${artifactId}`, {
+      headers: cookie(TOKEN_B),
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(res.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
+    expect(await res.json()).toEqual({ error: "not_found" });
+  });
+
+  it("returns 404 JSON for unknown and invalid artifact ids", async () => {
+    const { app } = makeArtifactApp();
+    for (const id of ["does-not-exist", "bad%20id", "..%2Fescape"]) {
+      const res = await app.request(`/api/artifacts/${id}`, {
+        headers: cookie(TOKEN_A),
+      });
+      expect(res.status, id).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual({ error: "not_found" });
+    }
+  });
+
+  it("streams a real file written directly under the tenant prefix", async () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const fileDir = join(root, "tenant", TENANT_A);
+    mkdirSync(fileDir, { recursive: true });
+    const filePath = join(fileDir, "direct-artifact");
+    const content = "written-directly";
+    // Use the store first to keep byte-writing consistent, then overwrite by path.
+    store.store({ tenantId: TENANT_A, id: "direct-artifact", data: "" });
+    const app = createApp({ auth: new TwoTenantAuth(), artifactStore: store });
+    writeFileSync(filePath, content);
+
+    const res = await app.request("/api/artifacts/direct-artifact", {
+      headers: cookie(TOKEN_A),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(content);
+    expect(readFileSync(filePath, "utf8")).toBe(content);
+  });
+});
