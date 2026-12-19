@@ -12,9 +12,10 @@ API, Next.js app). Read this before editing.
 | `packages/core/` | Pure domain modules moved out of legacy `src/` (`sanitize`, `redact`, `workflowDiff`, `workflowView`, `connections`, `patchOps`, `tier`; `@kintsugi/core`). No Node I/O, no framework imports. |
 | `apps/server/src/main.ts` | Thin v2 API entrypoint: compose config + `createApp()` + serve. No route definitions. |
 | `apps/server/src/app.ts` | Composes route registration and JSON 404/500 fallbacks. |
-| `apps/server/src/api/` | HTTP route handlers (one file per domain; `/healthz` lives in `health.ts`). |
-| `apps/server/src/db/` | Postgres pool, migration runner, migrate CLI wiring, and tenant data access: `tenant-context.ts` (`withTenant` transaction-local `app.tenant_id` context under the least-privilege `kintsugi_app` role) and `tenant-repository.ts` (`createTenant`, `createTenantRepository`). No SQL in route handlers. |
-| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`, `0002_tenant_schema.sql` with tenants + 11 tenant-scoped tables under enabled/forced RLS and `current_setting('app.tenant_id', true)::uuid` policies), applied by `npm run migrate` and recorded in `schema_migrations`. |
+| `apps/server/src/api/` | HTTP route handlers and middleware (one file per domain; `/healthz` lives in `health.ts`, `/api/auth/*` routes in `auth.ts`, session guard in `auth-middleware.ts`; route handlers parse/shape HTTP only). |
+| `apps/server/src/auth/` | Framework- and `pg`-free auth domain: `password.ts` (scrypt hash/verify), `session.ts` (opaque token/SHA-256 hash/cookie helpers), `roles.ts` (`owner`/`member` guard), and `service.ts` (login, session verification, logout use cases over injected `AuthRepository`). |
+| `apps/server/src/db/` | Postgres pool, migration runner, migrate CLI wiring, and tenant data access: `tenant-context.ts` (`withTenant` transaction-local `app.tenant_id` context under the least-privilege `kintsugi_app` role), `tenant.ts` (`tenantScope` shared RLS seam plus unscoped tenant registry lookups), `auth-repository.ts` (auth user/session SQL), and `tenant-repository.ts` (`createTenant`, `createTenantRepository`). No SQL in route handlers. |
+| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`, `0002_tenant_schema.sql` with tenants + 11 tenant-scoped tables under enabled/forced RLS and `current_setting('app.tenant_id', true)::uuid` policies, `0003_auth.sql` adding `users.password_hash`, role constraint, email lookup, and unique session token hash), applied by `npm run migrate` and recorded in `schema_migrations`. |
 | `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`; `healthz/route.ts` is the non-UI readiness mirror (`{"ok":true}`). |
 | `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
 | `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
@@ -33,7 +34,8 @@ API, Next.js app). Read this before editing.
   transport → domain. Domain code never imports React/Next or HTTP framework
   code.
 - `apps/server` → `@kintsugi/shared`; `apps/server/src/api` → `app.ts` wiring
-  only; `db/` owns `pg` and SQL.
+  only; `auth/` owns password/session policy and stays framework/`pg`-free;
+  `db/` owns `pg` and SQL.
 - `@kintsugi/core` and `@kintsugi/shared` stay pure: no Node builtins, no
   framework imports, no I/O.
 - Legacy `src/` may import from `packages/core` (today via relative shims);
@@ -90,7 +92,9 @@ Legacy runtime entrypoints stay supported: `node dist/src/receiver/app.js` and
   `DATABASE_URL` overrides. The v2 `/healthz` route never touches the DB.
 - Tenant isolation: app connections use `createPool` (role `kintsugi_app`,
   `NOLOGIN NOSUPERUSER NOBYPASSRLS`); migrations/DDL use `createAdminPool`.
-  Tenant-scoped queries go through `withTenant` / `createTenantRepository` so
-  RLS filters by `current_setting('app.tenant_id', true)::uuid` per
-  transaction; `npx vitest run test/tenant-isolation.test.ts` (or
+  Tenant-scoped queries go through `tenantScope(pool, tenantId)` (`db/tenant.ts`,
+  delegating to `withTenant`) or `createTenantRepository` so RLS filters by
+  `current_setting('app.tenant_id', true)::uuid` per transaction; auth session
+  SQL also goes through `tenantScope` in `db/auth-repository.ts`.
+  `npx vitest run test/tenant-isolation.test.ts` (or
   `npm test -- tenant-isolation`) proves it against a temp Postgres DB.

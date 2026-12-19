@@ -6,13 +6,23 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createAuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
+import { createAuthRepository } from "./db/auth-repository.js";
+import { createPool } from "./db/pool.js";
 
 export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
-  const { port } = loadServerConfig(env);
-  const server = serve({ fetch: createApp().fetch, port });
-  console.log(`kintsugi api listening on :${port}`);
-  return () => server.close();
+  const config = loadServerConfig(env);
+  const pool = createPool(config.databaseUrl);
+  pool.on("error", () => undefined);
+  const auth = createAuthService({ repository: createAuthRepository(pool) });
+  const app = createApp({ auth });
+  const server = serve({ fetch: app.fetch, port: config.port });
+  console.log(`kintsugi api listening on :${config.port}`);
+  return () => {
+    server.close();
+    void pool.end().catch(() => undefined);
+  };
 }
 
 /** Direct-execution guard that survives bin symlinks (mirrors `src/cli.ts`). */
