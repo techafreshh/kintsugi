@@ -4,7 +4,7 @@
  * instead of crashing startup.
  */
 export const DEFAULT_PORT = 8080;
-export const DEFAULT_DATABASE_URL = "postgres://kintsugi:kintsugi@127.0.0.1:5432/kintsugi";
+export const DEFAULT_DATABASE_URL = "postgres://kintsugi@127.0.0.1:5432/kintsugi";
 
 export interface ServerConfig {
   port: number;
@@ -24,17 +24,33 @@ export function resolvePort(env: Partial<Record<"PORT", string | undefined>> = p
   return DEFAULT_PORT;
 }
 
+function trimmedOr(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? fallback : trimmed;
+}
+
+type DatabaseEnv = Partial<
+  Record<
+    "DATABASE_URL" | "POSTGRES_USER" | "POSTGRES_PASSWORD" | "POSTGRES_DB" | "POSTGRES_PORT",
+    string | undefined
+  >
+>;
+
 /**
- * `DATABASE_URL` trims to nothing -> local default URL. The v2 API health
- * route never opens this connection, so startup stays DB-free.
+ * Explicit `DATABASE_URL` wins after trimming; when unset or blank, build the
+ * local URL from `POSTGRES_*` (defaulting identifiers and port, including an
+ * encoded password only when non-blank). The v2 API health route never opens
+ * this connection, so startup stays DB-free.
  */
-export function resolveDatabaseUrl(
-  env: Partial<Record<"DATABASE_URL", string | undefined>> = process.env,
-): string {
-  const value = env.DATABASE_URL;
-  if (value === undefined) return DEFAULT_DATABASE_URL;
-  const trimmed = value.trim();
-  return trimmed === "" ? DEFAULT_DATABASE_URL : trimmed;
+export function resolveDatabaseUrl(env: DatabaseEnv = process.env): string {
+  const explicit = trimmedOr(env.DATABASE_URL, "");
+  if (explicit !== "") return explicit;
+  const user = encodeURIComponent(trimmedOr(env.POSTGRES_USER, "kintsugi"));
+  const password = trimmedOr(env.POSTGRES_PASSWORD, "");
+  const port = trimmedOr(env.POSTGRES_PORT, "5432");
+  const database = encodeURIComponent(trimmedOr(env.POSTGRES_DB, "kintsugi"));
+  const auth = password === "" ? user : `${user}:${encodeURIComponent(password)}`;
+  return `postgres://${auth}@127.0.0.1:${port}/${database}`;
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {

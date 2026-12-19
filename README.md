@@ -26,14 +26,14 @@ Verified runtime: Node 22, `npm ci && npm run build && node dist/src/receiver/ap
    - Run in a second terminal; starts the repair-loop poller against the same store.
 7. `N8N_BASE_URL=https://n8n.example.com N8N_API_KEY=... ./bin/kintsugi seed-demo`
    - Installs the demo workflows; prints exactly two lines (`demo <id>`, `error-trigger <id>`).
-8. `docker compose --profile dev up --build`
-   - All-in-one demo instead of steps 4-7: receiver API, worker, mock upstream, plus n8n.
+8. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env`, then `docker compose --profile dev up --build`
+   - All-in-one demo instead of steps 4-7: receiver API, worker, mock upstream, plus n8n; the `db` service requires the explicit `POSTGRES_PASSWORD`.
 
 ## Workspace baseline (v2)
 
 The repo is an npm workspace: `packages/shared` (framework-free contracts), `packages/core` (pure domain modules, with legacy `src/` paths re-exported as shims), `apps/server` (v2 API + Postgres migrations), `apps/web` (Next.js App Router shell), and `runner` (background jobs). The legacy v1 receiver, CLI, dashboard, and tests stay supported unchanged.
 
-- `docker compose up -d db` starts Postgres 16 on `127.0.0.1:5432` (db/user/password `kintsugi`, overridable via `POSTGRES_*` and `DATABASE_URL`).
+- `docker compose up -d db` starts Postgres 16 on `127.0.0.1:5432` (db/user `kintsugi`, requires `POSTGRES_PASSWORD` in `.env` — there is no hardcoded default password; overridable via `POSTGRES_*` and `DATABASE_URL`).
 - `npm run migrate` applies pending SQL files in `apps/server/migrations` in order, records them in `schema_migrations`, and reports pending count (idempotent: a second run prints `applied 0 migration(s), 0 pending migrations`).
 - `npm run start:api` serves the v2 API on `PORT` (default `8080`); `GET /healthz` returns `200 {"ok":true}` without touching Postgres.
 - `npm run dev:web` (alias `npm run dev`) serves the Next.js app shell on `PORT` (default `3000`) at `/` with the inbox-first navigation (Overview, Failures, Instances, Audit, Reports, Settings). The web origin also answers the non-UI readiness probe `GET /healthz` → `200 {"ok":true}`.
@@ -122,7 +122,7 @@ The mock upstream (`src/mockupstream/app.ts`) drives the demo workflow's HTTP no
 
 ## Configuration
 
-Every variable is optional: unset (or blank) disables the feature that uses it, never the process. Copy `.env.example` to `.env` (`node --env-file=.env ...`) — blank means unset, with the per-variable fallback noted below.
+Every application variable is optional: unset (or blank) disables the feature that uses it, never the process. The one exception is `POSTGRES_PASSWORD`, which `docker compose up -d db` requires in `.env` (no hardcoded default). Copy `.env.example` to `.env` (`node --env-file=.env ...`) — blank means unset, with the per-variable fallback noted below.
 
 | Variable | Default when blank | Purpose |
 |---|---|---|
@@ -150,12 +150,17 @@ Every variable is optional: unset (or blank) disables the feature that uses it, 
 | `TINYFISH_API_BASE_URL` | built-in default | Override of the TinyFish search base URL (`https://agent.tinyfish.ai`); blank means the built-in default. |
 | `MOCK_UPSTREAM_URL` | seeder default `http://localhost:3001` | Mock-upstream root driving the demo workflow HTTP node (`<base>/api/users`). |
 | `KINTSUGI_PUBLIC_URL` | `http://localhost:<port>` | Public Kintsugi root used to build the error-trigger `/error-hook` target. |
+| `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
+| `POSTGRES_DB` | `kintsugi` | Local Postgres database name used by compose and the blank-`DATABASE_URL` fallback. |
+| `POSTGRES_USER` | `kintsugi` | Local Postgres user used by compose and the blank-`DATABASE_URL` fallback. |
+| `POSTGRES_PASSWORD` | unset (`docker compose up -d db` requires it) | Local Postgres password; no hardcoded default, compose fails fast when missing, and the blank-`DATABASE_URL` fallback includes it only when non-blank. |
+| `POSTGRES_PORT` | `5432` | Loopback port compose publishes Postgres on and the blank-`DATABASE_URL` fallback uses. |
 
 ## Security
 
 - Sanitizer boundary before any LLM prompt (`src/security/sanitize.ts`): strips invisible and Bidi-override characters, normalizes homoglyph confusables, flags instruction-shaped lines. A hostile upstream API must not steer the diagnoser.
 - Credential redaction (`src/security/redact.ts`): secret-shaped strings (JWTs, provider keys, `Bearer` values, `password=`/`token=`/`apiKey=` assignments) become `[REDACTED]`; every `credentials` key is dropped from workflow views sent to the LLM, snapshots, or the dashboard. Credentials are never read, exported, or modified.
-- Secrets live in `.env` only (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `N8N_API_KEY`, `TELEGRAM_BOT_TOKEN`); never logged, never committed. `.gitignore` and `.dockerignore` both exclude `.env`, databases, and runtime data.
+- Secrets live in `.env` only (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `N8N_API_KEY`, `TELEGRAM_BOT_TOKEN`, `POSTGRES_PASSWORD`); never logged, never committed. `.gitignore` and `.dockerignore` both exclude `.env`, databases, and runtime data.
 - Sandbox safety: HTTP-node hosts are checked against an egress allowlist (warn-only finding on the result); the sandbox workflow copy is deleted after verification unless explicitly kept.
 - Dashboard/API auth: the web shell at `GET /`, the legacy dashboard at `GET /dashboard`, and the feed/detail fragment endpoints are publicly viewable; approve, reject, and revert require `DASHBOARD_TOKEN` when set.
 - Patches are applied by code and validated: only affected nodes, only resolvable paths, exact-diff check — unrelated-node edits are rejected.
@@ -183,7 +188,7 @@ Compose profiles (`docker-compose.yml`):
 - `docker compose --profile dev up --build` — all-in-one demo: `api`, `worker`, `mock-upstream`, plus real n8n (dev-profile only, never deploy).
 - `docker compose --profile deploy up --build` — no n8n; `api` + `worker` join the existing external `web_gateway` network (create it first with `docker network create web_gateway` if missing).
 
-All kintsugi services read the same optional `.env` file (a missing file is fine — every variable falls back to its default). Ports publish on loopback only (`127.0.0.1:${PORT:-8080}:8080`, `127.0.0.1:${MOCK_UPSTREAM_PORT:-3001}:3001`); `api` and `mock-upstream` carry container healthchecks against their `/healthz` endpoints.
+All kintsugi services read the same `.env` file when present; a missing file is fine for the app services (every variable other than `POSTGRES_PASSWORD` falls back to its default), but the `db` service requires `POSTGRES_PASSWORD` in `.env` and fails fast when it is missing. Ports publish on loopback only (`127.0.0.1:${PORT:-8080}:8080`, `127.0.0.1:${MOCK_UPSTREAM_PORT:-3001}:3001`); `api` and `mock-upstream` carry container healthchecks against their `/healthz` endpoints.
 
 > [!NOTE]
 > `MOCK_UPSTREAM_PORT`, `N8N_PORT`, and `N8N_VERSION` appear only in `docker-compose.yml` as host-side overrides for published ports and the n8n image tag — the app itself never reads them (only `loadSettings` vars from the Configuration table reach the code).

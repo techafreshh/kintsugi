@@ -85,5 +85,6 @@ Legacy runtime entrypoints stay supported: `node dist/src/receiver/app.js` and
 - Never require Node above 22 (engines, Docker tags, docs).
 - Keep `README.md`'s required headings and ≤10 numbered Quickstart steps;
   `test/readme.test.ts` pins them.
-- Postgres defaults: db/user/password `kintsugi` on `127.0.0.1:5432`;
+- Postgres defaults: db/user `kintsugi` on `127.0.0.1:5432`; password is
+  required via `POSTGRES_PASSWORD` in `.env` (no hardcoded default);
   `DATABASE_URL` overrides. The v2 `/healthz` route never touches the DB.
