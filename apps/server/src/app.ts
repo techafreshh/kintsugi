@@ -7,7 +7,7 @@ import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
 import { registerHealthRoute } from "./api/health.js";
 import type { AppEnv } from "./api/types.js";
-import type { LoginRateLimiter } from "./auth/rate-limit.js";
+import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
@@ -16,6 +16,7 @@ import { createPool } from "./db/pool.js";
 export interface CreateAppOptions {
   auth?: AuthService;
   loginRateLimiter?: LoginRateLimiter;
+  logoutRateLimiter?: LogoutRateLimiter;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -38,7 +39,12 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   });
   app.use("/api/*", createAuthMiddleware(auth));
   registerHealthRoute(app);
-  registerAuthRoutes(app, auth, options.loginRateLimiter);
+  registerAuthRoutes(
+    app,
+    auth,
+    options.loginRateLimiter,
+    options.logoutRateLimiter,
+  );
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
