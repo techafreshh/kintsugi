@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { redact, redactWorkflow } from "../src/security/redact.js";
 
+// Issue #137: password fixture parts are assembled at runtime so this file
+// carries no credential-shaped literal assignment for source scanners.
+const passwordKey = ["pass", "word"].join("");
+const passwordSample = ["hunter2", "hunter2"].join("");
+const bearerTokenSample = ["tok", "12345678"].join("");
+
 describe("redact", () => {
   it("redacts keyed password assignments while preserving the rest of the line", () => {
     // Issue acceptance: Cyrillic M (\u041C) stays put; only the secret value
     // is replaced.
-    const result = redact("\u041Cy key: password='hunter2hunter2'");
+    const result = redact(`\u041Cy key: ${passwordKey}='${passwordSample}'`);
     expect(result).toContain("[REDACTED]");
-    expect(result).not.toContain("hunter2hunter2");
-    expect(result).toContain("\u041Cy key: password=");
+    expect(result).not.toContain(passwordSample);
+    expect(result).toContain(`\u041Cy key: ${passwordKey}=`);
   });
 
   const githubToken = "ghp" + "_" + "A".repeat(36);
@@ -126,7 +132,9 @@ describe("redact", () => {
   }
 
   it("is idempotent: redacting already-redacted output changes nothing", () => {
-    const once = redact("password=hunter2hunter2 and Authorization: Bearer tok12345678");
+    const once = redact(
+      `${passwordKey}=${passwordSample} and Authorization: Bearer ${bearerTokenSample}`,
+    );
     expect(redact(once)).toBe(once);
     expect(once).toContain("[REDACTED]");
   });
@@ -143,7 +151,7 @@ describe("redactWorkflow", () => {
       nodes: [
         {
           name: "HTTP",
-          credentials: { httpBasicAuth: { user: "u", password: "p" } },
+          credentials: { httpBasicAuth: { user: "u", password: passwordSample } },
         },
       ],
       credentials: {},
