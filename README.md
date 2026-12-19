@@ -163,6 +163,7 @@ Every application variable is optional: unset (or blank) disables the feature th
 - Secrets live in `.env` only (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `N8N_API_KEY`, `TELEGRAM_BOT_TOKEN`, `POSTGRES_PASSWORD`); never logged, never committed. `.gitignore` and `.dockerignore` both exclude `.env`, databases, and runtime data.
 - Sandbox safety: HTTP-node hosts are checked against an egress allowlist (warn-only finding on the result); the sandbox workflow copy is deleted after verification unless explicitly kept.
 - Dashboard/API auth: the web shell at `GET /`, the legacy dashboard at `GET /dashboard`, and the feed/detail fragment endpoints are publicly viewable; approve, reject, and revert require `DASHBOARD_TOKEN` when set.
+- Content-Security-Policy: every HTTP surface (receiver, v2 API, mock upstream, and the standalone static-export server) sends a strict same-origin CSP with `default-src 'self'`; inline scripts/styles in HTML are allowlisted only by exact SHA-256 hashes, and the legacy `/dashboard` htmx page alone permits `https://unpkg.com` in `script-src`. No production policy allows `'unsafe-inline'`, `'unsafe-eval'`, or wildcard origins (Next.js dev mode uses a development-only policy for its own runtime).
 - Patches are applied by code and validated: only affected nodes, only resolvable paths, exact-diff check — unrelated-node edits are rejected.
 
 ## Search

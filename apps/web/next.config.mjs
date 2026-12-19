@@ -1,3 +1,21 @@
+/**
+ * Development-only CSP: Next's dev runtime injects inline/eval scripts and
+ * styles. Production relies on the static export hosted by the receiver or
+ * serve-export.mjs, so no `headers()` export is present in production builds.
+ */
+const DEV_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; " +
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+  "style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; " +
+  "font-src 'self'; " +
+  "connect-src 'self' ws: wss:; " +
+  "media-src 'none'; " +
+  "object-src 'none'; " +
+  "base-uri 'self'; " +
+  "form-action 'self'; " +
+  "frame-ancestors 'none'";
+
 /** Minimal Next.js config for the Kintsugi v2 web shell. */
 const nextConfig = {
   reactStrictMode: true,
@@ -20,6 +38,18 @@ const nextConfig = {
   experimental: {
     agentUpgrade: false,
   },
+  ...(process.env.NODE_ENV === "development"
+    ? {
+        async headers() {
+          return [
+            {
+              source: "/:path*",
+              headers: [{ key: "Content-Security-Policy", value: DEV_CONTENT_SECURITY_POLICY }],
+            },
+          ];
+        },
+      }
+    : {}),
 };
 
 export default nextConfig;
