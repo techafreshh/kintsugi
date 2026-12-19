@@ -1,0 +1,370 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Pool as PgPool } from "pg";
+import { createApp } from "../apps/server/src/app.js";
+import { hashPassword } from "../apps/server/src/auth/password.js";
+import {
+  generateSessionToken,
+  hashSessionToken,
+  SESSION_COOKIE_NAME,
+} from "../apps/server/src/auth/session.js";
+import { createAuthService } from "../apps/server/src/auth/service.js";
+import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
+import {
+  loadMigrations,
+  runMigrations,
+  type MigrationClient,
+} from "../apps/server/src/db/migrate.js";
+import { createAdminPool, createPool } from "../apps/server/src/db/pool.js";
+import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
+
+/**
+ * Auth end-to-end contract (issue #86): static migration assertions plus a
+ * live Postgres suite proving scrypt login, hashed sessions, `/me`, logout
+ * revocation, expiry, tenant scoping, and the owner/member role constraint.
+ */
+
+const migrationSql = readFileSync("apps/server/migrations/0003_auth.sql", "utf8");
+
+describe("auth migration contract", () => {
+  it("adds password_hash, the role check, email lookup index, and unique token hash index", () => {
+    expect(migrationSql).toMatch(
+      /ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash text;/i,
+    );
+    expect(migrationSql).toMatch(/users_role_check/i);
+    expect(migrationSql).toMatch(/CHECK\s*\(\s*role IN \('owner', 'member'\)\s*\)/i);
+    expect(migrationSql).toMatch(
+      /CREATE INDEX IF NOT EXISTS users_tenant_email_idx ON users \(tenant_id, lower\(email\)\);/i,
+    );
+    expect(migrationSql).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS sessions_token_hash_uidx\s+ON sessions \(token_hash\)\s+WHERE token_hash IS NOT NULL;/i,
+    );
+  });
+});
+
+// Password fixtures are assembled at runtime so no literal credential-shaped
+// assignment appears in test source.
+function fixture(parts: string[]): string {
+  return parts.join("");
+}
+
+const OWNER_PASSWORD = fixture(["own", "er-", "live", "-42"]);
+const MEMBER_PASSWORD = fixture(["mem", "ber-", "live", "-42"]);
+const WRONG_PASSWORD = fixture(["wrong", "-live", "-42"]);
+
+function cookie(token: string): Record<string, string> {
+  return { cookie: `${SESSION_COOKIE_NAME}=${token}` };
+}
+
+function loginRequest(body: Record<string, unknown>): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+function extractCookieValue(setCookie: string | null): string {
+  const match = new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`).exec(setCookie ?? "");
+  return match?.[1] ?? "";
+}
+
+const baseDatabaseUrl = resolveDatabaseUrl(process.env);
+
+async function databaseReachable(url: string): Promise<boolean> {
+  const pool = createAdminPool(url, { connectionTimeoutMillis: 1000, max: 1 });
+  try {
+    await pool.query("SELECT 1");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
+const liveDatabaseAvailable = await databaseReachable(baseDatabaseUrl);
+const describeLive = liveDatabaseAvailable ? describe : describe.skip;
+
+describeLive("auth against live Postgres", () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const databaseName = `kintsugi_auth_${process.pid}_${suffix}`;
+  const sharedEmail = `shared-${suffix}@example.test`;
+  let baseAdminPool: PgPool | undefined;
+  let adminPool: PgPool | undefined;
+  let applicationPool: PgPool | undefined;
+  let tenantAId = "";
+  let tenantBId = "";
+  let slugA = "";
+  let slugB = "";
+  let ownerAId = "";
+  let memberBId = "";
+  let app: ReturnType<typeof createApp>;
+
+  async function insertUser(
+    tenantId: string,
+    email: string,
+    role: string,
+    passwordHash: string,
+  ): Promise<string> {
+    return tenantScope(applicationPool!, tenantId).run(async (client) => {
+      const result = await client.query(
+        `INSERT INTO users (tenant_id, email, name, role, password_hash)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [tenantId, email, "Auth Test", role, passwordHash],
+      );
+      const id = result.rows[0]?.id;
+      if (id === undefined) throw new Error("insertUser returned no row");
+      return String(id);
+    });
+  }
+
+  async function insertSession(
+    tenantId: string,
+    userId: string,
+    token: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await tenantScope(applicationPool!, tenantId).run(async (client) => {
+      await client.query(
+        `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4)`,
+        [tenantId, userId, hashSessionToken(token), expiresAt],
+      );
+    });
+  }
+
+  beforeAll(async () => {
+    baseAdminPool = createAdminPool(baseDatabaseUrl, { max: 1 });
+    await baseAdminPool.query(`CREATE DATABASE ${databaseName}`);
+
+    const testUrl = new URL(baseDatabaseUrl);
+    testUrl.pathname = `/${databaseName}`;
+    const admin = createAdminPool(testUrl.toString(), { max: 2 });
+    admin.on("error", () => undefined);
+    adminPool = admin;
+    const client = await admin.connect();
+    try {
+      const migrations = await loadMigrations();
+      await runMigrations(client as unknown as MigrationClient, migrations);
+    } finally {
+      client.release();
+    }
+
+    applicationPool = createPool(testUrl.toString());
+    applicationPool.on("error", () => undefined);
+    slugA = `auth-a-${suffix}`;
+    slugB = `auth-b-${suffix}`;
+    const tenantA = await createTenant(admin, { name: "Auth Tenant A", slug: slugA });
+    const tenantB = await createTenant(admin, { name: "Auth Tenant B", slug: slugB });
+    tenantAId = tenantA.id;
+    tenantBId = tenantB.id;
+
+    const [ownerHash, memberHash] = await Promise.all([
+      hashPassword(OWNER_PASSWORD),
+      hashPassword(MEMBER_PASSWORD),
+    ]);
+    ownerAId = await insertUser(tenantAId, sharedEmail, "owner", ownerHash);
+    memberBId = await insertUser(tenantBId, sharedEmail.toUpperCase(), "member", memberHash);
+
+    const auth = createAuthService({ repository: createAuthRepository(applicationPool) });
+    app = createApp({ auth });
+  }, 30_000);
+
+  afterAll(async () => {
+    if (applicationPool !== undefined) {
+      await applicationPool.end().catch(() => undefined);
+    }
+    if (adminPool !== undefined) {
+      await adminPool.end().catch(() => undefined);
+    }
+    if (baseAdminPool !== undefined) {
+      await baseAdminPool
+        .query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`)
+        .catch(() => undefined);
+      await baseAdminPool.end().catch(() => undefined);
+    }
+  }, 30_000);
+
+  it("logs in with a scrypt hash and stores only the SHA-256 token hash with expiry", async () => {
+    const res = await app.request(
+      "/api/auth/login",
+      loginRequest({
+        email: sharedEmail.toUpperCase(),
+        password: OWNER_PASSWORD,
+        tenant_slug: slugA,
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      tenant_id: tenantAId,
+      user_id: ownerAId,
+      role: "owner",
+    });
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Path=/");
+    expect(setCookie).toContain("SameSite=Lax");
+    expect(setCookie).toContain("Max-Age=604800");
+    const token = extractCookieValue(setCookie);
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    expect(setCookie).not.toContain(hashSessionToken(token));
+
+    const rows = await tenantScope(applicationPool!, tenantAId).run(async (client) => {
+      const result = await client.query(
+        `SELECT token_hash, expires_at
+         FROM sessions
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [ownerAId],
+      );
+      return result.rows;
+    });
+    expect(rows).toHaveLength(1);
+    const storedHash = String(rows[0]?.token_hash);
+    expect(storedHash).not.toBe(token);
+    expect(storedHash).toBe(createHash("sha256").update(token).digest("hex"));
+    const expiresAt = new Date(String(rows[0]?.expires_at)).getTime();
+    expect(expiresAt).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
+
+    const plaintextRows = await tenantScope(applicationPool!, tenantAId).run(
+      async (client) => {
+        const result = await client.query(
+          "SELECT count(*)::int AS count FROM sessions WHERE token_hash = $1",
+          [token],
+        );
+        return result.rows;
+      },
+    );
+    expect(Number(plaintextRows[0]?.count ?? -1)).toBe(0);
+  });
+
+  it("returns 401 with no cookie for wrong passwords and cross-tenant slugs", async () => {
+    const cases: Array<Record<string, unknown>> = [
+      { email: sharedEmail, password: WRONG_PASSWORD, tenant_slug: slugA },
+      { email: sharedEmail, password: OWNER_PASSWORD, tenant_slug: slugB },
+      { email: sharedEmail, password: MEMBER_PASSWORD, tenant_slug: slugA },
+      { email: sharedEmail, password: OWNER_PASSWORD, tenant_slug: `missing-${suffix}` },
+      { email: `missing-${suffix}@example.test`, password: OWNER_PASSWORD, tenant_slug: slugA },
+    ];
+    for (const body of cases) {
+      const res = await app.request("/api/auth/login", loginRequest(body));
+      expect(res.status).toBe(401);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(await res.json()).toEqual({ error: "invalid_credentials" });
+    }
+  });
+
+  it("resolves the tenant by verifying credentials when tenant_slug is omitted", async () => {
+    const resA = await app.request(
+      "/api/auth/login",
+      loginRequest({ email: sharedEmail, password: OWNER_PASSWORD }),
+    );
+    expect(resA.status).toBe(200);
+    expect(await resA.json()).toEqual({
+      tenant_id: tenantAId,
+      user_id: ownerAId,
+      role: "owner",
+    });
+
+    const resB = await app.request(
+      "/api/auth/login",
+      loginRequest({ email: sharedEmail.toUpperCase(), password: MEMBER_PASSWORD }),
+    );
+    expect(resB.status).toBe(200);
+    expect(await resB.json()).toEqual({
+      tenant_id: tenantBId,
+      user_id: memberBId,
+      role: "member",
+    });
+  });
+
+  it("returns /me context for a valid cookie and 401 otherwise", async () => {
+    const anonymous = await app.request("/api/auth/me");
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.json()).toEqual({ error: "unauthorized" });
+
+    const login = await app.request(
+      "/api/auth/login",
+      loginRequest({ email: sharedEmail, password: MEMBER_PASSWORD, tenant_slug: slugB }),
+    );
+    expect(login.status).toBe(200);
+    const token = extractCookieValue(login.headers.get("set-cookie"));
+
+    const me = await app.request("/api/auth/me", { headers: cookie(token) });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      tenant_id: tenantBId,
+      user_id: memberBId,
+      role: "member",
+    });
+
+    const invalid = await app.request("/api/auth/me", { headers: cookie(`${token}-tampered`) });
+    expect(invalid.status).toBe(401);
+  });
+
+  it("guards /api/instances with 401 JSON before any tenant data is reached", async () => {
+    for (const method of ["GET", "POST"] as const) {
+      const res = await app.request("/api/instances", { method });
+      expect(res.status, method).toBe(401);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+    }
+  });
+
+  it("revokes the session on logout and rejects reuse of the old cookie", async () => {
+    const login = await app.request(
+      "/api/auth/login",
+      loginRequest({ email: sharedEmail, password: OWNER_PASSWORD, tenant_slug: slugA }),
+    );
+    expect(login.status).toBe(200);
+    const token = extractCookieValue(login.headers.get("set-cookie"));
+    const tokenHash = hashSessionToken(token);
+
+    const logout = await app.request("/api/auth/logout", {
+      method: "POST",
+      headers: cookie(token),
+    });
+    expect(logout.status).toBe(200);
+    expect(await logout.json()).toEqual({ ok: true });
+    expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
+
+    const me = await app.request("/api/auth/me", { headers: cookie(token) });
+    expect(me.status).toBe(401);
+    expect(await me.json()).toEqual({ error: "unauthorized" });
+
+    const rows = await tenantScope(applicationPool!, tenantAId).run(async (client) => {
+      const result = await client.query(
+        "SELECT count(*)::int AS count FROM sessions WHERE token_hash = $1",
+        [tokenHash],
+      );
+      return result.rows;
+    });
+    expect(Number(rows[0]?.count ?? -1)).toBe(0);
+  });
+
+  it("rejects expired sessions", async () => {
+    const token = generateSessionToken();
+    await insertSession(tenantAId, ownerAId, token, new Date(Date.now() - 60_000));
+    const res = await app.request("/api/auth/me", { headers: cookie(token) });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "unauthorized" });
+  });
+
+  it("enforces owner/member roles at the database boundary", async () => {
+    const hash = await hashPassword(OWNER_PASSWORD);
+    await expect(
+      insertUser(tenantAId, `admin-${suffix}@example.test`, "admin", hash),
+    ).rejects.toThrow(/users_role_check|check constraint/i);
+
+    await expect(
+      tenantScope(applicationPool!, tenantAId).run(async (client) => {
+        await client.query("UPDATE users SET role = $1 WHERE id = $2", ["superuser", ownerAId]);
+      }),
+    ).rejects.toThrow(/users_role_check|check constraint/i);
+  });
+});

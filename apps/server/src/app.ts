@@ -3,19 +3,40 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
+import { registerAuthRoutes } from "./api/auth.js";
+import { createAuthMiddleware } from "./api/auth-middleware.js";
 import { registerHealthRoute } from "./api/health.js";
+import type { AppEnv } from "./api/types.js";
+import { createAuthService, type AuthService } from "./auth/service.js";
+import { loadServerConfig } from "./config.js";
+import { createAuthRepository } from "./db/auth-repository.js";
+import { createPool } from "./db/pool.js";
+
+export interface CreateAppOptions {
+  auth?: AuthService;
+}
+
+function createDefaultAuthService(): AuthService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createAuthService({ repository: createAuthRepository(pool) });
+}
 
 /**
- * Composes the v2 API: route registration plus explicit JSON fallbacks for
- * unknown routes and unexpected failures (mirrors `src/receiver/app.ts`).
+ * Composes the v2 API: CSP, auth guard, routes, and explicit JSON fallbacks
+ * for unknown routes and unexpected failures (mirrors `src/receiver/app.ts`).
  */
-export function createApp(): Hono {
-  const app = new Hono();
+export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
+  const auth = options.auth ?? createDefaultAuthService();
+  const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
   });
+  app.use("/api/*", createAuthMiddleware(auth));
   registerHealthRoute(app);
+  registerAuthRoutes(app, auth);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);

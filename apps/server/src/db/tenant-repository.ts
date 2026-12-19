@@ -1,30 +1,19 @@
 /**
  * Tenant-scoped Postgres repository helpers (issue #85). `createTenant`
  * registers a tenant in the unscoped `tenants` table; every tenant-scoped
- * operation runs through `withTenant` so RLS policies enforce isolation.
+ * operation runs through `tenantScope` so RLS policies enforce isolation.
  */
+import type { TenantPool } from "./tenant-context.js";
 import {
-  withTenant,
-  type TenantPool,
-  type TenantQueryResult,
-} from "./tenant-context.js";
+  createTenant,
+  tenantScope,
+  type NewTenant,
+  type QueryablePool,
+  type Tenant,
+} from "./tenant.js";
 
-/** Minimal query interface so repositories compose with `pg.Pool` or fakes. */
-export interface QueryablePool {
-  query(text: string, params?: unknown[]): Promise<TenantQueryResult>;
-}
-
-export interface Tenant {
-  id: string;
-  name: string;
-  slug: string;
-  createdAt: string;
-}
-
-export interface NewTenant {
-  name: string;
-  slug: string;
-}
+export { createTenant };
+export type { NewTenant, QueryablePool, Tenant };
 
 export interface Failure {
   id: string;
@@ -52,15 +41,6 @@ function toIso(value: unknown): string {
   return String(value);
 }
 
-function mapTenant(row: Record<string, unknown>): Tenant {
-  return {
-    id: String(row.id),
-    name: String(row.name),
-    slug: String(row.slug),
-    createdAt: toIso(row.created_at),
-  };
-}
-
 function mapFailure(row: Record<string, unknown>): Failure {
   const payload = row.payload;
   return {
@@ -78,25 +58,13 @@ function mapFailure(row: Record<string, unknown>): Failure {
   };
 }
 
-/** Inserts a tenant row and returns its assigned id. */
-export async function createTenant(pool: QueryablePool, input: NewTenant): Promise<Tenant> {
-  const result = await pool.query(
-    "INSERT INTO tenants (name, slug) VALUES ($1, $2) RETURNING id, name, slug, created_at",
-    [input.name, input.slug],
-  );
-  const row = result.rows[0];
-  if (row === undefined) {
-    throw new Error("createTenant returned no row");
-  }
-  return mapTenant(row);
-}
-
 /** Builds a repository whose every tenant-scoped query runs under `tenantId`. */
 export function createTenantRepository(pool: TenantPool, tenantId: string): TenantRepository {
+  const scope = tenantScope(pool, tenantId);
   return {
     tenantId,
     async createFailure(input: NewFailure = {}): Promise<Failure> {
-      return withTenant(pool, tenantId, async (client) => {
+      return scope.run(async (client) => {
         const payload = input.payload ?? {};
         const result = await client.query(
           `INSERT INTO failures (tenant_id, status, payload, error_message)
@@ -112,7 +80,7 @@ export function createTenantRepository(pool: TenantPool, tenantId: string): Tena
       });
     },
     async listFailures(): Promise<Failure[]> {
-      return withTenant(pool, tenantId, async (client) => {
+      return scope.run(async (client) => {
         // No application-level tenant predicate on purpose: the RLS policy is
         // the isolation authority, so a missing/broken policy fails the test
         // instead of being masked by a redundant WHERE clause.
