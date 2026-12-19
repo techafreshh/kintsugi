@@ -125,6 +125,7 @@ export function collectDiagnosisEvidence(input: unknown): CollectedDiagnosisEvid
       }
     }
     for (const entry of signals.textEntries) {
+      if (!entry.errorContext) continue;
       if (!isErrorKey(entry.key) && !isBodyKey(entry.key)) continue;
       addPointer({
         kind: isBodyKey(entry.key) ? "node_output" : "node_error",
@@ -146,7 +147,9 @@ export function collectDiagnosisEvidence(input: unknown): CollectedDiagnosisEvid
       pointers,
       http,
       nodes: signals.nodes,
-      texts: signals.textEntries.map((entry) => entry.text),
+      texts: signals.textEntries
+        .filter((entry) => entry.errorContext)
+        .map((entry) => entry.text),
       textEntries: signals.textEntries,
       timeline,
     };

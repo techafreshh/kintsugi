@@ -13,7 +13,9 @@ import {
   extractErrorText,
   findInitialNode,
   indexWorkflowNodes,
+  isBodyBranchKey,
   isBodyKey,
+  isErrorBranchKey,
   isErrorKey,
   isRecord,
   isSkipTextKey,
@@ -147,15 +149,28 @@ function collectUnsafe(input: unknown): CollectedSignals {
     if (itemsOut !== null) node.itemsOut = node.itemsOut ?? itemsOut;
   }
 
-  function pushText(path: string, node: string | null, key: string, text: string): void {
+  function childErrorContext(parent: boolean, key: string): boolean {
+    return parent || isErrorBranchKey(key) || isBodyBranchKey(key);
+  }
+
+  function pushText(
+    path: string,
+    node: string | null,
+    key: string,
+    text: string,
+    errorContext: boolean,
+  ): void {
     if (isSkipTextKey(key)) return;
-    if (isErrorKey(key)) sawErrorSignal = true;
+    if (errorContext && (isErrorKey(key) || isBodyKey(key))) {
+      sawErrorSignal = true;
+    }
     if (textEntries.length < MAX_TEXTS) {
       textEntries.push({
         text: text.length > 4000 ? text.slice(0, 4000) : text,
         path,
         node: node ?? initialName,
         key,
+        errorContext,
       });
     }
     if (isBodyKey(key)) {
@@ -168,13 +183,14 @@ function collectUnsafe(input: unknown): CollectedSignals {
     path: string,
     nodeCtx: string | null,
     depth: number,
+    errorContext: boolean,
   ): void {
     if (depth > MAX_DEPTH) return;
     if (Array.isArray(value)) {
       value.forEach((entry, index) => {
         const entryPath = `${path}[${index}]`;
         if (!isRecord(entry)) {
-          walk(entry, entryPath, nodeCtx, "", depth + 1);
+          walk(entry, entryPath, nodeCtx, "", depth + 1, errorContext);
           return;
         }
         const name =
@@ -185,7 +201,15 @@ function collectUnsafe(input: unknown): CollectedSignals {
           nodeCtx;
         if (name !== null) recordNode(name, entry, entryPath);
         for (const [key, child] of Object.entries(entry)) {
-          walk(child, joinPath(entryPath, key), name ?? nodeCtx, key.toLowerCase(), depth + 1);
+          const lower = key.toLowerCase();
+          walk(
+            child,
+            joinPath(entryPath, key),
+            name ?? nodeCtx,
+            lower,
+            depth + 1,
+            childErrorContext(errorContext, lower),
+          );
         }
       });
       return;
@@ -198,18 +222,31 @@ function collectUnsafe(input: unknown): CollectedSignals {
           ? `${joinPath(path, nodeName)}[${index}]`
           : joinPath(path, nodeName);
         if (!isRecord(entry)) {
-          walk(entry, entryPath, nodeName, "", depth + 1);
+          walk(entry, entryPath, nodeName, "", depth + 1, errorContext);
           return;
         }
         recordNode(nodeName, entry, entryPath);
         for (const [key, child] of Object.entries(entry)) {
-          walk(child, joinPath(entryPath, key), nodeName, key.toLowerCase(), depth + 1);
+          const lower = key.toLowerCase();
+          walk(
+            child,
+            joinPath(entryPath, key),
+            nodeName,
+            lower,
+            depth + 1,
+            childErrorContext(errorContext, lower),
+          );
         }
       });
     }
   }
 
-  function walkNodeDefinitions(value: unknown, path: string, depth: number): void {
+  function walkNodeDefinitions(
+    value: unknown,
+    path: string,
+    depth: number,
+    errorContext: boolean,
+  ): void {
     if (depth > MAX_DEPTH) return;
     const entries: Array<[string, unknown]> = Array.isArray(value)
       ? value.map((entry, index) => [String(index), entry])
@@ -236,7 +273,15 @@ function collectUnsafe(input: unknown): CollectedSignals {
       const nodePath = joinPath(path, key);
       recordNode(name, raw, nodePath);
       for (const [field, child] of Object.entries(raw)) {
-        walk(child, joinPath(nodePath, field), name, field.toLowerCase(), depth + 1);
+        const lower = field.toLowerCase();
+        walk(
+          child,
+          joinPath(nodePath, field),
+          name,
+          lower,
+          depth + 1,
+          childErrorContext(errorContext, lower),
+        );
       }
     }
   }
@@ -247,13 +292,17 @@ function collectUnsafe(input: unknown): CollectedSignals {
     nodeCtx: string | null,
     keyName: string,
     depth: number,
+    errorContext: boolean,
   ): void {
     if (depth > MAX_DEPTH) return;
     if (typeof value === "string") {
       const trimmed = value.trim();
       if (trimmed === "") return;
-      pushText(path, nodeCtx, keyName, trimmed);
-      for (const code of codesFromText(trimmed, isErrorKey(keyName) || isBodyKey(keyName))) {
+      pushText(path, nodeCtx, keyName, trimmed, errorContext);
+      for (const code of codesFromText(
+        trimmed,
+        errorContext && (isErrorKey(keyName) || isBodyKey(keyName)),
+      )) {
         statusObservations.push({
           code,
           path,
@@ -288,7 +337,7 @@ function collectUnsafe(input: unknown): CollectedSignals {
         value.forEach((entry, index) => {
           const entryPath = `${path}[${index}]`;
           if (!isRecord(entry)) {
-            walk(entry, entryPath, nodeCtx, "", depth + 1);
+            walk(entry, entryPath, nodeCtx, "", depth + 1, errorContext);
             return;
           }
           const name =
@@ -298,13 +347,21 @@ function collectUnsafe(input: unknown): CollectedSignals {
             nodeCtx;
           if (name !== null) recordNode(name, entry, entryPath);
           for (const [field, child] of Object.entries(entry)) {
-            walk(child, joinPath(entryPath, field), name ?? nodeCtx, field.toLowerCase(), depth + 1);
+            const lower = field.toLowerCase();
+            walk(
+              child,
+              joinPath(entryPath, field),
+              name ?? nodeCtx,
+              lower,
+              depth + 1,
+              childErrorContext(errorContext, lower),
+            );
           }
         });
         return;
       }
       value.forEach((entry, index) => {
-        walk(entry, `${path}[${index}]`, nodeCtx, keyName, depth + 1);
+        walk(entry, `${path}[${index}]`, nodeCtx, keyName, depth + 1, errorContext);
       });
       return;
     }
@@ -327,18 +384,20 @@ function collectUnsafe(input: unknown): CollectedSignals {
       record.items_out !== undefined ||
       record.itemsOut !== undefined ||
       (typeof record.status === "string" && /^(error|success|crashed|failed|not_run)$/i.test(record.status));
-    if (localNode !== null && looksExecuted) recordNode(localNode, record, path);
     const hasOwnNode = ownNode !== null;
+    if (hasOwnNode && localNode !== null && looksExecuted) {
+      recordNode(localNode, record, path);
+    }
 
     for (const [key, child] of Object.entries(record)) {
       const lower = key.toLowerCase();
       const childPath = joinPath(path, key);
       if (lower === "rundata") {
-        walkRunData(child, childPath, localNode, depth + 1);
+        walkRunData(child, childPath, localNode, depth + 1, errorContext);
         continue;
       }
       if (lower === "nodes") {
-        walkNodeDefinitions(child, childPath, depth + 1);
+        walkNodeDefinitions(child, childPath, depth + 1, errorContext);
         continue;
       }
       if (isStatusKey(lower)) {
@@ -365,11 +424,18 @@ function collectUnsafe(input: unknown): CollectedSignals {
         const text = stringifyValue(child);
         if (text !== null) bodyCandidates.push({ path: childPath, node: localNode, text, key: lower });
       }
-      walk(child, childPath, localNode, lower, depth + 1);
+      walk(
+        child,
+        childPath,
+        localNode,
+        lower,
+        depth + 1,
+        childErrorContext(errorContext, lower),
+      );
     }
   }
 
-  walk(input, "", null, "", 0);
+  walk(input, "", null, "", 0, false);
 
   const resolvedInitial = initialName ?? observedFailingNode;
   for (const observation of statusObservations) {
@@ -443,10 +509,14 @@ function collectUnsafe(input: unknown): CollectedSignals {
 
   if (!nodes.some((node) => node.isError) && resolvedInitial !== null && (sawErrorSignal || http.length > 0)) {
     const existing = nodes.find((node) => node.name === resolvedInitial);
-    if (existing !== undefined) {
+    const alreadySucceeded =
+      existing !== undefined &&
+      existing.status !== null &&
+      /^(?:success|succeeded|ok)$/i.test(existing.status);
+    if (existing !== undefined && !alreadySucceeded) {
       existing.isError = true;
       existing.status = existing.status ?? "error";
-    } else {
+    } else if (existing === undefined) {
       nodes.push({
         name: resolvedInitial,
         type: typeByName.get(resolvedInitial) ?? null,

@@ -322,6 +322,76 @@ describe("deterministic diagnosis rules", () => {
     }
   });
 
+  it("ignores harmless node output text when the error itself is generic", () => {
+    const fixture = (json: Record<string, unknown>) => ({
+      execution: {
+        data: {
+          resultData: {
+            lastNodeExecuted: "Map",
+            runData: {
+              Map: [
+                {
+                  executionStatus: "error",
+                  error: { message: "fetch failed" },
+                  data: { main: [[{ json }]] },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    for (const output of [
+      { note: "field is required" },
+      { text: "syntax error in docs" },
+    ]) {
+      const result = evaluateDiagnosisRules(fixture(output));
+      expect(result).toMatchObject({
+        failure_class: null,
+        rule_hits: [],
+        confidence: 0,
+        conclusive: false,
+      });
+      expect(result.evidence.some((pointer) =>
+        pointer.quote.includes(Object.values(output)[0] as string),
+      )).toBe(false);
+    }
+  });
+
+  it("keeps a successful Set node with a message output non-failing on a generic error", () => {
+    const base = {
+      execution: {
+        workflowData: { nodes: [{ name: "Set", type: "n8n-nodes-base.set" }] },
+        data: {
+          resultData: {
+            lastNodeExecuted: "Set",
+            runData: {
+              Set: [
+                {
+                  executionStatus: "success",
+                  data: { main: [[{ json: { message: "hello world" } }]] },
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+    for (const genericError of [
+      { payload: { message: "fetch failed" } },
+      { payload: { error: "fetch failed" } },
+      { errorMessage: "fetch failed" },
+    ]) {
+      const result = evaluateDiagnosisRules({ ...base, ...genericError });
+      expect(result).toMatchObject({
+        failure_class: null,
+        rule_hits: [],
+        confidence: 0,
+        conclusive: false,
+      });
+    }
+  });
+
   it("orders rule hits deterministically with highest confidence first", () => {
     const result = evaluateDiagnosisRules({
       node: "Map",

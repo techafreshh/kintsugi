@@ -123,6 +123,7 @@ function pointerForText(
   predicate: (text: string) => boolean,
 ): EvidencePointer[] | null {
   for (const entry of collection.textEntries) {
+    if (!entry.errorContext) continue;
     if (!predicate(entry.text)) continue;
     return [
       {

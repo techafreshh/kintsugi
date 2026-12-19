@@ -21,6 +21,7 @@ export interface TextEvidence {
   path: string;
   node: string | null;
   key: string;
+  errorContext: boolean;
 }
 
 export type UnknownRecord = Record<string, unknown>;
@@ -66,6 +67,21 @@ const ERROR_KEYS = new Set([
   "description",
   "stack",
   "stderr",
+]);
+const ERROR_BRANCH_KEYS = new Set([
+  "error",
+  "errormessage",
+  "error_message",
+  "stack",
+  "stderr",
+]);
+const BODY_BRANCH_KEYS = new Set([
+  "body",
+  "responsebody",
+  "response_body",
+  "bodytext",
+  "body_text",
+  "response",
 ]);
 const SKIP_TEXT_KEYS = new Set([
   "id",
@@ -227,6 +243,14 @@ export function isBodyKey(key: string): boolean {
 
 export function isErrorKey(key: string): boolean {
   return ERROR_KEYS.has(key);
+}
+
+export function isErrorBranchKey(key: string): boolean {
+  return ERROR_BRANCH_KEYS.has(key);
+}
+
+export function isBodyBranchKey(key: string): boolean {
+  return BODY_BRANCH_KEYS.has(key);
 }
 
 export function isSkipTextKey(key: string): boolean {
