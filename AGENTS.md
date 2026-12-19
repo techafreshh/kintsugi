@@ -15,7 +15,9 @@ API, Next.js app). Read this before editing.
 | `apps/server/src/api/` | HTTP route handlers and middleware (one file per domain; `/healthz` lives in `health.ts`, `/api/auth/*` routes in `auth.ts` composing login/logout throttling, session guard in `auth-middleware.ts` with reusable `createSessionGuard`; route handlers parse/shape HTTP only). |
 | `apps/server/src/auth/` | Framework- and `pg`-free auth domain: `password.ts` (scrypt hash/verify), `session.ts` (opaque token/SHA-256 hash/cookie helpers), `roles.ts` (`owner`/`member` guard), `rate-limit.ts` (in-memory login and logout throttling per IP, plus per-account login failures), and `service.ts` (login, session verification, logout use cases over injected `AuthRepository`). |
 | `apps/server/src/db/` | Postgres pool, migration runner, migrate CLI wiring, and tenant data access: `tenant-context.ts` (`withTenant` transaction-local `app.tenant_id` context under the least-privilege `kintsugi_app` role), `tenant.ts` (`tenantScope` shared RLS seam plus unscoped tenant registry lookups), `auth-repository.ts` (auth user/session SQL), and `tenant-repository.ts` (`createTenant`, `createTenantRepository`). No SQL in route handlers. |
-| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`, `0002_tenant_schema.sql` with tenants + 11 tenant-scoped tables under enabled/forced RLS and `current_setting('app.tenant_id', true)::uuid` policies, `0003_auth.sql` adding `users.password_hash`, role constraint, email lookup, and unique session token hash), applied by `npm run migrate` and recorded in `schema_migrations`. |
+| `apps/server/src/queue/` | Durable pg-boss queue wiring: `contracts.ts` (queue names, `failure_id:stage:attempt` key rules, retry env settings, `skeleton`/`dead-letter` definitions), `store.ts` (idempotency ledger, dead-letter records, side-effect SQL), and `job-queue.ts` (pg-boss lifecycle + atomic ledger+job enqueue). No route or worker-handler imports. |
+| `apps/server/src/worker/` | Foreground durable worker: `main.ts` only composes config + queue + consumers and owns signal shutdown; job handlers live in separate modules under `handlers/` (`skeleton.ts`, `dead-letter.ts`, registry `index.ts`). |
+| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`, `0002_tenant_schema.sql` with tenants + 11 tenant-scoped tables under enabled/forced RLS and `current_setting('app.tenant_id', true)::uuid` policies, `0003_auth.sql` adding `users.password_hash`, role constraint, email lookup, and unique session token hash, `0004_queue.sql` adding unscoped queue idempotency, dead-letter, and side-effect tables), applied by `npm run migrate` and recorded in `schema_migrations`. |
 | `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`; `healthz/route.ts` is the non-UI readiness mirror (`{"ok":true}`). |
 | `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
 | `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
@@ -53,6 +55,7 @@ npx tsc --noEmit        # typecheck whole repo
 npm run migrate         # apply pending Postgres migrations (idempotent)
 npm start               # receiver on PORT (default 8080): v2 web shell at /, v1 API, legacy dashboard at /dashboard
 npm run start:api       # v2 API on PORT (default 8080); GET /healthz -> {"ok":true}
+npm run worker          # v2 durable pg-boss worker on DATABASE_URL (uses built dist)
 npm run dev:web         # Next.js dev server (PORT, default 3000) at /    (alias: npm run dev)
 docker compose up -d db # Postgres 16 on 127.0.0.1:5432
 ```
