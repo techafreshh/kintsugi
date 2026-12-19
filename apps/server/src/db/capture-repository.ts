@@ -119,11 +119,11 @@ export function createCaptureRepository(
         // No application-level tenant predicate: RLS is the isolation authority.
         const inserted = await client.query(
           `INSERT INTO failures (
-             id, tenant_id, instance_id, status, payload,
+             id, tenant_id, instance_id, workflow_id, status, payload,
              execution_id, artifact_key, error_message
            ) VALUES (
-             $1, $2, $3, 'new', $4::jsonb,
-             $5, $6, $7
+             $1, $2, $3, $4, 'new', $5::jsonb,
+             $6, $7, $8
            )
            ON CONFLICT (instance_id, execution_id)
              WHERE instance_id IS NOT NULL AND execution_id IS NOT NULL
@@ -133,6 +133,7 @@ export function createCaptureRepository(
             input.failureId,
             input.tenantId,
             input.instanceId,
+            input.workflowId,
             payload,
             input.executionId,
             input.artifactKey,
@@ -208,6 +209,7 @@ export function createCaptureRepository(
                timeline_object_key = $6,
                execution_object_key = $7,
                workflow_object_key = $8,
+               workflow_id = COALESCE($9, workflow_id),
                status = 'diagnosing',
                capture_completed_at = now(),
                updated_at = now()
@@ -222,6 +224,7 @@ export function createCaptureRepository(
             input.timelineObjectKey,
             input.executionObjectKey,
             input.workflowObjectKey,
+            input.workflowId ?? null,
           ],
         );
         if (updated.rows.length === 0) return false;
