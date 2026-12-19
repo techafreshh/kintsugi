@@ -53,7 +53,9 @@ function makeExportFixture(): string {
   writeFileSync(
     join(dir, "index.html"),
     "<!DOCTYPE html><html><head><title>Kintsugi — repair inbox</title>" +
-      '<meta name="application-name" content="kintsugi"></head>' +
+      '<meta name="application-name" content="kintsugi">' +
+      "<style>body{margin:0}</style>" +
+      '<script>window.__kintsugiShell = "ready";</script></head>' +
       "<body>Repair operator console Overview Failures Instances Audit Reports Settings</body></html>",
   );
   mkdirSync(join(dir, "failures"), { recursive: true });
@@ -165,6 +167,13 @@ describe("receiver hosts the v2 web shell", () => {
     const root = await app.request("/");
     expect(root.status).toBe(200);
     expect(root.headers.get("content-type")).toContain("text/html");
+    const rootCsp = root.headers.get("content-security-policy") ?? "";
+    expect(rootCsp).toContain("default-src 'self'");
+    expect(rootCsp).toContain("script-src 'self' 'sha256-0Kvt46orVkfp5dcU2yZPWCumLqKSoxCiiinZs6Y/JeY='");
+    expect(rootCsp).toContain("style-src 'self' 'sha256-IAdwN3biDCQ3brrgp1m8kBEsPQYyqfREKOEfeoREopc='");
+    expect(rootCsp).not.toContain("https://unpkg.com");
+    expect(rootCsp).not.toContain("'unsafe-inline'");
+    expect(rootCsp).not.toContain("'unsafe-eval'");
     const rootHtml = await root.text();
     expect(rootHtml).toContain("Kintsugi");
     expect(rootHtml).toContain("kintsugi");
@@ -184,15 +193,25 @@ describe("receiver hosts the v2 web shell", () => {
     const health = await app.request("/healthz");
     expect(health.status).toBe(200);
     expect(health.headers.get("content-type")).toContain("application/json");
+    const healthCsp = health.headers.get("content-security-policy") ?? "";
+    expect(healthCsp).toContain("default-src 'self'");
+    expect(healthCsp).not.toContain("'unsafe-inline'");
+    expect(healthCsp).not.toContain("'unsafe-eval'");
     expect(await health.text()).toBe('{"ok":true}');
 
     const missing = await app.request("/nope");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("content-type")).toContain("application/json");
+    expect(missing.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
 
     const legacy = await app.request("/dashboard");
     expect(legacy.status).toBe(200);
     expect(legacy.headers.get("content-type")).toContain("text/html");
+    const legacyCsp = legacy.headers.get("content-security-policy") ?? "";
+    expect(legacyCsp).toContain("default-src 'self'");
+    expect(legacyCsp).toContain("https://unpkg.com");
+    expect(legacyCsp).toContain("'sha256-");
+    expect(legacyCsp).not.toContain("'unsafe-inline'");
     expect(await legacy.text()).toContain("kintsugi dashboard");
   });
 });
@@ -211,6 +230,14 @@ describe("standalone export server", () => {
     const root = await fetch(`http://127.0.0.1:${port}/`);
     expect(root.status).toBe(200);
     expect(root.headers.get("content-type")).toContain("text/html");
+    const rootCsp = root.headers.get("content-security-policy") ?? "";
+    expect(rootCsp).toContain("default-src 'self'");
+    expect(rootCsp).toContain("script-src 'self' 'sha256-0Kvt46orVkfp5dcU2yZPWCumLqKSoxCiiinZs6Y/JeY='");
+    expect(rootCsp).toContain("style-src 'self' 'sha256-IAdwN3biDCQ3brrgp1m8kBEsPQYyqfREKOEfeoREopc='");
+    expect(rootCsp).not.toContain("https://unpkg.com");
+    expect(rootCsp).not.toContain("'unsafe-inline'");
+    expect(rootCsp).not.toContain("'unsafe-eval'");
+    expect(rootCsp).not.toContain("*");
     const rootHtml = await root.text();
     expect(rootHtml).toContain("Repair operator console");
     expect(rootHtml).toContain("kintsugi");
@@ -218,10 +245,23 @@ describe("standalone export server", () => {
     const health = await fetch(`http://127.0.0.1:${port}/healthz`);
     expect(health.status).toBe(200);
     expect(health.headers.get("content-type")).toContain("application/json");
+    const healthCsp = health.headers.get("content-security-policy") ?? "";
+    expect(healthCsp).toContain("default-src 'self'");
+    expect(healthCsp).not.toContain("https://unpkg.com");
+    expect(healthCsp).not.toContain("'unsafe-inline'");
+    expect(healthCsp).not.toContain("'unsafe-eval'");
     expect(await health.text()).toBe('{"ok":true}');
 
     const missing = await fetch(`http://127.0.0.1:${port}/missing`);
     expect(missing.status).toBe(404);
+    const missingCsp = missing.headers.get("content-security-policy") ?? "";
+    expect(missingCsp).toContain("default-src 'self'");
+    expect(missingCsp).not.toContain("'unsafe-inline'");
+    expect(missingCsp).not.toContain("'unsafe-eval'");
+
+    const rejected = await fetch(`http://127.0.0.1:${port}/`, { method: "POST" });
+    expect(rejected.status).toBe(405);
+    expect(rejected.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
   });
 
   it("rejects path traversal attempts with 404", async () => {
@@ -235,5 +275,6 @@ describe("standalone export server", () => {
     await waitForListen(child, "listening");
     const res = await fetch(`http://127.0.0.1:${port}/%2e%2e/%2e%2e/etc/passwd`);
     expect(res.status).toBe(404);
+    expect(res.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
   });
 });

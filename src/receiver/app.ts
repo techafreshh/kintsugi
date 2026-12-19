@@ -8,6 +8,7 @@ import { renderDetail, renderFeed, renderIndex } from "./dashboard.js";
 import type { LLMPort } from "../llm/port.js";
 import { handleTelegramUpdate } from "../notify/telegram.js";
 import { openStore, type Store, type StoredRepairEvent } from "../store/store.js";
+import { registerSecurityHeaders } from "./security-headers.js";
 import { registerWebShell, resolveWebRoots } from "./web-shell.js";
 
 export interface CreateAppOptions {
@@ -182,6 +183,7 @@ export function createApp({
   webRoots,
 }: CreateAppOptions): Hono {
   const app = new Hono();
+  registerSecurityHeaders(app);
 
   // Telegram approval callbacks go through the orchestrator (the only
   // writer) so traces and snapshots stay consistent. The inert LLM never

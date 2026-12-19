@@ -3,6 +3,10 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import {
+  API_CONTENT_SECURITY_POLICY,
+  CONTENT_SECURITY_POLICY_HEADER,
+} from "../../packages/shared/src/security.js";
 import { loadSettings } from "../config/settings.js";
 
 /** Schema mode of the mock user records. */
@@ -94,6 +98,10 @@ function snapshotState(state: ChaosState): ChaosState {
 export function createChaosApp(options: CreateChaosAppOptions = {}): Hono {
   const state = createChaosState(options.initialState ?? {});
   const app = new Hono();
+  app.use("*", async (c, next) => {
+    await next();
+    c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
+  });
 
   // Readiness probe for container runtimes; never touches chaos state.
   app.get("/healthz", (c) => c.json({ ok: true }));
@@ -140,7 +148,10 @@ export function createChaosApp(options: CreateChaosAppOptions = {}): Hono {
   // Pinned contract: unknown routes are JSON 404s, never 5xx or HTML.
   app.notFound((c) => c.json({ error: "not found" }, 404));
   // Genuine handler throws are JSON 500s; validation still takes the 400 path above.
-  app.onError((_err, c) => c.json({ error: "internal error" }, 500));
+  app.onError((_err, c) => {
+    c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
+    return c.json({ error: "internal error" }, 500);
+  });
 
   return app;
 }
