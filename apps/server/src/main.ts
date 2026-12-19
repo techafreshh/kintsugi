@@ -10,7 +10,10 @@ import { ArtifactStore } from "./artifacts/store.js";
 import { createAuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
+import { createInstanceRepository } from "./db/instance-repository.js";
 import { createPool } from "./db/pool.js";
+import { createInstanceService } from "./instances/service.js";
+import { loadEncryptionConfig } from "./security/crypto.js";
 
 export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const config = loadServerConfig(env);
@@ -18,7 +21,11 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
   const artifacts = new ArtifactStore({ env });
-  const app = createApp({ auth, artifacts });
+  const instances = createInstanceService({
+    repository: createInstanceRepository(pool),
+    encryption: loadEncryptionConfig(env),
+  });
+  const app = createApp({ auth, artifacts, instances });
   const server = serve({ fetch: app.fetch, port: config.port });
   console.log(`kintsugi api listening on :${config.port}`);
   return () => {
