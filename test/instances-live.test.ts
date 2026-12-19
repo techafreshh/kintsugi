@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../apps/server/src/app.js";
+import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
 import { createAuthService } from "../apps/server/src/auth/service.js";
+import { createWebhookCaptureService } from "../apps/server/src/capture/index.js";
 import {
   generateSessionToken,
   hashSessionToken,
@@ -13,6 +17,7 @@ import {
 } from "../apps/server/src/auth/session.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
 import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
+import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
 import { createInstanceRepository } from "../apps/server/src/db/instance-repository.js";
 import {
   loadMigrations,
@@ -163,6 +168,7 @@ describeLive("instances against live Postgres", () => {
   let stub: N8nStub | undefined;
   let tenantAId = "";
   let tenantBId = "";
+  let artifactsRoot = "";
   let tokenA = "";
   let tokenB = "";
   let app: ReturnType<typeof createApp>;
@@ -235,17 +241,31 @@ describeLive("instances against live Postgres", () => {
     await insertUserAndSession(tenantAId, "owner", tokenA);
     await insertUserAndSession(tenantBId, "member", tokenB);
 
+    artifactsRoot = mkdtempSync(join(tmpdir(), "kintsugi-instances-live-"));
     stub = await startN8nStub();
     const auth = createAuthService({ repository: createAuthRepository(applicationPool) });
     const instances = createInstanceService({
       repository: createInstanceRepository(applicationPool),
       encryption,
     });
-    app = createApp({ auth, instances });
+    const capture = createWebhookCaptureService({
+      authenticateHook: (input) => instances.authenticateHook(input),
+      repository: createCaptureRepository(applicationPool),
+      artifacts: new ArtifactStore({ root: artifactsRoot }),
+      enqueue: {
+        async enqueue(job) {
+          return job.failureId;
+        },
+      },
+    });
+    app = createApp({ auth, instances, capture });
   }, 30_000);
 
   afterAll(async () => {
     if (stub !== undefined) await stub.close().catch(() => undefined);
+    if (artifactsRoot !== "") {
+      rmSync(artifactsRoot, { recursive: true, force: true });
+    }
     if (applicationPool !== undefined) {
       await applicationPool.end().catch(() => undefined);
     }
@@ -350,18 +370,32 @@ describeLive("instances against live Postgres", () => {
     const hookPath = new URL(hookUrl).pathname;
     const hookOk = await app.request(hookPath, {
       method: "POST",
-      headers: { "x-webhook-secret": webhookSecret },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": webhookSecret,
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-1" }),
     });
     expect(hookOk.status).toBe(200);
-    expect(await hookOk.json()).toEqual({ ok: true });
+    const hookOkBody = (await hookOk.json()) as Record<string, unknown>;
+    expect(hookOkBody).toMatchObject({ ok: true, created: true });
+    expect(typeof hookOkBody.failure_id).toBe("string");
     const hookWrong = await app.request(hookPath, {
       method: "POST",
-      headers: { "x-webhook-secret": "wrong-secret" },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": "wrong-secret",
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-1" }),
     });
     expect(hookWrong.status).toBe(401);
     const hookUnknown = await app.request("/hooks/whk_unknown-token", {
       method: "POST",
-      headers: { "x-webhook-secret": webhookSecret },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": webhookSecret,
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-1" }),
     });
     expect(hookUnknown.status).toBe(404);
 
@@ -397,14 +431,26 @@ describeLive("instances against live Postgres", () => {
 
     const oldSecretAfterRotate = await app.request(hookPath, {
       method: "POST",
-      headers: { "x-webhook-secret": webhookSecret },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": webhookSecret,
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-2" }),
     });
     expect(oldSecretAfterRotate.status).toBe(401);
     const newSecretAfterRotate = await app.request(hookPath, {
       method: "POST",
-      headers: { "x-webhook-secret": newSecret },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": newSecret,
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-2" }),
     });
     expect(newSecretAfterRotate.status).toBe(200);
+    expect(await newSecretAfterRotate.json()).toMatchObject({
+      ok: true,
+      created: true,
+    });
 
     const crossTenantRotate = await postJson(
       app,
@@ -449,7 +495,11 @@ describeLive("instances against live Postgres", () => {
 
     const revokedHook = await app.request(hookPath, {
       method: "POST",
-      headers: { "x-webhook-secret": newSecret },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": newSecret,
+      },
+      body: JSON.stringify({ execution_id: "live-instance-exec-3" }),
     });
     expect(revokedHook.status).toBe(404);
   });

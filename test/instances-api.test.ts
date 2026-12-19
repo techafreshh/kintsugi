@@ -1,9 +1,19 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
 import { createApp } from "../apps/server/src/app.js";
+import {
+  createWebhookCaptureService,
+  type CaptureClaim,
+  type CaptureClaimInput,
+  type CaptureJob,
+  type CaptureRepository,
+  type WebhookCaptureResult,
+  type WebhookCaptureService,
+} from "../apps/server/src/capture/index.js";
 import type {
   AuthContext,
   AuthService,
@@ -161,13 +171,38 @@ class FakeInstanceService implements InstanceService {
   }
 }
 
-function makeRouteApp(): {
+class FakeCaptureService implements WebhookCaptureService {
+  maxPayloadBytes = 1_048_576;
+  inputs: Array<{ token: string; secret: string | null; rawBody: string }> = [];
+  result: WebhookCaptureResult = {
+    status: "ok",
+    failureId: "failure-1",
+    created: true,
+  };
+
+  async capture(input: {
+    token: string;
+    secret: string | null;
+    rawBody: string;
+  }): Promise<WebhookCaptureResult> {
+    this.inputs.push(input);
+    return this.result;
+  }
+}
+
+function makeRouteApp(capture?: FakeCaptureService): {
   app: ReturnType<typeof createApp>;
   instances: FakeInstanceService;
+  capture: FakeCaptureService;
 } {
   const instances = new FakeInstanceService();
-  const app = createApp({ auth: new FakeAuth(), instances });
-  return { app, instances };
+  const fakeCapture = capture ?? new FakeCaptureService();
+  const app = createApp({
+    auth: new FakeAuth(),
+    instances,
+    capture: fakeCapture,
+  });
+  return { app, instances, capture: fakeCapture };
 }
 
 function postJson(
@@ -558,75 +593,97 @@ describe("DELETE /api/instances/:id", () => {
 });
 
 describe("POST /hooks/:token", () => {
-  it("is public, authenticates header/authorization/body secrets, and maps hook results", async () => {
-    const { app, instances } = makeRouteApp();
-    instances.hookResult = { status: "ok", instance: makeRecord() };
+  it("reads only x-kintsugi-secret, returns the raw body, and maps capture results", async () => {
+    const fakeCapture = new FakeCaptureService();
+    const { app } = makeRouteApp(fakeCapture);
+    const rawBody = JSON.stringify({ execution_id: "exec-route-1" });
 
-    const headerSecret = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
+    const ok = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
       method: "POST",
-      headers: { "x-webhook-secret": WEBHOOK_SECRET },
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": `  ${WEBHOOK_SECRET}  `,
+      },
+      body: rawBody,
     });
-    expect(headerSecret.status).toBe(200);
-    expect(headerSecret.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(
       API_CONTENT_SECURITY_POLICY,
     );
-    expect(await headerSecret.json()).toEqual({ ok: true });
-    expect(instances.hookInputs.at(-1)).toEqual({
+    expect(await ok.json()).toEqual({
+      ok: true,
+      failure_id: "failure-1",
+      created: true,
+    });
+    expect(fakeCapture.inputs.at(-1)).toEqual({
       token: WEBHOOK_TOKEN,
       secret: WEBHOOK_SECRET,
+      rawBody,
     });
 
-    await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
-      method: "POST",
-      headers: { "x-kintsugi-webhook-secret": WEBHOOK_SECRET },
-    });
-    expect(instances.hookInputs.at(-1)).toEqual({
-      token: WEBHOOK_TOKEN,
-      secret: WEBHOOK_SECRET,
-    });
+    const legacyHeaderCases: Array<Record<string, string>> = [
+      { "x-webhook-secret": WEBHOOK_SECRET },
+      { "x-kintsugi-webhook-secret": WEBHOOK_SECRET },
+      { authorization: `Bearer ${WEBHOOK_SECRET}` },
+    ];
+    for (const headers of legacyHeaderCases) {
+      const res = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: rawBody,
+      });
+      expect(res.status).toBe(200);
+      expect(fakeCapture.inputs.at(-1)).toEqual({
+        token: WEBHOOK_TOKEN,
+        secret: null,
+        rawBody,
+      });
+    }
 
-    await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${WEBHOOK_SECRET}` },
-    });
-    expect(instances.hookInputs.at(-1)).toEqual({
-      token: WEBHOOK_TOKEN,
-      secret: WEBHOOK_SECRET,
-    });
+    const cases: Array<[WebhookCaptureResult, number, Record<string, unknown>]> = [
+      [{ status: "unauthorized" }, 401, { error: "unauthorized" }],
+      [{ status: "not_found" }, 404, { error: "not_found" }],
+      [{ status: "invalid_request" }, 400, { error: "invalid_request" }],
+      [{ status: "payload_too_large" }, 413, { error: "payload_too_large" }],
+      [
+        { status: "rate_limited", retryAfterSeconds: 12 },
+        429,
+        { error: "rate_limited" },
+      ],
+      [
+        { status: "ok", failureId: "failure-2", created: false },
+        200,
+        { ok: true, failure_id: "failure-2", created: false },
+      ],
+    ];
+    for (const [result, status, body] of cases) {
+      fakeCapture.result = result;
+      const res = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-kintsugi-secret": WEBHOOK_SECRET,
+        },
+        body: rawBody,
+      });
+      expect(res.status, JSON.stringify(result)).toBe(status);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual(body);
+      if (result.status === "rate_limited") {
+        expect(res.headers.get("Retry-After")).toBe("12");
+      }
+    }
 
-    await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
+    const oversize = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ payload: {}, secret: WEBHOOK_SECRET }),
+      headers: {
+        "content-type": "application/json",
+        "x-kintsugi-secret": WEBHOOK_SECRET,
+      },
+      body: "x".repeat(fakeCapture.maxPayloadBytes + 1),
     });
-    expect(instances.hookInputs.at(-1)).toEqual({
-      token: WEBHOOK_TOKEN,
-      secret: WEBHOOK_SECRET,
-    });
-
-    await app.request(`/hooks/${WEBHOOK_TOKEN}?secret=${WEBHOOK_SECRET}`, {
-      method: "POST",
-    });
-    expect(instances.hookInputs.at(-1)).toEqual({
-      token: WEBHOOK_TOKEN,
-      secret: null,
-    });
-
-    instances.hookResult = { status: "unauthorized" };
-    const unauthorized = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
-      method: "POST",
-      headers: { "x-webhook-secret": "wrong" },
-    });
-    expect(unauthorized.status).toBe(401);
-    expect(await unauthorized.json()).toEqual({ error: "unauthorized" });
-
-    instances.hookResult = { status: "not_found" };
-    const missing = await app.request(`/hooks/${WEBHOOK_TOKEN}`, {
-      method: "POST",
-      headers: { "x-webhook-secret": WEBHOOK_SECRET },
-    });
-    expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: "not_found" });
+    expect(oversize.status).toBe(413);
+    expect(await oversize.json()).toEqual({ error: "payload_too_large" });
   });
 });
 
@@ -699,6 +756,45 @@ class MemoryInstanceRepository implements InstanceRepository {
   }
 }
 
+class MemoryCaptureRepository implements CaptureRepository {
+  private readonly rows = new Map<string, string>();
+
+  async claim(input: CaptureClaimInput): Promise<CaptureClaim> {
+    const key = `${input.instanceId}:${input.executionId}`;
+    const existing = this.rows.get(key);
+    if (existing !== undefined) {
+      return { created: false, failureId: existing };
+    }
+    this.rows.set(key, input.failureId);
+    return { created: true, failureId: input.failureId };
+  }
+
+  async deleteFailure(_tenantId: string, failureId: string): Promise<void> {
+    for (const [key, value] of this.rows) {
+      if (value === failureId) this.rows.delete(key);
+    }
+  }
+}
+
+class MemoryCaptureArtifacts {
+  readonly files = new Map<string, string>();
+
+  store(input: {
+    tenantId: string;
+    id: string;
+    data: string;
+    contentType: string;
+  }): unknown {
+    const key = `tenant/${input.tenantId}/${input.id}`;
+    this.files.set(key, input.data);
+    return { key };
+  }
+
+  delete(tenantId: string, id: string): boolean {
+    return this.files.delete(`tenant/${tenantId}/${id}`);
+  }
+}
+
 describe("instance lifecycle over the real service", () => {
   function makeLifecycleApp() {
     const repository = new MemoryInstanceRepository();
@@ -716,20 +812,45 @@ describe("instance lifecycle over the real service", () => {
         httpStatus: 200,
       }),
     });
-    const app = createApp({ auth: new FakeAuth(), instances: service });
-    return { app, repository, encryption };
+    const enqueued: CaptureJob[] = [];
+    const capture = createWebhookCaptureService({
+      authenticateHook: (input) => service.authenticateHook(input),
+      repository: new MemoryCaptureRepository(),
+      artifacts: new MemoryCaptureArtifacts(),
+      enqueue: {
+        async enqueue(job: CaptureJob) {
+          enqueued.push(job);
+          return job.failureId;
+        },
+      },
+      generateId: () => randomUUID(),
+    });
+    const app = createApp({
+      auth: new FakeAuth(),
+      instances: service,
+      capture,
+    });
+    return { app, repository, encryption, enqueued };
   }
 
   function hookRequest(
     app: ReturnType<typeof createApp>,
     hookUrl: string,
     secret: string | null,
+    executionId = "exec-lifecycle",
   ): Promise<Response> {
     const path = new URL(hookUrl).pathname;
     return Promise.resolve(
       app.request(path, {
         method: "POST",
-        headers: secret === null ? {} : { "x-webhook-secret": secret },
+        headers:
+          secret === null
+            ? { "content-type": "application/json" }
+            : {
+                "content-type": "application/json",
+                "x-kintsugi-secret": secret,
+              },
+        body: JSON.stringify({ execution_id: executionId }),
       }),
     );
   }
@@ -795,7 +916,11 @@ describe("instance lifecycle over the real service", () => {
       (
         await app.request("/hooks/whk_unknown", {
           method: "POST",
-          headers: { "x-webhook-secret": firstSecret },
+          headers: {
+            "content-type": "application/json",
+            "x-kintsugi-secret": firstSecret,
+          },
+          body: JSON.stringify({ execution_id: "exec-unknown" }),
         })
       ).status,
     ).toBe(404);

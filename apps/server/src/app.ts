@@ -7,19 +7,28 @@ import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
 import { registerHealthRoute } from "./api/health.js";
+import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
 import type { AppEnv } from "./api/types.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
+import {
+  createCaptureEnqueuer,
+  createWebhookCaptureService,
+  loadHookCaptureSettings,
+  type WebhookCaptureService,
+} from "./capture/index.js";
 import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
+import { createCaptureRepository } from "./db/capture-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createPool } from "./db/pool.js";
 import {
   createInstanceService,
   type InstanceService,
 } from "./instances/service.js";
+import { createJobQueue } from "./queue/job-queue.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
 export interface CreateAppOptions {
@@ -29,6 +38,7 @@ export interface CreateAppOptions {
   artifacts?: ArtifactStore;
   artifactStore?: ArtifactStore;
   instances?: InstanceService;
+  capture?: WebhookCaptureService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -48,6 +58,23 @@ function createDefaultInstanceService(): InstanceService {
   });
 }
 
+function createDefaultCaptureService(
+  instances: InstanceService,
+  artifacts: ArtifactStore,
+): WebhookCaptureService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  const queue = createJobQueue({ databaseUrl });
+  return createWebhookCaptureService({
+    authenticateHook: (input) => instances.authenticateHook(input),
+    repository: createCaptureRepository(pool),
+    artifacts,
+    enqueue: createCaptureEnqueuer(queue),
+    settings: loadHookCaptureSettings(),
+  });
+}
+
 /**
  * Composes the v2 API: CSP, auth guard, routes, and explicit JSON fallbacks
  * for unknown routes and unexpected failures (mirrors `src/receiver/app.ts`).
@@ -56,6 +83,8 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const auth = options.auth ?? createDefaultAuthService();
   const artifacts = options.artifacts ?? options.artifactStore ?? new ArtifactStore();
   const instances = options.instances ?? createDefaultInstanceService();
+  const capture =
+    options.capture ?? createDefaultCaptureService(instances, artifacts);
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -71,6 +100,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   );
   registerArtifactRoutes(app, artifacts);
   registerInstanceRoutes(app, instances);
+  registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);

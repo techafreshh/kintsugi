@@ -12,7 +12,11 @@ import {
   type JobQueue,
   type QueueSettings,
 } from "../queue/index.js";
-import { DEAD_LETTER_QUEUE, SKELETON_QUEUE } from "../queue/contracts.js";
+import {
+  CAPTURE_QUEUE,
+  DEAD_LETTER_QUEUE,
+  SKELETON_QUEUE,
+} from "../queue/contracts.js";
 import { createConsumers } from "./handlers/index.js";
 
 export interface WorkerHandle {
@@ -90,7 +94,7 @@ if (isMainModule()) {
       process.once("SIGINT", () => shutdown("SIGINT"));
       process.once("SIGTERM", () => shutdown("SIGTERM"));
       console.log(
-        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE})`,
+        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE})`,
       );
     },
     (error: unknown) => {

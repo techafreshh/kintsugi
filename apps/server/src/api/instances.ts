@@ -1,9 +1,9 @@
 /**
  * Instance HTTP routes (issue #89): authenticated CRUD/rotation under
- * `/api/instances*` plus the public `POST /hooks/:token` validation entry.
- * Handlers only parse/shape HTTP; encryption, probing, and SQL live in the
- * instance service/security/db modules. Secrets are returned only at create
- * and rotate time and never listed or logged.
+ * `/api/instances*`. Handlers only parse/shape HTTP; encryption, probing, and
+ * SQL live in the instance service/security/db modules. Secrets are returned
+ * only at create and rotate time and never listed or logged. Public hook
+ * intake lives in `hooks.ts`.
  */
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
@@ -151,37 +151,6 @@ function hookUrl(c: Context<AppEnv>, token: string): string {
   return `${requestOrigin(c)}/hooks/${encodeURIComponent(token)}`;
 }
 
-async function readHookSecret(c: Context<AppEnv>): Promise<string | null> {
-  const headerSecret =
-    c.req.header("x-webhook-secret") ??
-    c.req.header("x-kintsugi-webhook-secret");
-  if (headerSecret !== undefined && headerSecret.trim() !== "") {
-    return headerSecret.trim();
-  }
-  const authorization = c.req.header("authorization");
-  if (authorization !== undefined) {
-    const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-    const value = match?.[1]?.trim() ?? "";
-    if (value !== "") return value;
-  }
-  try {
-    const raw = await c.req.text();
-    if (raw.trim() === "") return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      const candidate =
-        record.secret ?? record.webhook_secret ?? record.webhookSecret;
-      if (typeof candidate === "string" && candidate.trim() !== "") {
-        return candidate.trim();
-      }
-    }
-  } catch {
-    // Non-JSON payloads without a header secret fail authorization.
-  }
-  return null;
-}
-
 export function registerInstanceRoutes(
   app: Hono<AppEnv>,
   instances: InstanceService,
@@ -288,16 +257,4 @@ export function registerInstanceRoutes(
     return c.json({ ok: true, id: record.id, status: record.status }, 200);
   });
 
-  app.post("/hooks/:token", async (c) => {
-    const token = c.req.param("token");
-    const secret = await readHookSecret(c);
-    const result = await instances.authenticateHook({ token, secret });
-    if (result.status === "not_found") {
-      return c.json({ error: "not_found" }, 404);
-    }
-    if (result.status === "unauthorized") {
-      return c.json({ error: "unauthorized" }, 401);
-    }
-    return c.json({ ok: true }, 200);
-  });
 }

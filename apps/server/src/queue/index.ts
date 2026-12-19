@@ -1,5 +1,6 @@
 /** Public queue surface for worker consumers and integration callers. */
 export {
+  CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
   SKELETON_QUEUE,
   buildIdempotencyKey,

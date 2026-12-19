@@ -1,0 +1,32 @@
+/** Public capture domain surface (issue #90): config, use case, enqueue. */
+export {
+  DEFAULT_HOOK_RATE_LIMIT,
+  DEFAULT_HOOK_RATE_WINDOW_MS,
+  DEFAULT_MAX_PAYLOAD_BYTES,
+  HOOK_MAX_BYTES_ENV,
+  HOOK_RATE_LIMIT_ENV,
+  HOOK_RATE_WINDOW_MS_ENV,
+  loadHookCaptureSettings,
+  type HookCaptureEnv,
+  type HookCaptureSettings,
+} from "./config.js";
+export {
+  createWebhookCaptureService,
+  extractExecutionId,
+  extractWorkflowId,
+  type CaptureArtifactInput,
+  type CaptureArtifactWriter,
+  type CaptureClaim,
+  type CaptureClaimInput,
+  type CaptureEnqueuer,
+  type CaptureHookAuthResult,
+  type CaptureHookAuthenticator,
+  type CaptureHookInstance,
+  type CaptureInput,
+  type CaptureJob,
+  type CaptureRepository,
+  type WebhookCaptureOptions,
+  type WebhookCaptureResult,
+  type WebhookCaptureService,
+} from "./webhook.js";
+export { createCaptureEnqueuer } from "./enqueue.js";

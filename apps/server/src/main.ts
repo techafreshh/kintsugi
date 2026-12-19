@@ -8,12 +8,22 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import { createAuthService } from "./auth/service.js";
+import {
+  createCaptureEnqueuer,
+  createWebhookCaptureService,
+} from "./capture/index.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
+import { createCaptureRepository } from "./db/capture-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createPool } from "./db/pool.js";
 import { createInstanceService } from "./instances/service.js";
+import { createJobQueue } from "./queue/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const config = loadServerConfig(env);
@@ -25,11 +35,29 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     repository: createInstanceRepository(pool),
     encryption: loadEncryptionConfig(env),
   });
-  const app = createApp({ auth, artifacts, instances });
+  const queue = createJobQueue({
+    databaseUrl: config.databaseUrl,
+    env,
+    onError: (error) => {
+      console.error(`kintsugi queue error: ${errorMessage(error)}`);
+    },
+  });
+  const capture = createWebhookCaptureService({
+    authenticateHook: (input) => instances.authenticateHook(input),
+    repository: createCaptureRepository(pool),
+    artifacts,
+    enqueue: createCaptureEnqueuer(queue),
+    env,
+  });
+  const app = createApp({ auth, artifacts, instances, capture });
   const server = serve({ fetch: app.fetch, port: config.port });
+  void queue.start().catch((error: unknown) => {
+    console.error(`kintsugi queue start failed: ${errorMessage(error)}`);
+  });
   console.log(`kintsugi api listening on :${config.port}`);
   return () => {
     server.close();
+    void queue.stop().catch(() => undefined);
     void pool.end().catch(() => undefined);
   };
 }
