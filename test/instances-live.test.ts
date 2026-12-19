@@ -1,0 +1,456 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Pool as PgPool } from "pg";
+import { createApp } from "../apps/server/src/app.js";
+import { createAuthService } from "../apps/server/src/auth/service.js";
+import {
+  generateSessionToken,
+  hashSessionToken,
+  SESSION_COOKIE_NAME,
+} from "../apps/server/src/auth/session.js";
+import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
+import { createInstanceRepository } from "../apps/server/src/db/instance-repository.js";
+import {
+  loadMigrations,
+  runMigrations,
+  type MigrationClient,
+} from "../apps/server/src/db/migrate.js";
+import { createAdminPool, createPool } from "../apps/server/src/db/pool.js";
+import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
+import { createInstanceService } from "../apps/server/src/instances/service.js";
+import {
+  decryptApiKey,
+  hashWebhookSecret,
+  hashWebhookToken,
+  loadEncryptionConfig,
+} from "../apps/server/src/security/crypto.js";
+
+/**
+ * Instance lifecycle contract (issue #89): static migration assertions plus
+ * a live Postgres suite proving encrypted key storage/AAD, health probe
+ * metadata, cross-tenant 404 isolation under RLS, rotation hash-only secret
+ * replacement, and disconnect token revocation.
+ */
+
+const migrationSql = readFileSync("apps/server/migrations/0005_instances.sql", "utf8");
+
+describe("instance migration contract", () => {
+  it("adds encrypted-key, hash, health, and disconnect columns plus the active token index", () => {
+    for (const column of [
+      "api_key_encrypted text",
+      "encryption_key_id text",
+      "webhook_token_hash text",
+      "webhook_secret_hash text",
+      "deployment_type text",
+      "scopes jsonb NOT NULL DEFAULT '[]'::jsonb",
+      "health_status text",
+      "last_checked_at timestamptz",
+      "disconnected_at timestamptz",
+    ]) {
+      const escaped = column.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      expect(migrationSql).toMatch(
+        new RegExp(`ALTER TABLE instances ADD COLUMN IF NOT EXISTS ${escaped};`, "i"),
+      );
+    }
+    expect(migrationSql).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS instances_webhook_token_hash_uidx\s+ON instances \(webhook_token_hash\)\s+WHERE webhook_token_hash IS NOT NULL;/i,
+    );
+    expect(migrationSql).not.toMatch(/CREATE TABLE/i);
+  });
+});
+
+function fixture(parts: string[]): string {
+  return parts.join("");
+}
+
+const API_KEY = fixture(["live", "-n8n-", "api-key-", "original"]);
+const NEW_API_KEY = fixture(["live", "-n8n-", "api-key-", "rotated"]);
+const ENCRYPTION_HEX = "a".repeat(64);
+
+function cookie(token: string): Record<string, string> {
+  return { cookie: `${SESSION_COOKIE_NAME}=${token}` };
+}
+
+function postJson(
+  app: ReturnType<typeof createApp>,
+  path: string,
+  body: unknown,
+  headers: Record<string, string>,
+): Promise<Response> {
+  return Promise.resolve(
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+interface RecordedRequest {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+interface N8nStub {
+  baseUrl: string;
+  requests: RecordedRequest[];
+  close: () => Promise<void>;
+}
+
+function startN8nStub(): Promise<N8nStub> {
+  const requests: RecordedRequest[] = [];
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      requests.push({
+        method: req.method ?? "",
+        url: req.url ?? "",
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [], scopes: ["workflow:read", "workflow:write"] }));
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address() as AddressInfo;
+      resolve({
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        requests,
+        close: () =>
+          new Promise<void>((resolveClose) => {
+            server.closeIdleConnections();
+            server.closeAllConnections();
+            server.close(() => resolveClose());
+          }),
+      });
+    });
+  });
+}
+
+const baseDatabaseUrl = resolveDatabaseUrl(process.env);
+
+async function databaseReachable(url: string): Promise<boolean> {
+  const pool = createAdminPool(url, { connectionTimeoutMillis: 1000, max: 1 });
+  try {
+    await pool.query("SELECT 1");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
+const liveDatabaseAvailable = await databaseReachable(baseDatabaseUrl);
+const describeLive = liveDatabaseAvailable ? describe : describe.skip;
+
+describeLive("instances against live Postgres", () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const databaseName = `kintsugi_instances_${process.pid}_${suffix}`;
+  let baseAdminPool: PgPool | undefined;
+  let adminPool: PgPool | undefined;
+  let applicationPool: PgPool | undefined;
+  let stub: N8nStub | undefined;
+  let tenantAId = "";
+  let tenantBId = "";
+  let tokenA = "";
+  let tokenB = "";
+  let app: ReturnType<typeof createApp>;
+  const encryption = loadEncryptionConfig({
+    KINTSUGI_ENCRYPTION_KEY: ENCRYPTION_HEX,
+    KINTSUGI_ENCRYPTION_KEY_ID: "live-test-kid",
+  });
+
+  async function insertUserAndSession(
+    tenantId: string,
+    role: string,
+    token: string,
+  ): Promise<string> {
+    return tenantScope(applicationPool!, tenantId).run(async (client) => {
+      const userResult = await client.query(
+        `INSERT INTO users (tenant_id, email, name, role, password_hash)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [tenantId, `instances-${tenantId.slice(0, 8)}@example.test`, "Instances Test", role, null],
+      );
+      const userId = String(userResult.rows[0]?.id ?? "");
+      await client.query(
+        `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4)`,
+        [tenantId, userId, hashSessionToken(token), new Date(Date.now() + 3600_000)],
+      );
+      return userId;
+    });
+  }
+
+  async function fetchInstanceRow(tenantId: string, id: string): Promise<Record<string, unknown> | null> {
+    return tenantScope(applicationPool!, tenantId).run(async (client) => {
+      const result = await client.query(
+        `SELECT id, status, api_key_encrypted, encryption_key_id,
+                webhook_token_hash, webhook_secret_hash, deployment_type,
+                scopes, health_status, last_checked_at, disconnected_at
+         FROM instances
+         WHERE id = $1`,
+        [id],
+      );
+      return result.rows[0] ?? null;
+    });
+  }
+
+  beforeAll(async () => {
+    baseAdminPool = createAdminPool(baseDatabaseUrl, { max: 1 });
+    await baseAdminPool.query(`CREATE DATABASE ${databaseName}`);
+
+    const testUrl = new URL(baseDatabaseUrl);
+    testUrl.pathname = `/${databaseName}`;
+    const admin = createAdminPool(testUrl.toString(), { max: 2 });
+    admin.on("error", () => undefined);
+    adminPool = admin;
+    const client = await admin.connect();
+    try {
+      const migrations = await loadMigrations();
+      await runMigrations(client as unknown as MigrationClient, migrations);
+    } finally {
+      client.release();
+    }
+
+    applicationPool = createPool(testUrl.toString());
+    applicationPool.on("error", () => undefined);
+    const tenantA = await createTenant(admin, { name: "Instances Tenant A", slug: `inst-a-${suffix}` });
+    const tenantB = await createTenant(admin, { name: "Instances Tenant B", slug: `inst-b-${suffix}` });
+    tenantAId = tenantA.id;
+    tenantBId = tenantB.id;
+    tokenA = generateSessionToken();
+    tokenB = generateSessionToken();
+    await insertUserAndSession(tenantAId, "owner", tokenA);
+    await insertUserAndSession(tenantBId, "member", tokenB);
+
+    stub = await startN8nStub();
+    const auth = createAuthService({ repository: createAuthRepository(applicationPool) });
+    const instances = createInstanceService({
+      repository: createInstanceRepository(applicationPool),
+      encryption,
+    });
+    app = createApp({ auth, instances });
+  }, 30_000);
+
+  afterAll(async () => {
+    if (stub !== undefined) await stub.close().catch(() => undefined);
+    if (applicationPool !== undefined) {
+      await applicationPool.end().catch(() => undefined);
+    }
+    if (adminPool !== undefined) {
+      await adminPool.end().catch(() => undefined);
+    }
+    if (baseAdminPool !== undefined) {
+      await baseAdminPool
+        .query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`)
+        .catch(() => undefined);
+      await baseAdminPool.end().catch(() => undefined);
+    }
+  }, 30_000);
+
+  it("onboards with encrypted key/probe, isolates tenants, rotates secret, and disconnects", async () => {
+    const n8nStub = stub!;
+    const created = await postJson(
+      app,
+      "/api/instances",
+      {
+        label: "Live n8n",
+        base_url: n8nStub.baseUrl,
+        api_key: API_KEY,
+      },
+      cookie(tokenA),
+    );
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as Record<string, unknown>;
+    const instanceId = String(body.id);
+    const webhookToken = String(body.webhook_token);
+    const webhookSecret = String(body.webhook_secret);
+    const hookUrl = String(body.hook_url);
+    expect(body.created).toBe(true);
+    expect(body.deployment_type).toBe("self_hosted");
+    expect(Array.isArray(body.scopes)).toBe(true);
+    expect(body.scopes).toEqual(["workflow:read", "workflow:write"]);
+    expect(hookUrl).toBe(`http://localhost/hooks/${webhookToken}`);
+    expect(JSON.stringify(body)).not.toContain(API_KEY);
+    expect(JSON.stringify(body)).not.toContain("api_key_encrypted");
+    expect(JSON.stringify(body)).not.toContain("webhook_secret_hash");
+
+    expect(n8nStub.requests).toHaveLength(1);
+    expect(n8nStub.requests[0]?.method).toBe("GET");
+    expect(n8nStub.requests[0]?.url).toBe("/api/v1/workflows?limit=1");
+    expect(n8nStub.requests[0]?.headers["x-n8n-api-key"]).toBe(API_KEY);
+
+    const stored = await fetchInstanceRow(tenantAId, instanceId);
+    expect(stored).not.toBeNull();
+    const encrypted = String(stored?.api_key_encrypted);
+    expect(encrypted).not.toContain(API_KEY);
+    expect(stored?.encryption_key_id).toBe("live-test-kid");
+    expect(stored?.webhook_token_hash).toBe(hashWebhookToken(webhookToken));
+    expect(stored?.webhook_secret_hash).toBe(hashWebhookSecret(webhookSecret));
+    expect(String(stored?.webhook_secret_hash)).not.toContain(webhookSecret);
+    expect(stored?.deployment_type).toBe("self_hosted");
+    expect(Array.isArray(stored?.scopes)).toBe(true);
+    expect(stored?.scopes).toEqual(["workflow:read", "workflow:write"]);
+    expect(stored?.status).toBe("active");
+    expect(stored?.health_status).toBe("healthy");
+    expect(stored?.last_checked_at).toBeInstanceOf(Date);
+    expect(stored?.disconnected_at).toBeNull();
+    expect(
+      decryptApiKey(encrypted, {
+        config: encryption,
+        tenantId: tenantAId,
+        instanceId,
+      }),
+    ).toBe(API_KEY);
+    expect(() =>
+      decryptApiKey(encrypted, {
+        config: encryption,
+        tenantId: tenantBId,
+        instanceId,
+      }),
+    ).toThrow(/api_key_decryption_failed/);
+    expect(await fetchInstanceRow(tenantBId, instanceId)).toBeNull();
+
+    const detail = await app.request(`/api/instances/${instanceId}`, {
+      headers: cookie(tokenA),
+    });
+    expect(detail.status).toBe(200);
+    const detailBody = (await detail.json()) as Record<string, unknown>;
+    expect(detailBody.deployment_type).toBe("self_hosted");
+    expect(Array.isArray(detailBody.scopes)).toBe(true);
+    expect(JSON.stringify(detailBody)).not.toContain(API_KEY);
+    expect(JSON.stringify(detailBody)).not.toContain("webhook_secret");
+
+    const crossTenantDetail = await app.request(`/api/instances/${instanceId}`, {
+      headers: cookie(tokenB),
+    });
+    expect(crossTenantDetail.status).toBe(404);
+    expect(await crossTenantDetail.json()).toEqual({ error: "not_found" });
+
+    const listA = await app.request("/api/instances", { headers: cookie(tokenA) });
+    expect(listA.status).toBe(200);
+    const listABody = (await listA.json()) as { instances: Array<Record<string, unknown>> };
+    expect(listABody.instances).toHaveLength(1);
+    expect(listABody.instances[0]?.id).toBe(instanceId);
+    const listB = await app.request("/api/instances", { headers: cookie(tokenB) });
+    expect(await listB.json()).toEqual({ instances: [] });
+
+    const hookPath = new URL(hookUrl).pathname;
+    const hookOk = await app.request(hookPath, {
+      method: "POST",
+      headers: { "x-webhook-secret": webhookSecret },
+    });
+    expect(hookOk.status).toBe(200);
+    expect(await hookOk.json()).toEqual({ ok: true });
+    const hookWrong = await app.request(hookPath, {
+      method: "POST",
+      headers: { "x-webhook-secret": "wrong-secret" },
+    });
+    expect(hookWrong.status).toBe(401);
+    const hookUnknown = await app.request("/hooks/whk_unknown-token", {
+      method: "POST",
+      headers: { "x-webhook-secret": webhookSecret },
+    });
+    expect(hookUnknown.status).toBe(404);
+
+    const rotated = await postJson(
+      app,
+      `/api/instances/${instanceId}/rotate-key`,
+      { api_key: NEW_API_KEY },
+      cookie(tokenA),
+    );
+    expect(rotated.status).toBe(200);
+    const rotatedBody = (await rotated.json()) as Record<string, unknown>;
+    const newSecret = String(rotatedBody.webhook_secret);
+    expect(rotatedBody.id).toBe(instanceId);
+    expect(rotatedBody.rotated).toBe(true);
+    expect(newSecret).not.toBe(webhookSecret);
+    expect(JSON.stringify(rotatedBody)).not.toContain(NEW_API_KEY);
+
+    const rotatedRow = await fetchInstanceRow(tenantAId, instanceId);
+    const rotatedEncrypted = String(rotatedRow?.api_key_encrypted);
+    expect(rotatedEncrypted).not.toBe(encrypted);
+    expect(rotatedEncrypted).not.toContain(NEW_API_KEY);
+    expect(rotatedRow?.encryption_key_id).toBe("live-test-kid");
+    expect(rotatedRow?.webhook_token_hash).toBe(hashWebhookToken(webhookToken));
+    expect(rotatedRow?.webhook_secret_hash).toBe(hashWebhookSecret(newSecret));
+    expect(String(rotatedRow?.webhook_secret_hash)).not.toContain(newSecret);
+    expect(
+      decryptApiKey(rotatedEncrypted, {
+        config: encryption,
+        tenantId: tenantAId,
+        instanceId,
+      }),
+    ).toBe(NEW_API_KEY);
+
+    const oldSecretAfterRotate = await app.request(hookPath, {
+      method: "POST",
+      headers: { "x-webhook-secret": webhookSecret },
+    });
+    expect(oldSecretAfterRotate.status).toBe(401);
+    const newSecretAfterRotate = await app.request(hookPath, {
+      method: "POST",
+      headers: { "x-webhook-secret": newSecret },
+    });
+    expect(newSecretAfterRotate.status).toBe(200);
+
+    const crossTenantRotate = await postJson(
+      app,
+      `/api/instances/${instanceId}/rotate-key`,
+      { api_key: NEW_API_KEY },
+      cookie(tokenB),
+    );
+    expect(crossTenantRotate.status).toBe(404);
+
+    const crossTenantDelete = await app.request(`/api/instances/${instanceId}`, {
+      method: "DELETE",
+      headers: cookie(tokenB),
+    });
+    expect(crossTenantDelete.status).toBe(404);
+    expect((await fetchInstanceRow(tenantAId, instanceId))?.status).toBe("active");
+
+    const deleted = await app.request(`/api/instances/${instanceId}`, {
+      method: "DELETE",
+      headers: cookie(tokenA),
+    });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({
+      ok: true,
+      id: instanceId,
+      status: "disconnected",
+    });
+
+    const disconnectedRow = await fetchInstanceRow(tenantAId, instanceId);
+    expect(disconnectedRow?.status).toBe("disconnected");
+    expect(disconnectedRow?.webhook_token_hash).toBeNull();
+    expect(disconnectedRow?.webhook_secret_hash).toBeNull();
+    expect(disconnectedRow?.disconnected_at).toBeInstanceOf(Date);
+
+    const listAfterDelete = await app.request("/api/instances", {
+      headers: cookie(tokenA),
+    });
+    const listAfterBody = (await listAfterDelete.json()) as {
+      instances: Array<Record<string, unknown>>;
+    };
+    expect(listAfterBody.instances).toHaveLength(1);
+    expect(listAfterBody.instances[0]?.status).toBe("disconnected");
+
+    const revokedHook = await app.request(hookPath, {
+      method: "POST",
+      headers: { "x-webhook-secret": newSecret },
+    });
+    expect(revokedHook.status).toBe(404);
+  });
+});
