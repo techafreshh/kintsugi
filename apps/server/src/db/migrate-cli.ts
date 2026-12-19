@@ -7,7 +7,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { PoolClient } from "pg";
 import { loadServerConfig } from "../config.js";
-import { createPool } from "./pool.js";
+import { createAdminPool } from "./pool.js";
 import {
   formatMigrationReport,
   loadMigrations,
@@ -76,7 +76,7 @@ export async function migrate(deps: MigrateDeps): Promise<MigrationReport> {
 /** Production wiring: real pg pool, config from env, prints report. */
 export async function main(env: NodeJS.ProcessEnv = process.env): Promise<MigrationReport> {
   const config = loadServerConfig(env);
-  const pool = createPool(config.databaseUrl);
+  const pool = createAdminPool(config.databaseUrl);
   try {
     const report = await migrate({
       databaseUrl: config.databaseUrl,

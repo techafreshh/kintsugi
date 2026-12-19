@@ -13,8 +13,8 @@ API, Next.js app). Read this before editing.
 | `apps/server/src/main.ts` | Thin v2 API entrypoint: compose config + `createApp()` + serve. No route definitions. |
 | `apps/server/src/app.ts` | Composes route registration and JSON 404/500 fallbacks. |
 | `apps/server/src/api/` | HTTP route handlers (one file per domain; `/healthz` lives in `health.ts`). |
-| `apps/server/src/db/` | Postgres pool, migration runner, and migrate CLI wiring. No SQL in route handlers. |
-| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`), applied by `npm run migrate` and recorded in `schema_migrations`. |
+| `apps/server/src/db/` | Postgres pool, migration runner, migrate CLI wiring, and tenant data access: `tenant-context.ts` (`withTenant` transaction-local `app.tenant_id` context under the least-privilege `kintsugi_app` role) and `tenant-repository.ts` (`createTenant`, `createTenantRepository`). No SQL in route handlers. |
+| `apps/server/migrations/` | Ordered `.sql` migrations (`0001_…`, `0002_tenant_schema.sql` with tenants + 11 tenant-scoped tables under enabled/forced RLS and `current_setting('app.tenant_id', true)::uuid` policies), applied by `npm run migrate` and recorded in `schema_migrations`. |
 | `apps/web/app/` | Thin Next.js App Router routes + root layout; layout composes `components/app-shell.tsx`; `healthz/route.ts` is the non-UI readiness mirror (`{"ok":true}`). |
 | `apps/web/features/<feature>/` | Feature UI and feature-local logic (shell nav, overview, placeholders). |
 | `apps/web/components/` | Shared shell chrome (`app-shell.tsx`) and vendored approved-library primitives (`components/ui/`). |
@@ -88,3 +88,9 @@ Legacy runtime entrypoints stay supported: `node dist/src/receiver/app.js` and
 - Postgres defaults: db/user `kintsugi` on `127.0.0.1:5432`; password is
   required via `POSTGRES_PASSWORD` in `.env` (no hardcoded default);
   `DATABASE_URL` overrides. The v2 `/healthz` route never touches the DB.
+- Tenant isolation: app connections use `createPool` (role `kintsugi_app`,
+  `NOLOGIN NOSUPERUSER NOBYPASSRLS`); migrations/DDL use `createAdminPool`.
+  Tenant-scoped queries go through `withTenant` / `createTenantRepository` so
+  RLS filters by `current_setting('app.tenant_id', true)::uuid` per
+  transaction; `npx vitest run test/tenant-isolation.test.ts` (or
+  `npm test -- tenant-isolation`) proves it against a temp Postgres DB.
