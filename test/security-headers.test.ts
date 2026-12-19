@@ -12,6 +12,7 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
   htmlContentSecurityPolicy,
+  htmlContentSecurityPolicyForHtml,
 } from "@kintsugi/shared";
 import { createApp as createServerApp } from "../apps/server/src/app.js";
 import { createApp as createReceiverApp } from "../src/receiver/app.js";
@@ -181,6 +182,26 @@ describe("shared CSP contract", () => {
     expect(policy.split(scriptHash)).toHaveLength(2);
   });
 
+  it("derives HTML policies from inline blocks while skipping external scripts", () => {
+    const html =
+      '<script>window.__cspTest = 1;</script>' +
+      '<script>window.__cspTest = 1;</script>' +
+      '<script src="/app.js"></script>' +
+      "<style>body{margin:0}</style>";
+    const policy = htmlContentSecurityPolicyForHtml(html, {
+      hash: tokenFor,
+      scriptOrigins: ["https://unpkg.com"],
+    });
+    expect(policy).toBe(
+      htmlContentSecurityPolicy({
+        scriptHashes: [tokenFor("window.__cspTest = 1;")],
+        styleHashes: [tokenFor("body{margin:0}")],
+        scriptOrigins: ["https://unpkg.com"],
+      }),
+    );
+    expect(policy).not.toContain(tokenFor(""));
+  });
+
   it("stays a pure shared module with no Node or framework imports", () => {
     const source = readFileSync("packages/shared/src/security.ts", "utf8");
     expect(source).not.toMatch(/from ["']node:/);
@@ -247,18 +268,21 @@ describe("legacy receiver CSP", () => {
     const res = await app.request("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
+    const expectedCsp = htmlContentSecurityPolicy({
+      scriptHashes: [tokenFor('window.__kintsugiShell = "ready";')],
+      styleHashes: [tokenFor("body{margin:0}")],
+    });
     const csp = res.headers.get(CONTENT_SECURITY_POLICY_HEADER) ?? "";
+    expect(csp).toBe(expectedCsp);
     expectStrictPolicy(csp);
     expect(csp).not.toContain("https://unpkg.com");
-    expect(csp).toContain("script-src 'self' 'sha256-0Kvt46orVkfp5dcU2yZPWCumLqKSoxCiiinZs6Y/JeY='");
-    expect(csp).toContain("style-src 'self' 'sha256-IAdwN3biDCQ3brrgp1m8kBEsPQYyqfREKOEfeoREopc='");
     // External script tags are not hashed as if they were empty inline blocks.
     expect(csp).not.toContain(tokenFor(""));
     expect(await res.text()).toContain("Repair operator console");
 
     const head = await app.request("/", { method: "HEAD" });
     expect(head.status).toBe(200);
-    expect(head.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(csp);
+    expect(head.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(expectedCsp);
 
     const health = await app.request("/healthz");
     expect(health.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);

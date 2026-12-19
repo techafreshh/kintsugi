@@ -3,7 +3,8 @@ import type { Hono } from "hono";
 import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
-  htmlContentSecurityPolicy,
+  extractInlineHashes as collectInlineHashes,
+  htmlContentSecurityPolicyForHtml,
 } from "../../packages/shared/src/security.js";
 
 /**
@@ -12,9 +13,6 @@ import {
  * dashboard (and its fragments) under `/dashboard`.
  */
 
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const INLINE_STYLE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
-const SRC_ATTRIBUTE = /(?:^|\s)src\s*=/i;
 /** The htmx dashboard's pinned CDN script origin; never allowed elsewhere. */
 const DASHBOARD_SCRIPT_ORIGINS = ["https://unpkg.com"] as const;
 
@@ -24,31 +22,8 @@ export function sha256SourceToken(content: string): string {
 }
 
 /** Hash every inline script/style block in `html`, skipping external scripts. */
-export function extractInlineHashes(html: string): {
-  scriptHashes: string[];
-  styleHashes: string[];
-} {
-  const scriptHashes: string[] = [];
-  const seenScripts = new Set<string>();
-  for (const match of html.matchAll(INLINE_SCRIPT)) {
-    const attributes = match[1] ?? "";
-    const body = match[2] ?? "";
-    if (SRC_ATTRIBUTE.test(attributes)) continue;
-    const token = sha256SourceToken(body);
-    if (seenScripts.has(token)) continue;
-    seenScripts.add(token);
-    scriptHashes.push(token);
-  }
-  const styleHashes: string[] = [];
-  const seenStyles = new Set<string>();
-  for (const match of html.matchAll(INLINE_STYLE)) {
-    const body = match[2] ?? "";
-    const token = sha256SourceToken(body);
-    if (seenStyles.has(token)) continue;
-    seenStyles.add(token);
-    styleHashes.push(token);
-  }
-  return { scriptHashes, styleHashes };
+export function extractInlineHashes(html: string) {
+  return collectInlineHashes(html, sha256SourceToken);
 }
 
 function isDashboardPath(pathname: string): boolean {
@@ -57,10 +32,8 @@ function isDashboardPath(pathname: string): boolean {
 
 /** Build the exact HTML policy for one response body and request pathname. */
 export function contentSecurityPolicyForHtml(html: string, pathname: string): string {
-  const { scriptHashes, styleHashes } = extractInlineHashes(html);
-  return htmlContentSecurityPolicy({
-    scriptHashes,
-    styleHashes,
+  return htmlContentSecurityPolicyForHtml(html, {
+    hash: sha256SourceToken,
     scriptOrigins: isDashboardPath(pathname) ? DASHBOARD_SCRIPT_ORIGINS : [],
   });
 }
