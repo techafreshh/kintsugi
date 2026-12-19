@@ -42,14 +42,21 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
       console.error(`kintsugi queue error: ${errorMessage(error)}`);
     },
   });
+  const captureRepository = createCaptureRepository(pool);
   const capture = createWebhookCaptureService({
     authenticateHook: (input) => instances.authenticateHook(input),
-    repository: createCaptureRepository(pool),
+    repository: captureRepository,
     artifacts,
     enqueue: createCaptureEnqueuer(queue),
     env,
   });
-  const app = createApp({ auth, artifacts, instances, capture });
+  const app = createApp({
+    auth,
+    artifacts,
+    instances,
+    capture,
+    failures: captureRepository,
+  });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {
     console.error(`kintsugi queue start failed: ${errorMessage(error)}`);

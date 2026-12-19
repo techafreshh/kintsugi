@@ -5,7 +5,16 @@
  */
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { ArtifactStore } from "../artifacts/store.js";
 import { loadServerConfig } from "../config.js";
+import { createCaptureRepository } from "../db/capture-repository.js";
+import { createInstanceRepository } from "../db/instance-repository.js";
+import { createPool } from "../db/pool.js";
+import { createInstanceN8nClient } from "../n8n/index.js";
+import {
+  createCaptureService,
+  type CaptureClientResolver,
+} from "../pipeline/index.js";
 import {
   createJobQueue,
   loadQueueSettings,
@@ -17,7 +26,8 @@ import {
   DEAD_LETTER_QUEUE,
   SKELETON_QUEUE,
 } from "../queue/contracts.js";
-import { createConsumers } from "./handlers/index.js";
+import { loadEncryptionConfig } from "../security/crypto.js";
+import { createCaptureJobHandler, createConsumers } from "./handlers/index.js";
 
 export interface WorkerHandle {
   queue: JobQueue;
@@ -46,14 +56,60 @@ export async function startWorker(
       console.error(`kintsugi queue error: ${queueErrorMessage(error)}`);
     },
   });
+
+  const appPool = createPool(config.databaseUrl);
+  appPool.on("error", () => undefined);
+  const instances = createInstanceRepository(appPool);
+  const encryption = loadEncryptionConfig(env);
+  const artifacts = new ArtifactStore({ env });
+  const captureRepository = createCaptureRepository(appPool);
+  const resolveClient: CaptureClientResolver = async ({
+    tenantId,
+    instanceId,
+  }) => {
+    const instance = await instances.findById(tenantId, instanceId);
+    if (
+      instance === null ||
+      instance.apiKeyEncrypted === null ||
+      instance.baseUrl === ""
+    ) {
+      return null;
+    }
+    return createInstanceN8nClient({
+      instance: {
+        id: instance.id,
+        tenantId: instance.tenantId,
+        baseUrl: instance.baseUrl,
+        apiKeyEncrypted: instance.apiKeyEncrypted,
+      },
+      encryption,
+    });
+  };
+  const captureService = createCaptureService({
+    repository: captureRepository,
+    artifacts,
+    resolveClient,
+  });
+  const captureHandler = createCaptureJobHandler(captureService);
+
   let stopPromise: Promise<void> | null = null;
   const stop = (): Promise<void> => {
-    if (stopPromise === null) stopPromise = queue.stop();
+    if (stopPromise === null) {
+      stopPromise = (async () => {
+        try {
+          await queue.stop();
+        } finally {
+          await appPool.end().catch(() => undefined);
+        }
+      })();
+    }
     return stopPromise;
   };
   try {
     await queue.start({ attempts: options.startAttempts ?? 10 });
-    for (const consumer of createConsumers(queue.store)) {
+    for (const consumer of createConsumers(queue.store, {
+      capture: captureHandler,
+    })) {
       await queue.boss.work(consumer.queue, consumer.options, consumer.handler);
     }
   } catch (error) {

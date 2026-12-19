@@ -238,7 +238,7 @@ describeLive("capture hook against live Postgres", () => {
       instance_id: instanceId,
       execution_id: "live-exec-1",
       artifact_key: artifactKey,
-      status: "received",
+      status: "new",
       error_message: "boom",
     });
     expect(row?.payload).toMatchObject({

@@ -6,6 +6,10 @@ import {
 import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
+import {
+  registerFailureRoutes,
+  type FailureDetailReader,
+} from "./api/failures.js";
 import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
@@ -39,6 +43,7 @@ export interface CreateAppOptions {
   artifactStore?: ArtifactStore;
   instances?: InstanceService;
   capture?: WebhookCaptureService;
+  failures?: FailureDetailReader;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -56,6 +61,13 @@ function createDefaultInstanceService(): InstanceService {
     repository: createInstanceRepository(pool),
     encryption: loadEncryptionConfig(),
   });
+}
+
+function createDefaultFailureReader(): FailureDetailReader {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createCaptureRepository(pool);
 }
 
 function createDefaultCaptureService(
@@ -85,6 +97,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const instances = options.instances ?? createDefaultInstanceService();
   const capture =
     options.capture ?? createDefaultCaptureService(instances, artifacts);
+  const failures = options.failures ?? createDefaultFailureReader();
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -100,6 +113,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   );
   registerArtifactRoutes(app, artifacts);
   registerInstanceRoutes(app, instances);
+  registerFailureRoutes(app, failures);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
