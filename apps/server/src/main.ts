@@ -16,8 +16,10 @@ import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
+import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
 import { createInstanceService } from "./instances/service.js";
+import { createFailureService } from "./failures/index.js";
 import { createJobQueue } from "./queue/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -50,12 +52,15 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     enqueue: createCaptureEnqueuer(queue),
     env,
   });
+  const failures = createFailureService({
+    repository: createFailuresRepository(pool),
+  });
   const app = createApp({
     auth,
     artifacts,
     instances,
     capture,
-    failures: captureRepository,
+    failures,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

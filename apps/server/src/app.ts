@@ -6,10 +6,7 @@ import {
 import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
-import {
-  registerFailureRoutes,
-  type FailureDetailReader,
-} from "./api/failures.js";
+import { registerFailureRoutes } from "./api/failures.js";
 import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
@@ -26,7 +23,9 @@ import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
+import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
+import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
 import {
   createInstanceService,
@@ -43,7 +42,7 @@ export interface CreateAppOptions {
   artifactStore?: ArtifactStore;
   instances?: InstanceService;
   capture?: WebhookCaptureService;
-  failures?: FailureDetailReader;
+  failures?: FailureService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -63,11 +62,11 @@ function createDefaultInstanceService(): InstanceService {
   });
 }
 
-function createDefaultFailureReader(): FailureDetailReader {
+function createDefaultFailureService(): FailureService {
   const { databaseUrl } = loadServerConfig();
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
-  return createCaptureRepository(pool);
+  return createFailureService({ repository: createFailuresRepository(pool) });
 }
 
 function createDefaultCaptureService(
@@ -97,7 +96,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const instances = options.instances ?? createDefaultInstanceService();
   const capture =
     options.capture ?? createDefaultCaptureService(instances, artifacts);
-  const failures = options.failures ?? createDefaultFailureReader();
+  const failures = options.failures ?? createDefaultFailureService();
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();

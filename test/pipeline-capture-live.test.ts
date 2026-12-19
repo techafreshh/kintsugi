@@ -23,6 +23,7 @@ import { resolveDatabaseUrl } from "../apps/server/src/config.js";
 import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
 import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
 import { createInstanceRepository } from "../apps/server/src/db/instance-repository.js";
+import { createFailuresRepository } from "../apps/server/src/db/repositories/failures.js";
 import {
   loadMigrations,
   runMigrations,
@@ -30,6 +31,7 @@ import {
 } from "../apps/server/src/db/migrate.js";
 import { createAdminPool, createPool } from "../apps/server/src/db/pool.js";
 import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
+import { createFailureService } from "../apps/server/src/failures/index.js";
 import { createInstanceService } from "../apps/server/src/instances/service.js";
 import { createInstanceN8nClient } from "../apps/server/src/n8n/index.js";
 import {
@@ -330,7 +332,9 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
       artifacts,
       instances,
       capture,
-      failures: captureRepository,
+      failures: createFailureService({
+        repository: createFailuresRepository(applicationPool),
+      }),
     });
   }, 60_000);
 
@@ -461,6 +465,7 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
       id: failureId,
       tenant_id: tenantId,
       instance_id: instanceId,
+      workflow_id: workflowId,
       execution_id: executionId,
       status: "diagnosing",
       artifact_key: `tenant/${tenantId}/${failureId}`,

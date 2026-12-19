@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../apps/server/src/app.js";
 import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
+import {
+  createFailureService,
+  type FailureRepository,
+} from "../apps/server/src/failures/index.js";
 import type {
   AuthContext,
   AuthService,
@@ -504,6 +508,7 @@ describe("capture pipeline service", () => {
     expect(completion.timelineObjectKey).toBe(`tenant/${TENANT_A}/${failure.id}-timeline`);
     expect(completion.executionObjectKey).toBe(`tenant/${TENANT_A}/${failure.id}-execution`);
     expect(completion.workflowObjectKey).toBe(`tenant/${TENANT_A}/${failure.id}-workflow`);
+    expect(completion.workflowId).toBe("wf-1");
     expect(completion.timeline).toHaveLength(1);
     expect(completion.timeline[0]).toMatchObject({
       name: "HTTP Request",
@@ -770,16 +775,30 @@ describe("failure detail route", () => {
       createdAt: "2026-01-02T03:04:05.000Z",
       updatedAt: "2026-01-02T03:04:06.000Z",
     };
+    const repository: FailureRepository = {
+      async list() {
+        return [];
+      },
+      async findDetail(tenantId: string, id: string) {
+        if (tenantId !== TENANT_A || id !== record.id) return null;
+        return {
+          ...record,
+          diagnosis: null,
+          patches: [],
+          replays: [],
+          auditEvents: [],
+        };
+      },
+      async applyStatusTransition() {
+        return { status: "not_found" };
+      },
+    };
     return createApp({
       auth: new FakeAuthService(),
       artifacts: new ArtifactStore({ root }),
       instances: instancesStub,
       capture: captureStub,
-      failures: {
-        async findFailure(tenantId: string, id: string) {
-          return tenantId === TENANT_A && id === record.id ? record : null;
-        },
-      },
+      failures: createFailureService({ repository }),
     });
   }
 

@@ -42,6 +42,7 @@ export interface CaptureCompletionInput {
   timelineObjectKey: string;
   executionObjectKey: string;
   workflowObjectKey: string | null;
+  workflowId?: string | null;
 }
 
 export interface CapturePipelineRepository {
@@ -370,6 +371,7 @@ export function createCaptureService(
         timelineObjectKey: timelineKey,
         executionObjectKey: executionKey,
         workflowObjectKey: workflowKey,
+        workflowId,
       });
       return completed
         ? { status: "captured" }

@@ -1,21 +1,25 @@
 /**
- * Failure detail route (issue #92): `GET /api/failures/:id` requires a
- * session and returns the caller tenant's failure row with derived artifact
- * keys and node timeline. Malformed, unknown, and cross-tenant ids are JSON
- * 404.
+ * Failure HTTP routes (issues #92/#93): authenticated list with filters,
+ * detail with diagnosis/patches/replays/audit summary, idempotent dismiss,
+ * and guarded status transitions. Handlers only parse/shape HTTP; lifecycle
+ * rules and SQL live in the failures domain and repository modules.
  */
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
-import type { CaptureFailureRecord } from "../pipeline/capture.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import type {
+  FailureDetailEntry,
+  FailureDiagnosis,
+  FailureListEntry,
+  FailurePatch,
+  FailureReplay,
+  FailureAuditEvent,
+  FailureMutationOutcome,
+  FailureRecord,
+  FailureService,
+} from "../failures/index.js";
+import { isFailureId } from "../failures/index.js";
 import type { AppEnv } from "./types.js";
-
-export interface FailureDetailReader {
-  findFailure(
-    tenantId: string,
-    failureId: string,
-  ): Promise<CaptureFailureRecord | null>;
-}
 
 export interface FailureView {
   id: string;
@@ -36,15 +40,12 @@ export interface FailureView {
   updated_at: string;
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function requireAuth(c: Context<AppEnv>): AuthContext | null {
   const auth = c.get("auth") as AuthContext | undefined;
   return auth === undefined || auth === null ? null : auth;
 }
 
-export function serializeFailure(record: CaptureFailureRecord): FailureView {
+export function serializeFailure(record: FailureRecord): FailureView {
   return {
     id: record.id,
     tenant_id: record.tenantId,
@@ -65,17 +66,181 @@ export function serializeFailure(record: CaptureFailureRecord): FailureView {
   };
 }
 
+function serializeDiagnosis(diagnosis: FailureDiagnosis): Record<string, unknown> {
+  return {
+    id: diagnosis.id,
+    tenant_id: diagnosis.tenantId,
+    failure_id: diagnosis.failureId,
+    failure_class: diagnosis.failureClass,
+    summary: diagnosis.summary,
+    confidence: diagnosis.confidence,
+    created_at: diagnosis.createdAt,
+  };
+}
+
+function serializePatch(patch: FailurePatch): Record<string, unknown> {
+  return {
+    id: patch.id,
+    tenant_id: patch.tenantId,
+    failure_id: patch.failureId,
+    diagnosis_id: patch.diagnosisId,
+    status: patch.status,
+    patch: patch.patch,
+    created_at: patch.createdAt,
+    updated_at: patch.updatedAt,
+  };
+}
+
+function serializeReplay(replay: FailureReplay): Record<string, unknown> {
+  return {
+    id: replay.id,
+    tenant_id: replay.tenantId,
+    failure_id: replay.failureId,
+    patch_id: replay.patchId,
+    status: replay.status,
+    result: replay.result,
+    created_at: replay.createdAt,
+  };
+}
+
+function serializeAuditEvent(event: FailureAuditEvent): Record<string, unknown> {
+  return {
+    id: event.id,
+    tenant_id: event.tenantId,
+    actor: event.actor,
+    action: event.action,
+    payload: event.payload,
+    created_at: event.createdAt,
+  };
+}
+
+export function serializeFailureListEntry(
+  entry: FailureListEntry,
+): FailureView & { fingerprint: string } {
+  return {
+    ...serializeFailure(entry.failure),
+    fingerprint: entry.fingerprint,
+  };
+}
+
+export function serializeFailureDetail(entry: FailureDetailEntry): Record<string, unknown> {
+  const events = entry.auditEvents;
+  return {
+    ...serializeFailure(entry.failure),
+    fingerprint: entry.fingerprint,
+    diagnosis:
+      entry.diagnosis === null ? null : serializeDiagnosis(entry.diagnosis),
+    patches: entry.patches.map(serializePatch),
+    replays: entry.replays.map(serializeReplay),
+    audit_summary: {
+      total: events.length,
+      latest_at: events[0]?.createdAt ?? null,
+      events: events.map(serializeAuditEvent),
+    },
+  };
+}
+
+type JsonBodyResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false };
+
+async function readJsonBody(c: Context<AppEnv>): Promise<JsonBodyResult> {
+  let text: string;
+  try {
+    text = await c.req.text();
+  } catch {
+    return { ok: false };
+  }
+  if (text.trim() === "") return { ok: false };
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return { ok: false };
+    }
+    return { ok: true, value: parsed as Record<string, unknown> };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function conflictResponse(
+  c: Context<AppEnv>,
+  outcome: Extract<FailureMutationOutcome, { ok: false; error: "conflict" }>,
+) {
+  return c.json(
+    { error: outcome.code, from: outcome.from, to: outcome.to },
+    409,
+  );
+}
+
+function mutationResponse(
+  c: Context<AppEnv>,
+  outcome: FailureMutationOutcome,
+) {
+  if (outcome.ok) {
+    return c.json(
+      { ok: true, ...serializeFailureDetail(outcome.failure) },
+      200,
+    );
+  }
+  if (outcome.error === "not_found") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  if (outcome.error === "invalid_request") {
+    return c.json({ error: "invalid_request" }, 400);
+  }
+  return conflictResponse(c, outcome);
+}
+
 export function registerFailureRoutes(
   app: Hono<AppEnv>,
-  failures: FailureDetailReader,
+  failures: FailureService,
 ): void {
+  app.get("/api/failures", async (c) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const outcome = await failures.list(auth.tenantId, c.req.query());
+    if (!outcome.ok) return c.json({ error: "invalid_request" }, 400);
+    return c.json(
+      { failures: outcome.failures.map(serializeFailureListEntry) },
+      200,
+    );
+  });
+
   app.get("/api/failures/:id", async (c) => {
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
-    const id = c.req.param("id");
-    if (!UUID_PATTERN.test(id)) return c.json({ error: "not_found" }, 404);
-    const record = await failures.findFailure(auth.tenantId, id);
-    if (record === null) return c.json({ error: "not_found" }, 404);
-    return c.json(serializeFailure(record), 200);
+    const outcome = await failures.detail(auth.tenantId, c.req.param("id"));
+    if (!outcome.ok) return c.json({ error: "not_found" }, 404);
+    return c.json(serializeFailureDetail(outcome.failure), 200);
   });
+
+  app.post("/api/failures/:id/dismiss", async (c) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const outcome = await failures.dismiss(auth.tenantId, c.req.param("id"));
+    return mutationResponse(c, outcome);
+  });
+
+  const handleTransition = async (c: Context<AppEnv>) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const failureId = c.req.param("id");
+    if (failureId === undefined || !isFailureId(failureId)) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const body = await readJsonBody(c);
+    if (!body.ok) return c.json({ error: "invalid_request" }, 400);
+    const outcome = await failures.transition(
+      auth.tenantId,
+      failureId,
+      body.value,
+    );
+    return mutationResponse(c, outcome);
+  };
+
+  app.post("/api/failures/:id/transition", handleTransition);
+  app.patch("/api/failures/:id", handleTransition);
+  app.put("/api/failures/:id", handleTransition);
+  app.post("/api/failures/:id/status", handleTransition);
 }
