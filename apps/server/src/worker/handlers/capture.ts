@@ -8,15 +8,27 @@ import {
   parseCaptureJobData,
   type CaptureService,
 } from "../../pipeline/capture.js";
+import type { DiagnosisService } from "../../pipeline/diagnose.js";
 import type { ConsumerHandler } from "./types.js";
 
 export function createCaptureJobHandler(
   capture: CaptureService,
+  diagnosis?: DiagnosisService,
 ): ConsumerHandler {
   return async (jobs) => {
     for (const job of jobs) {
       const input = parseCaptureJobData(job.data ?? {});
-      await capture.capture(input);
+      const outcome = await capture.capture(input);
+      if (
+        diagnosis !== undefined &&
+        (outcome.status === "captured" ||
+          outcome.status === "already_captured")
+      ) {
+        await diagnosis.diagnose({
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+        });
+      }
     }
   };
 }

@@ -6,6 +6,7 @@
  */
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
+import type { DiagnosisService } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import type {
   FailureDetailEntry,
@@ -67,13 +68,18 @@ export function serializeFailure(record: FailureRecord): FailureView {
 }
 
 function serializeDiagnosis(diagnosis: FailureDiagnosis): Record<string, unknown> {
+  const evidence = diagnosis.evidence ?? [];
   return {
     id: diagnosis.id,
     tenant_id: diagnosis.tenantId,
     failure_id: diagnosis.failureId,
     failure_class: diagnosis.failureClass,
     summary: diagnosis.summary,
+    root_cause: diagnosis.rootCause ?? diagnosis.summary ?? null,
     confidence: diagnosis.confidence,
+    rule_hits: diagnosis.ruleHits ?? [],
+    evidence,
+    evidence_pointers: evidence,
     created_at: diagnosis.createdAt,
   };
 }
@@ -195,6 +201,7 @@ function mutationResponse(
 export function registerFailureRoutes(
   app: Hono<AppEnv>,
   failures: FailureService,
+  diagnosis?: DiagnosisService,
 ): void {
   app.get("/api/failures", async (c) => {
     const auth = requireAuth(c);
@@ -220,6 +227,44 @@ export function registerFailureRoutes(
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const outcome = await failures.dismiss(auth.tenantId, c.req.param("id"));
     return mutationResponse(c, outcome);
+  });
+
+  app.post("/api/failures/:id/diagnose", async (c) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const failureId = c.req.param("id");
+    if (failureId === undefined || !isFailureId(failureId)) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (diagnosis === undefined) {
+      return c.json(
+        { error: "invalid_transition", from: "unknown", to: "diagnosed" },
+        409,
+      );
+    }
+    const outcome = await diagnosis.diagnose({
+      tenantId: auth.tenantId,
+      failureId,
+    });
+    if (outcome.status === "not_found") {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (outcome.status === "invalid_status") {
+      return c.json(
+        {
+          error: "invalid_transition",
+          from: outcome.currentStatus,
+          to: "diagnosed",
+        },
+        409,
+      );
+    }
+    const detail = await failures.detail(auth.tenantId, failureId);
+    if (!detail.ok) return c.json({ error: "not_found" }, 404);
+    return c.json(
+      { ok: true, ...serializeFailureDetail(detail.failure) },
+      200,
+    );
   });
 
   const handleTransition = async (c: Context<AppEnv>) => {

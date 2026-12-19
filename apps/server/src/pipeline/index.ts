@@ -1,4 +1,4 @@
-/** Public capture-pipeline surface (issue #92): capture use case + timeline. */
+/** Public capture-pipeline surface: capture, timeline, evidence, rules, diagnosis. */
 export {
   createCaptureService,
   parseCaptureJobData,
@@ -18,3 +18,38 @@ export {
   extractNodeTimeline,
   type TimelineNode,
 } from "./timeline.js";
+export {
+  buildEvidence,
+  buildEvidencePointers,
+  collectDiagnosisEvidence,
+  extractDiagnosisEvidence,
+  normalizeEvidenceQuote,
+  type CollectedDiagnosisEvidence,
+  type EvidencePointer,
+  type HttpEvidence,
+  type NodeEvidence,
+  type TextEvidence,
+} from "./evidence.js";
+export {
+  CONCLUSIVE_CONFIDENCE,
+  DIAGNOSIS_RULES,
+  evaluateDiagnosisRules,
+  evaluateRules,
+  type DiagnosisRuleContext,
+  type DiagnosisRuleDefinition,
+  type RuleDiagnosisResult,
+} from "./diagnose-rules.js";
+export {
+  createDiagnosisService,
+  createJsonArtifactReader,
+  type DiagnosisArtifactReader,
+  type DiagnosisFailureContext,
+  type DiagnosisInput,
+  type DiagnosisOutcome,
+  type DiagnosisPersistenceInput,
+  type DiagnosisRecordOutcome,
+  type DiagnosisRepository,
+  type DiagnosisService,
+  type DiagnosisServiceOptions,
+  type JsonArtifactSource,
+} from "./diagnose.js";

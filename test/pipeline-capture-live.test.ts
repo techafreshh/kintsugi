@@ -85,6 +85,37 @@ function respond(res: ServerResponse, status: number, body: unknown): void {
 }
 
 function executionFixture(executionId: string, workflowId: string): unknown {
+  if (executionId === "live-worker-401-exec") {
+    return {
+      id: executionId,
+      workflowId,
+      status: "error",
+      data: {
+        resultData: {
+          runData: {
+            Map: [
+              {
+                executionStatus: "error",
+                error: { message: "Request failed with status code 401" },
+                data: {
+                  main: [
+                    [
+                      {
+                        json: {
+                          statusCode: 401,
+                          body: { error: "Unauthorized" },
+                        },
+                      },
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    };
+  }
   return {
     id: executionId,
     workflowId,
@@ -109,6 +140,14 @@ function executionFixture(executionId: string, workflowId: string): unknown {
 }
 
 function workflowFixture(workflowId: string): unknown {
+  if (workflowId === "wf-live-worker-401") {
+    return {
+      id: workflowId,
+      name: "Live worker 401 workflow",
+      nodes: [{ name: "Map", type: "n8n-nodes-base.httpRequest" }],
+      connections: {},
+    };
+  }
   return {
     id: workflowId,
     name: "Live capture workflow",
@@ -147,7 +186,11 @@ function startN8nStub(): Promise<N8nStub> {
     if (executionMatch !== null) {
       const id = decodeURIComponent(executionMatch[1] ?? "");
       const workflowId =
-        id === "live-worker-exec" ? "wf-live-worker" : "wf-live";
+        id === "live-worker-401-exec"
+          ? "wf-live-worker-401"
+          : id === "live-worker-exec"
+            ? "wf-live-worker"
+            : "wf-live";
       respond(res, 200, executionFixture(id, workflowId));
       return;
     }
@@ -606,6 +649,85 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
          WHERE tenant_id = $1
            AND action = 'status_transition'
            AND payload->>'failure_id' = $2`,
+        [tenantId, failureId],
+      ),
+    ).toBe(1);
+  }, 30_000);
+
+  it("diagnoses a worker-captured HTTP 401 fixture into diagnosed status", async () => {
+    const executionId = "live-worker-401-exec";
+    const workflowId = "wf-live-worker-401";
+    const hookBody = JSON.stringify({
+      execution_id: executionId,
+      workflow: { id: workflowId },
+      error_message: "worker 401 hook failed",
+      execution: { id: executionId, error: { message: "worker 401 failed" } },
+    });
+    const posted = await postHook(hookBody);
+    expect(posted.status).toBe(200);
+    const postedBody = (await posted.json()) as Record<string, unknown>;
+    const failureId = String(postedBody.failure_id);
+
+    const handle: WorkerHandle = await startWorker(
+      {
+        DATABASE_URL: testUrlText,
+        KINTSUGI_ENCRYPTION_KEY: ENCRYPTION_HEX,
+        KINTSUGI_ENCRYPTION_KEY_ID: ENCRYPTION_KEY_ID,
+        KINTSUGI_ARTIFACTS_DIR: artifactsRoot,
+        QUEUE_RETRY_LIMIT: "0",
+        QUEUE_RETRY_DELAY_SECONDS: "0",
+        QUEUE_RETRY_BACKOFF: "false",
+      },
+      { startAttempts: 5 },
+    );
+    try {
+      const status = await waitFor(async () => {
+        const result = await adminPool!.query(
+          "SELECT status FROM failures WHERE id = $1",
+          [failureId],
+        );
+        const value = result.rows[0]?.status;
+        return value === "diagnosed" ? value : null;
+      });
+      expect(status).toBe("diagnosed");
+    } finally {
+      await handle.stop().catch(() => undefined);
+    }
+
+    const detail = await tenantScope(applicationPool!, tenantId).run(async (client) => {
+      const failure = await client.query(
+        "SELECT status FROM failures WHERE id = $1",
+        [failureId],
+      );
+      const diagnosis = await client.query(
+        `SELECT failure_class, root_cause, confidence, rule_hits, evidence
+         FROM diagnoses
+         WHERE failure_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+        [failureId],
+      );
+      return {
+        status: String(failure.rows[0]?.status ?? ""),
+        diagnosis: diagnosis.rows[0] ?? null,
+      };
+    });
+    expect(detail.status).toBe("diagnosed");
+    expect(detail.diagnosis).toMatchObject({
+      failure_class: "credential_or_permission",
+    });
+    expect(detail.diagnosis?.rule_hits).toContain("http_401");
+    expect(Array.isArray(detail.diagnosis?.evidence)).toBe(true);
+    expect(JSON.stringify(detail.diagnosis?.evidence)).toContain("401");
+
+    expect(
+      await countRows(
+        `SELECT count(*)::int AS count
+         FROM audit_events
+         WHERE tenant_id = $1
+           AND action = 'status_transition'
+           AND payload->>'failure_id' = $2
+           AND payload->>'stage' = 'diagnosis'`,
         [tenantId, failureId],
       ),
     ).toBe(1);
