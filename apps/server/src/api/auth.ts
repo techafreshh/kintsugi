@@ -1,12 +1,14 @@
 /**
- * Auth HTTP routes (issue #86): login, current session, and logout. Route
- * handlers only parse/validate input and shape responses; credential checks
- * and session SQL live under `src/auth/` and `src/db/`.
+ * Auth HTTP routes (issue #86): login, current session, and logout. Login
+ * throttling runs as route middleware (issue #166); route handlers only
+ * parse/shape HTTP while credential checks and session SQL live under
+ * `src/auth/` and `src/db/`.
  */
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import {
   createLoginRateLimiter,
+  type LoginAttempt,
   type LoginRateLimiter,
   type RateLimitDecision,
 } from "../auth/rate-limit.js";
@@ -16,16 +18,10 @@ import {
   readSessionToken,
   serializeSessionCookie,
 } from "../auth/session.js";
-import type { AuthContext, AuthService } from "../auth/service.js";
+import type { AuthContext, AuthService, LoginInput } from "../auth/service.js";
 import type { AppEnv } from "./types.js";
 
-interface ParsedLoginBody {
-  email: string;
-  password: string;
-  tenantSlug?: string;
-}
-
-function parseLoginBody(value: unknown): ParsedLoginBody | null {
+function parseLoginBody(value: unknown): LoginInput | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (typeof record.email !== "string" || record.email.trim() === "") return null;
@@ -74,12 +70,10 @@ function rateLimited(c: Context<AppEnv>, decision: RateLimitDecision): Response 
   return c.json({ error: "rate_limited" }, 429);
 }
 
-export function registerAuthRoutes(
-  app: Hono<AppEnv>,
-  auth: AuthService,
-  rateLimiter: LoginRateLimiter = createLoginRateLimiter(),
-): void {
-  app.post("/api/auth/login", async (c) => {
+export function createLoginRateLimitMiddleware(
+  rateLimiter: LoginRateLimiter,
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
     const ip = clientAddress(c);
     let body: unknown;
     try {
@@ -87,22 +81,35 @@ export function registerAuthRoutes(
     } catch {
       body = undefined;
     }
-    const parsed = parseLoginBody(body);
-    const account = parsed?.email.toLowerCase();
-    const decision = rateLimiter.consume({ ip, account });
+    const input = parseLoginBody(body);
+    const account = input?.email.toLowerCase();
+    const attempt: LoginAttempt = { ip, account };
+    const decision = rateLimiter.consume(attempt);
     if (!decision.allowed) {
       return rateLimited(c, decision);
     }
-    if (parsed === null) {
+    c.set("loginRateLimit", { attempt, input });
+    await next();
+  };
+}
+
+export function registerAuthRoutes(
+  app: Hono<AppEnv>,
+  auth: AuthService,
+  rateLimiter: LoginRateLimiter = createLoginRateLimiter(),
+): void {
+  app.post("/api/auth/login", createLoginRateLimitMiddleware(rateLimiter), async (c) => {
+    const { attempt, input } = c.get("loginRateLimit");
+    if (input === null) {
       return c.json({ error: "invalid_request" }, 400);
     }
 
-    const result = await auth.login(parsed);
+    const result = await auth.login(input);
     if (result === null) {
-      rateLimiter.recordFailure({ ip, account });
+      rateLimiter.recordFailure(attempt);
       return c.json({ error: "invalid_credentials" }, 401);
     }
-    rateLimiter.recordSuccess({ ip, account });
+    rateLimiter.recordSuccess(attempt);
     const secure = requestIsSecure(c.req.url, c.req.header("x-forwarded-proto"));
     c.header(
       "Set-Cookie",
