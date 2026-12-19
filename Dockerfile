@@ -5,7 +5,8 @@
 #   docker run kintsugi:latest mock-upstream      # chaos mock upstream
 # The default command serves the API; docker-compose.yml overrides it per service.
 
-FROM node:22 AS builder
+# Node 22.23.4 carries the October 2026 security fixes (Brotli RCE, TLS hostname bypasses).
+FROM node:22.23.4 AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
@@ -17,7 +18,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-slim AS runner
+FROM node:22.23.4-slim AS runner
 ENV NODE_ENV=production
 ENV PORT=8080
 WORKDIR /app

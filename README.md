@@ -12,7 +12,7 @@ Built for a global AI hackathon.
 
 n8n workflows fail at 3am for boring, repeatable reasons — a renamed API field, a transient 429, a hand edit that broke a Code node. Kintsugi exists to close that loop automatically: every failed execution is captured, diagnosed, patched, and sandbox-verified before a human ever looks at it, with low-risk fixes promoted on their own and anything destructive parked for approval. The golden seam is the point — the repair should be visible, reviewable, and reversible.
 
-Verified runtime: Node 22, `npm ci && npm run build && node dist/src/receiver/app.js` (or `npm start`), readiness probe `GET /healthz`. `GET /` serves the v2 web shell (static export built from `apps/web`); the legacy htmx dashboard lives at `GET /dashboard`.
+Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiver/app.js` (or `npm start`), readiness probe `GET /healthz`. The Dockerfile pins `node:22.23.4` (builder) and `node:22.23.4-slim` (runner). `GET /` serves the v2 web shell (static export built from `apps/web`); the legacy htmx dashboard lives at `GET /dashboard`.
 
 ## Quickstart
 
@@ -178,7 +178,7 @@ Opt-in web-search enrichment for hard diagnoses (evidence only — it never chan
 
 One image (`kintsugi:latest`), multiple commands:
 
-- `docker build -t kintsugi:latest .` — builds from Node 22 (builder) to `node:22-slim` (runner).
+- `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner).
 - `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
 - `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
 - `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
