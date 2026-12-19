@@ -9,8 +9,11 @@ import { describe, expect, it } from "vitest";
 const envExample = readFileSync(".env.example", "utf8");
 const compose = readFileSync("docker-compose.yml", "utf8");
 const serverConfig = readFileSync("apps/server/src/config.ts", "utf8");
+// Issue #133: workflow view test fixtures must not reintroduce a literal key.
+const workflowViewTest = readFileSync("test/workflowView.test.ts", "utf8");
 // Built at runtime so the test file itself carries no credential-shaped literal.
 const embeddedDefault = ["kintsugi", "kintsugi"].join(":");
+const legacyOpenAiKeyShape = new RegExp(["sk", "[A-Za-z0-9_-]{16,}"].join("-"));
 
 describe("secrets hygiene", () => {
   it(".env.example leaves every PASSWORD assignment blank", () => {
@@ -33,5 +36,9 @@ describe("secrets hygiene", () => {
   it("server config embeds no literal Postgres password", () => {
     expect(serverConfig).not.toContain(embeddedDefault);
     expect(serverConfig).not.toMatch(/POSTGRES_PASSWORD\s*[:=]\s*["'`][^"'`]+["'`]/);
+  });
+
+  it("workflow view tests contain no legacy OpenAI-shaped key literal", () => {
+    expect(workflowViewTest).not.toMatch(legacyOpenAiKeyShape);
   });
 });

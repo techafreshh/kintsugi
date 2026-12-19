@@ -28,18 +28,30 @@ const execRunData = (
 const view = (wf: unknown, run: unknown, lastGood?: unknown): WorkflowView =>
   buildWorkflowView(wf, run, lastGood);
 
+// Issue #133: provider-key fixtures are assembled at runtime so this file
+// carries no credential-shaped literal for source scanners.
+const shortProviderKey = ["sk", "abc123"].join("-");
+const legacyProviderKey = ["sk", "1234567890abcdef", "1234"].join("-");
+
 describe("acceptance: sanitized compact workflow view", () => {
-  it("HTTP node error is redacted: no sk-abc123 anywhere, [REDACTED] in failingNode.error", () => {
+  it("HTTP node error is redacted: no provider key anywhere, [REDACTED] in failingNode.error", () => {
     const wf = workflow([
       node("HTTP", "n8n-nodes-base.httpRequest", { parameters: { url: "https://api.example.com" } }),
     ]);
     const run = execRunData({
-      HTTP: [{ data: {}, error: { message: 'Error: start failed; status 502; body "Authorization: Bearer sk-abc123"' } }],
+      HTTP: [
+        {
+          data: {},
+          error: {
+            message: `Error: start failed; status 502; body "Authorization: Bearer ${shortProviderKey}"`,
+          },
+        },
+      ],
     });
     const v = view(wf, run);
     expect(v.failingNode?.name).toBe("HTTP");
     expect(v.failingNode?.type).toBe("n8n-nodes-base.httpRequest");
-    expect(JSON.stringify(v)).not.toContain("sk-abc123");
+    expect(JSON.stringify(v)).not.toContain(shortProviderKey);
     expect(v.failingNode?.error).toContain("[REDACTED]");
   });
 
@@ -136,13 +148,15 @@ describe("secret sanitation across view fields", () => {
       { connections: { Start: { main: [[{ node: "Set1", type: "main", index: 0 }]] } } },
     );
     const run = execRunData({
-      Start: [{ data: { main: [[{ json: { auth: "Bearer sk-abc123" } }]] } }],
-      Set1: [{ data: { main: [[{ json: { token: "sk-1234567890abcdef1234" } }]] }, error: { message: "boom" } }],
+      Start: [{ data: { main: [[{ json: { auth: `Bearer ${shortProviderKey}` } }]] } }],
+      Set1: [
+        { data: { main: [[{ json: { token: legacyProviderKey } }]] }, error: { message: "boom" } },
+      ],
     });
     const v = view(wf, run);
     const s = JSON.stringify(v);
-    expect(s).not.toContain("sk-abc123");
-    expect(s).not.toContain("sk-1234567890abcdef1234");
+    expect(s).not.toContain(shortProviderKey);
+    expect(s).not.toContain(legacyProviderKey);
     expect(s).toContain("[REDACTED]");
   });
 });
@@ -206,7 +220,7 @@ describe("trigger payload", () => {
   it("input data of the first trigger-typed node, sanitized", () => {
     const wf = workflow([node("Start", "n8n-nodes-base.manualTrigger"), node("Set1", "n8n-nodes-base.set")]);
     const run = execRunData({
-      Start: [{ data: { main: [[{ json: { auth: "Bearer sk-abc123" } }]] } }],
+      Start: [{ data: { main: [[{ json: { auth: `Bearer ${shortProviderKey}` } }]] } }],
       Set1: [{ data: {} }],
     });
     const v = view(wf, run);
