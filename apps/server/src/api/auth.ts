@@ -1,17 +1,20 @@
 /**
- * Auth HTTP routes (issue #86): login, current session, and logout. Login
- * throttling runs as route middleware (issue #166); route handlers only
- * parse/shape HTTP while credential checks and session SQL live under
- * `src/auth/` and `src/db/`.
+ * Auth HTTP routes (issue #86): login, current session, and logout. Login and
+ * logout throttling run as route middleware (issues #166, #168); route
+ * handlers only parse/shape HTTP while credential checks and session SQL live
+ * under `src/auth/` and `src/db/`.
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import {
   createLoginRateLimiter,
+  createLogoutRateLimiter,
   type LoginAttempt,
   type LoginRateLimiter,
+  type LogoutRateLimiter,
   type RateLimitDecision,
 } from "../auth/rate-limit.js";
+import { createSessionGuard } from "./auth-middleware.js";
 import {
   clearSessionCookie,
   isSecureRequest,
@@ -93,10 +96,23 @@ export function createLoginRateLimitMiddleware(
   };
 }
 
+export function createLogoutRateLimitMiddleware(
+  rateLimiter: LogoutRateLimiter,
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const decision = rateLimiter.consume({ ip: clientAddress(c) });
+    if (!decision.allowed) {
+      return rateLimited(c, decision);
+    }
+    await next();
+  };
+}
+
 export function registerAuthRoutes(
   app: Hono<AppEnv>,
   auth: AuthService,
   rateLimiter: LoginRateLimiter = createLoginRateLimiter(),
+  logoutRateLimiter: LogoutRateLimiter = createLogoutRateLimiter(),
 ): void {
   app.post("/api/auth/login", createLoginRateLimitMiddleware(rateLimiter), async (c) => {
     const { attempt, input } = c.get("loginRateLimit");
@@ -123,7 +139,7 @@ export function registerAuthRoutes(
 
   app.get("/api/auth/me", (c) => c.json(authResponse(c.get("auth")), 200));
 
-  app.post("/api/auth/logout", async (c) => {
+  app.post("/api/auth/logout", createLogoutRateLimitMiddleware(logoutRateLimiter), createSessionGuard(auth), async (c) => {
     const token = readSessionToken(c.req.header("cookie"));
     if (token !== null) {
       await auth.logout(token, c.get("auth").tenantId);

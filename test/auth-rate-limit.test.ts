@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../apps/server/src/app.js";
 import {
   createLoginRateLimiter,
+  createLogoutRateLimiter,
   DEFAULT_LOGIN_RATE_LIMIT,
+  DEFAULT_LOGOUT_RATE_LIMIT,
 } from "../apps/server/src/auth/rate-limit.js";
 import type {
   AuthContext,
@@ -49,6 +51,24 @@ class FakeAuthService implements AuthService {
   async logout(): Promise<void> {}
 }
 
+class FakeLogoutAuthService implements AuthService {
+  readonly verifiedTokens: string[] = [];
+  readonly logoutCalls: Array<{ token: string; tenantId: string }> = [];
+
+  async login(): Promise<LoginResult | null> {
+    return null;
+  }
+
+  async verifySession(token: string): Promise<AuthContext | null> {
+    this.verifiedTokens.push(token);
+    return token === SESSION_TOKEN ? AUTH_CONTEXT : null;
+  }
+
+  async logout(token: string, tenantId: string): Promise<void> {
+    this.logoutCalls.push({ token, tenantId });
+  }
+}
+
 function makeClock(start = 1_700_000_000_000): {
   now: () => number;
   advance: (ms: number) => void;
@@ -72,6 +92,18 @@ function postLogin(
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
+    }),
+  );
+}
+
+function postLogout(
+  app: ReturnType<typeof createApp>,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return Promise.resolve(
+    app.request("/api/auth/logout", {
+      method: "POST",
+      headers,
     }),
   );
 }
@@ -195,6 +227,65 @@ describe("createLoginRateLimiter", () => {
   });
 });
 
+describe("createLogoutRateLimiter", () => {
+  it("exports the documented defaults", () => {
+    expect(DEFAULT_LOGOUT_RATE_LIMIT).toEqual({
+      windowMs: 15 * 60_000,
+      maxIpRequests: 10,
+    });
+  });
+
+  it("allows ten requests per IP then blocks with a retry-after hint until the window resets", () => {
+    const clock = makeClock();
+    const limiter = createLogoutRateLimiter({ now: clock.now });
+    const attempt = { ip: "203.0.113.20" };
+
+    for (let i = 0; i < 10; i += 1) {
+      expect(limiter.consume(attempt)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+    }
+    expect(limiter.consume(attempt)).toEqual({ allowed: false, retryAfterSeconds: 900 });
+
+    clock.advance(14 * 60_000);
+    expect(limiter.consume(attempt)).toEqual({ allowed: false, retryAfterSeconds: 60 });
+    // Blocked attempts do not extend the fixed window.
+    clock.advance(30_000);
+    expect(limiter.consume(attempt)).toEqual({ allowed: false, retryAfterSeconds: 30 });
+
+    clock.advance(30_000);
+    expect(limiter.consume(attempt)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+  });
+
+  it("tracks distinct IPs independently", () => {
+    const clock = makeClock();
+    const limiter = createLogoutRateLimiter({ now: clock.now });
+    for (let i = 0; i < 10; i += 1) {
+      expect(limiter.consume({ ip: "203.0.113.21" }).allowed).toBe(true);
+    }
+    expect(limiter.consume({ ip: "203.0.113.21" }).allowed).toBe(false);
+    expect(limiter.consume({ ip: "203.0.113.22" })).toEqual({
+      allowed: true,
+      retryAfterSeconds: 0,
+    });
+  });
+
+  it("honors custom maxIpRequests and maxBuckets options", () => {
+    const clock = makeClock();
+    const limiter = createLogoutRateLimiter({
+      now: clock.now,
+      maxIpRequests: 2,
+      maxBuckets: 2,
+    });
+    const attempt = { ip: "203.0.113.23" };
+    expect(limiter.consume(attempt).allowed).toBe(true);
+    expect(limiter.consume(attempt).allowed).toBe(true);
+    expect(limiter.consume(attempt)).toEqual({ allowed: false, retryAfterSeconds: 900 });
+    expect(limiter.consume({ ip: "203.0.113.24" }).allowed).toBe(true);
+    expect(limiter.consume({ ip: "203.0.113.25" }).allowed).toBe(true);
+    // Adding the third IP evicted the oldest bucket for 203.0.113.23.
+    expect(limiter.consume(attempt).allowed).toBe(true);
+  });
+});
+
 describe("login rate limiting route wiring", () => {
   it("attaches the throttle middleware directly on the login route line", () => {
     const source = readFileSync("apps/server/src/api/auth.ts", "utf8");
@@ -206,6 +297,20 @@ describe("login rate limiting route wiring", () => {
       /app\.post\("\/api\/auth\/login",\s*[A-Za-z0-9_]*rateLimit[A-Za-z0-9_]*\(/i,
     );
     expect(loginLine).toMatch(/rateLimit.*async\s*\(c\)/i);
+  });
+});
+
+describe("logout rate limiting route wiring", () => {
+  it("attaches the throttle middleware directly on the logout route line", () => {
+    const source = readFileSync("apps/server/src/api/auth.ts", "utf8");
+    const logoutLine = source
+      .split("\n")
+      .find((line) => line.includes('app.post("/api/auth/logout"'));
+    expect(logoutLine).toBeDefined();
+    expect(logoutLine).toMatch(
+      /app\.post\("\/api\/auth\/logout",\s*[A-Za-z0-9_]*rateLimit[A-Za-z0-9_]*\(/i,
+    );
+    expect(logoutLine).toMatch(/rateLimit.*async\s*\(c\)/i);
   });
 });
 
@@ -327,5 +432,88 @@ describe("login rate limiting over HTTP", () => {
     expect(blocked.headers.get("retry-after")).toMatch(/^\d+$/);
     expect(await blocked.json()).toEqual({ error: "rate_limited" });
     expect(auth.loginInputs).toHaveLength(5);
+  });
+});
+
+describe("logout rate limiting over HTTP", () => {
+  it("throttles unauthenticated logout attempts before the session guard and resets after the window", async () => {
+    const clock = makeClock();
+    const auth = new FakeLogoutAuthService();
+    const app = createApp({
+      auth,
+      logoutRateLimiter: createLogoutRateLimiter({ now: clock.now }),
+    });
+    const headers = { cookie: "kintsugi_session=not-a-session" };
+
+    for (let i = 0; i < 10; i += 1) {
+      const res = await postLogout(app, headers);
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+    }
+    expect(auth.verifiedTokens).toHaveLength(10);
+
+    const blocked = await postLogout(app, headers);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("content-type")).toContain("application/json");
+    expect(blocked.headers.get("retry-after")).toBe("900");
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.verifiedTokens).toHaveLength(10);
+
+    clock.advance(15 * 60_000);
+    const resumed = await postLogout(app, headers);
+    expect(resumed.status).toBe(401);
+    expect(await resumed.json()).toEqual({ error: "unauthorized" });
+    expect(auth.verifiedTokens).toHaveLength(11);
+  });
+
+  it("installs the default logout limiter when no limiter is injected", async () => {
+    const auth = new FakeLogoutAuthService();
+    const app = createApp({ auth });
+
+    for (let i = 0; i < 10; i += 1) {
+      const res = await postLogout(app);
+      expect(res.status).toBe(401);
+    }
+    const blocked = await postLogout(app);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(blocked.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.verifiedTokens).toHaveLength(0);
+    expect(auth.logoutCalls).toHaveLength(0);
+  });
+
+  it("clears the cookie within budget and a blocked logout neither revokes nor clears", async () => {
+    const clock = makeClock();
+    const auth = new FakeLogoutAuthService();
+    const app = createApp({
+      auth,
+      logoutRateLimiter: createLogoutRateLimiter({ now: clock.now }),
+    });
+    const cookie = { cookie: `kintsugi_session=${SESSION_TOKEN}` };
+
+    const logout = await postLogout(app, cookie);
+    expect(logout.status).toBe(200);
+    expect(await logout.json()).toEqual({ ok: true });
+    const cleared = logout.headers.get("set-cookie") ?? "";
+    expect(cleared).toContain("kintsugi_session=;");
+    expect(cleared).toContain("Max-Age=0");
+    expect(auth.logoutCalls).toEqual([{ token: SESSION_TOKEN, tenantId: TENANT_ID }]);
+    expect(auth.verifiedTokens).toEqual([SESSION_TOKEN]);
+
+    for (let i = 0; i < 9; i += 1) {
+      const res = await postLogout(app);
+      expect(res.status).toBe(401);
+    }
+
+    const blocked = await postLogout(app, cookie);
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(blocked.headers.get("retry-after")).toBe("900");
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.logoutCalls).toHaveLength(1);
+    expect(auth.verifiedTokens).toEqual([SESSION_TOKEN]);
   });
 });
