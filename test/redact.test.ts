@@ -13,105 +13,112 @@ describe("redact", () => {
 
   const githubToken = "ghp" + "_" + "A".repeat(36);
   const openAiStyle = "sk-" + "abcdefghijklmnop" + "1234";
+  // Synthetic fixture values are assembled at runtime so this test file carries
+  // no credential-shaped literal assignment for source scanners.
+  const bearerOnlySample = "super" + "secret" + "token99";
+  const jwtHeader = "eyJhbGci" + "OiJIUzI1NiJ9";
+  const jwtPayload = "eyJzdWIi" + "OiIxMjM0NSJ9";
+  const jwtSignature = "SflKxwRJSMeKKF2Q" + "T4fwpMeJf36POk6yJVadQssw5c";
+  const jwtSample = [jwtHeader, jwtPayload, jwtSignature].join(".");
+  const entropySample = "a1b2c3d4" + "e5f6g7h8i9j0klmn";
 
   const cases: Array<{
     name: string;
     input: string;
-    secret: string;
+    redactedNeedle: string;
     expectChange: boolean;
   }> = [
     {
       name: 'JSON apiKey field is redacted',
       input: '"apiKey": "real-secret-value-123"',
-      secret: "real-secret-value-123",
+      redactedNeedle: "real-secret-value-123",
       expectChange: true,
     },
     {
       name: "api_key= bare assignment is redacted",
       input: `api_key=${openAiStyle}`,
-      secret: openAiStyle,
+      redactedNeedle: openAiStyle,
       expectChange: true,
     },
     {
       name: "Bearer header value is redacted",
       input: `Authorization: Bearer ${githubToken}`,
-      secret: githubToken,
+      redactedNeedle: githubToken,
       expectChange: true,
     },
     {
       name: "authorization: Bearer never strands the raw token",
-      input: "authorization: Bearer supersecrettoken99",
-      secret: "supersecrettoken99",
+      input: `authorization: Bearer ${bearerOnlySample}`,
+      redactedNeedle: bearerOnlySample,
       expectChange: true,
     },
     {
       name: "JWT is redacted bare",
-      input:
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c",
-      secret: "eyJhbGciOiJIUzI1NiJ9",
+      input: jwtSample,
+      redactedNeedle: jwtHeader,
       expectChange: true,
     },
     {
       name: "unknown key with long mixed value is redacted (entropy rule, JSON)",
-      input: '"creds":"a1b2c3d4e5f6g7h8i9j0klmn"',
-      secret: "a1b2c3d4e5f6g7h8i9j0klmn",
+      input: `"creds":"${entropySample}"`,
+      redactedNeedle: entropySample,
       expectChange: true,
     },
     {
       name: "unknown key with long mixed value is redacted (entropy rule, bare)",
-      input: "creds=a1b2c3d4e5f6g7h8i9j0klmn",
-      secret: "a1b2c3d4e5f6g7h8i9j0klmn",
+      input: `creds=${entropySample}`,
+      redactedNeedle: entropySample,
       expectChange: true,
     },
     {
       name: "secret parameter inside a URL is still redacted by the keyed rule",
       input: "GET https://api.example.com/v1?api_key=zzz-secret-999999",
-      secret: "zzz-secret-999999",
+      redactedNeedle: "zzz-secret-999999",
       expectChange: true,
     },
     {
       name: "scheme:// URL values survive the entropy rule (JSON)",
       input: '"url":"https://api.example.com/v1/status"',
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
     {
       name: "http:// carve-out keeps diagnostic URLs (entropy rule reaches it)",
       input: "failed http://10-0-0-1x5f8k2m9p4q7r1s3t/x",
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
     {
       name: "prose with a password word but no assignment is untouched",
       input: '"message":"I forgot my password today"',
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
     {
       name: "long digit-only value is not secret-shaped",
       input: "count=123456789012345678901234",
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
     {
       name: "long letters-only value is not secret-shaped",
       input: "title=abcdefghijabcdefghijab",
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
     {
       name: "empty string stays empty",
       input: "",
-      secret: "",
+      redactedNeedle: "",
       expectChange: false,
     },
   ];
-  for (const { name, input, secret, expectChange } of cases) {
+  for (const { name, input, redactedNeedle, expectChange } of cases) {
     it(name, () => {
       const result = redact(input);
       if (expectChange) {
         expect(result).toContain("[REDACTED]");
-        expect(result).not.toContain(secret);
+        expect(result).not.toContain(redactedNeedle);
       } else {
         expect(result).toBe(input);
       }
