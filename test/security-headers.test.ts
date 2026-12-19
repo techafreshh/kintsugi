@@ -1,7 +1,11 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -18,11 +22,25 @@ import { openStore, type Store } from "../src/store/store.js";
 /**
  * Contract tests for issue #129: every HTTP surface emits a strict CSP,
  * HTML inline blocks are allowlisted only by exact SHA-256 hashes, the legacy
- * dashboard is the only surface permitted the pinned htmx CDN origin, and
- * production policies never contain unsafe keywords or wildcards.
+ * dashboard is the only surface permitted the pinned htmx CDN origin,
+ * production policies never contain unsafe keywords or wildcards, and the
+ * development CSP is verified against a live `next dev` process rather than
+ * pinned only by source text.
  */
 
 const UNSAFE_TOKENS = ["'unsafe-inline'", "'unsafe-eval'", "*"];
+const DEV_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; " +
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+  "style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; " +
+  "font-src 'self'; " +
+  "connect-src 'self' ws: wss:; " +
+  "media-src 'none'; " +
+  "object-src 'none'; " +
+  "base-uri 'self'; " +
+  "form-action 'self'; " +
+  "frame-ancestors 'none'";
 
 function expectStrictPolicy(policy: string): void {
   expect(policy).toContain("default-src 'self'");
@@ -37,10 +55,15 @@ function tokenFor(content: string): string {
 
 const openStores: Store[] = [];
 const tempDirs: string[] = [];
+const children: ChildProcess[] = [];
 
 afterEach(() => {
   while (openStores.length > 0) openStores.pop()?.close();
   while (tempDirs.length > 0) rmSync(tempDirs.pop() as string, { recursive: true, force: true });
+  while (children.length > 0) {
+    const child = children.pop();
+    if (child !== undefined) stopChild(child);
+  }
 });
 
 function makeReceiverApp(webRoots: string[]): Hono {
@@ -68,6 +91,71 @@ function makeWebExportFixture(): string {
   );
   writeFileSync(join(dir, "healthz"), '{"ok":true}');
   return dir;
+}
+
+/** Reserve a loopback port, release it, and hand it to the spawned server. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (address === null || typeof address === "string") {
+        probe.close(() => reject(new Error("no tcp address")));
+        return;
+      }
+      const { port } = address;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** Kill a detached dev server and its descendants so no Next process leaks. */
+function stopChild(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform !== "win32" && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // Group already gone; fall back to the direct child handle.
+    }
+  }
+  child.kill("SIGKILL");
+}
+
+/** Poll `/healthz` until Next dev serves, surfacing early exits and logs. */
+async function waitForNextDev(child: ChildProcess, port: number): Promise<void> {
+  let logs = "";
+  const capture = (chunk: Buffer): void => {
+    logs = (logs + chunk.toString()).slice(-8000);
+  };
+  child.stdout?.on("data", capture);
+  child.stderr?.on("data", capture);
+
+  let exitReason: string | null = null;
+  child.once("exit", (code, signal) => {
+    exitReason = `next dev exited early (code=${String(code)}, signal=${String(signal)})`;
+  });
+  child.once("error", (error) => {
+    exitReason = `next dev failed to spawn: ${error.message}`;
+  });
+
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (exitReason !== null) throw new Error(`${exitReason}\n${logs}`);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/healthz`, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(1000),
+      });
+      if (res.status === 200) return;
+    } catch {
+      // Not accepting requests yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`timed out waiting for next dev on port ${port}\n${logs}`);
 }
 
 describe("shared CSP contract", () => {
@@ -195,10 +283,60 @@ describe("mock upstream CSP", () => {
   });
 });
 
-describe("Next.js dev CSP is development-only", () => {
-  it("gates the headers() export behind NODE_ENV development", () => {
-    const config = readFileSync("apps/web/next.config.mjs", "utf8");
-    expect(config).toContain('process.env.NODE_ENV === "development"');
-    expect(config).toMatch(/NODE_ENV === "development"[\s\S]*headers\(\)/);
-  });
+describe("Next.js dev CSP", () => {
+  it(
+    "serves the development CSP on real next dev responses",
+    async () => {
+      const nextDir = dirname(createRequire(import.meta.url).resolve("next/package.json"));
+      const webDir = fileURLToPath(new URL("../apps/web", import.meta.url));
+      const nextEnvPath = join(webDir, "next-env.d.ts");
+      const nextEnvBefore = readFileSync(nextEnvPath, "utf8");
+      const port = await freePort();
+      const child = spawn(
+        process.execPath,
+        [join(nextDir, "dist", "bin", "next"), "dev", "-H", "127.0.0.1", "-p", String(port)],
+        {
+          cwd: webDir,
+          env: {
+            ...process.env,
+            NODE_ENV: "development",
+            PORT: String(port),
+            NEXT_TELEMETRY_DISABLED: "1",
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: process.platform !== "win32",
+        },
+      );
+      children.push(child);
+      try {
+        await waitForNextDev(child, port);
+
+        const health = await fetch(`http://127.0.0.1:${port}/healthz`, { redirect: "manual" });
+        expect(health.status).toBe(200);
+        expect(health.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(DEV_CONTENT_SECURITY_POLICY);
+
+        const root = await fetch(`http://127.0.0.1:${port}/`, { redirect: "manual" });
+        expect(root.status).toBe(200);
+        expect(root.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(DEV_CONTENT_SECURITY_POLICY);
+        expect(await root.text()).toContain("Kintsugi");
+
+        const head = await fetch(`http://127.0.0.1:${port}/healthz`, {
+          method: "HEAD",
+          redirect: "manual",
+        });
+        expect(head.status).toBe(200);
+        expect(head.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(DEV_CONTENT_SECURITY_POLICY);
+
+        expect(DEV_CONTENT_SECURITY_POLICY).not.toBe(API_CONTENT_SECURITY_POLICY);
+        expect(DEV_CONTENT_SECURITY_POLICY).not.toContain("*");
+        expect(DEV_CONTENT_SECURITY_POLICY).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+      } finally {
+        stopChild(child);
+        // `next dev` rewrites next-env.d.ts to `.next/dev` paths; restore it so
+        // the runtime test leaves the tracked workspace unchanged.
+        writeFileSync(nextEnvPath, nextEnvBefore);
+      }
+    },
+    120_000,
+  );
 });
