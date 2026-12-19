@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../apps/server/src/app.js";
 import {
@@ -194,6 +195,20 @@ describe("createLoginRateLimiter", () => {
   });
 });
 
+describe("login rate limiting route wiring", () => {
+  it("attaches the throttle middleware directly on the login route line", () => {
+    const source = readFileSync("apps/server/src/api/auth.ts", "utf8");
+    const loginLine = source
+      .split("\n")
+      .find((line) => line.includes('app.post("/api/auth/login"'));
+    expect(loginLine).toBeDefined();
+    expect(loginLine).toMatch(
+      /app\.post\("\/api\/auth\/login",\s*[A-Za-z0-9_]*rateLimit[A-Za-z0-9_]*\(/i,
+    );
+    expect(loginLine).toMatch(/rateLimit.*async\s*\(c\)/i);
+  });
+});
+
 describe("login rate limiting over HTTP", () => {
   it("returns 429 with Retry-After and no cookie after five failed logins, then unblocks", async () => {
     const clock = makeClock();
@@ -276,5 +291,41 @@ describe("login rate limiting over HTTP", () => {
     expect(blocked.headers.get("set-cookie")).toBeNull();
     expect(await blocked.json()).toEqual({ error: "rate_limited" });
     expect(auth.loginInputs).toHaveLength(0);
+  });
+
+  it("throttles before body validation and returns 429 for a blocked malformed body", async () => {
+    const clock = makeClock();
+    const auth = new FakeAuthService();
+    const app = createApp({
+      auth,
+      loginRateLimiter: createLoginRateLimiter({ now: clock.now, maxIpAttempts: 1 }),
+    });
+
+    const first = await postLogin(app, {});
+    expect(first.status).toBe(400);
+
+    const blocked = await postLogin(app, {});
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBe("900");
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.loginInputs).toHaveLength(0);
+  });
+
+  it("installs the default limiter when no limiter is injected", async () => {
+    const auth = new FakeAuthService();
+    const app = createApp({ auth });
+
+    for (let i = 0; i < 5; i += 1) {
+      const res = await postLogin(app, { email: EMAIL, password: WRONG_PASSWORD });
+      expect(res.status).toBe(401);
+    }
+
+    const blocked = await postLogin(app, { email: EMAIL, password: PASSWORD });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(blocked.headers.get("retry-after")).toMatch(/^\d+$/);
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.loginInputs).toHaveLength(5);
   });
 });
