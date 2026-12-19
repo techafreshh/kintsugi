@@ -32,13 +32,13 @@ describe("unknown routes", () => {
 });
 
 describe("server config", () => {
-  it("defaults PORT to 8080 and DATABASE_URL to the local Postgres URL", () => {
+  it("defaults PORT to 8080 and DATABASE_URL to the passwordless local Postgres URL", () => {
     expect(DEFAULT_PORT).toBe(8080);
     expect(loadServerConfig({})).toEqual({
       port: 8080,
       databaseUrl: DEFAULT_DATABASE_URL,
     });
-    expect(DEFAULT_DATABASE_URL).toBe("postgres://kintsugi:kintsugi@127.0.0.1:5432/kintsugi");
+    expect(DEFAULT_DATABASE_URL).toBe("postgres://kintsugi@127.0.0.1:5432/kintsugi");
   });
 
   it("honors a valid PORT and trims surrounding whitespace", () => {
@@ -56,11 +56,41 @@ describe("server config", () => {
     expect(resolvePort({ PORT: "80.5" })).toBe(8080);
   });
 
-  it("honors DATABASE_URL and falls back on blank", () => {
-    expect(resolveDatabaseUrl({ DATABASE_URL: "postgres://u:p@db:5432/x" })).toBe(
-      "postgres://u:p@db:5432/x",
-    );
+  it("honors DATABASE_URL over POSTGRES_* and falls back on blank", () => {
+    expect(
+      resolveDatabaseUrl({
+        DATABASE_URL: "  postgres://u:p@db:5432/x  ",
+        POSTGRES_USER: "other",
+        POSTGRES_PASSWORD: "other",
+      }),
+    ).toBe("postgres://u:p@db:5432/x");
     expect(resolveDatabaseUrl({ DATABASE_URL: "" })).toBe(DEFAULT_DATABASE_URL);
     expect(resolveDatabaseUrl({ DATABASE_URL: "   " })).toBe(DEFAULT_DATABASE_URL);
+  });
+
+  it("builds the local URL from POSTGRES_* when DATABASE_URL is blank", () => {
+    expect(
+      resolveDatabaseUrl({
+        DATABASE_URL: "   ",
+        POSTGRES_USER: " custom user ",
+        POSTGRES_PASSWORD: " p@ss:w/ord ",
+        POSTGRES_PORT: " 6543 ",
+        POSTGRES_DB: "custom db",
+      }),
+    ).toBe("postgres://custom%20user:p%40ss%3Aw%2Ford@127.0.0.1:6543/custom%20db");
+  });
+
+  it("omits the password segment when POSTGRES_PASSWORD is blank", () => {
+    expect(resolveDatabaseUrl({ DATABASE_URL: "", POSTGRES_PASSWORD: "   " })).toBe(
+      "postgres://kintsugi@127.0.0.1:5432/kintsugi",
+    );
+    expect(
+      resolveDatabaseUrl({
+        POSTGRES_USER: "alice",
+        POSTGRES_PASSWORD: "",
+        POSTGRES_PORT: "6000",
+        POSTGRES_DB: "app",
+      }),
+    ).toBe("postgres://alice@127.0.0.1:6000/app");
   });
 });

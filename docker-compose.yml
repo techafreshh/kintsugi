@@ -4,8 +4,10 @@
 #   docker compose --profile deploy up --build    # no n8n; api + worker join
 #     the existing external web_gateway network (create it first if missing:
 #     `docker network create web_gateway`).
-# Every kintsugi service reads the same optional `.env` file (missing file is
-# fine: every variable below falls back to a default, and blank means unset).
+# Every kintsugi service reads the same optional `.env` file. A missing file is
+# fine for the app services (variables fall back to defaults, and blank means
+# unset), but the `db` service requires POSTGRES_PASSWORD in `.env` and fails
+# fast when it is missing.
 
 name: kintsugi
 
@@ -15,7 +17,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-kintsugi}
       POSTGRES_USER: ${POSTGRES_USER:-kintsugi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kintsugi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
