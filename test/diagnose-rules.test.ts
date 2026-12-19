@@ -392,6 +392,47 @@ describe("deterministic diagnosis rules", () => {
     }
   });
 
+  it("ignores status and body error keys on a successful node when the real error is generic", () => {
+    const fixture = (json: Record<string, unknown>) => ({
+      execution: {
+        workflowData: { nodes: [{ name: "Set", type: "n8n-nodes-base.set" }] },
+        data: {
+          resultData: {
+            lastNodeExecuted: "Set",
+            runData: {
+              Set: [
+                {
+                  executionStatus: "success",
+                  data: { main: [[{ json }]] },
+                },
+              ],
+            },
+          },
+        },
+      },
+      errorMessage: "fetch failed",
+    });
+    for (const output of [
+      { status: 401, body: { error: "Missing required field" } },
+      { statusCode: 429, response: { message: "Too Many Requests" } },
+      { message: "Request failed with status code 403" },
+    ]) {
+      const result = evaluateDiagnosisRules(fixture(output));
+      expect(result).toMatchObject({
+        failure_class: null,
+        root_cause: null,
+        confidence: 0,
+        rule_hits: [],
+        conclusive: false,
+      });
+      const serialized = JSON.stringify(result.evidence);
+      expect(serialized).not.toContain("401");
+      expect(serialized).not.toContain("403");
+      expect(serialized).not.toContain("Missing required field");
+      expect(serialized).not.toContain("Too Many Requests");
+    }
+  });
+
   it("orders rule hits deterministically with highest confidence first", () => {
     const result = evaluateDiagnosisRules({
       node: "Map",
