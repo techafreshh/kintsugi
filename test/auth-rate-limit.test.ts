@@ -152,8 +152,8 @@ describe("createLoginRateLimiter", () => {
     const clock = makeClock();
     const limiter = createLoginRateLimiter({
       now: clock.now,
-      maxIpAttempts: 3,
-      maxAccountFailures: 5,
+      maxIpAttempts: 5,
+      maxAccountFailures: 2,
     });
     const attempt = { ip: "203.0.113.14", account: "user@example.test" };
 
@@ -161,11 +161,14 @@ describe("createLoginRateLimiter", () => {
     limiter.recordFailure(attempt);
     limiter.recordSuccess(attempt);
 
-    limiter.consume(attempt);
+    expect(limiter.consume(attempt).allowed).toBe(true);
     limiter.recordFailure(attempt);
-    limiter.consume(attempt);
-    limiter.recordFailure(attempt);
+    // The account is at 1/2 after the success cleared the first failure; a
+    // missing clear would make this the second failure and block the request.
+    expect(limiter.consume(attempt).allowed).toBe(true);
 
+    limiter.consume(attempt);
+    expect(limiter.consume(attempt).allowed).toBe(true);
     expect(limiter.consume(attempt)).toEqual({ allowed: false, retryAfterSeconds: 900 });
     expect(limiter.consume({ ip: "203.0.113.14", account: "other@example.test" }).allowed).toBe(
       false,
