@@ -3,7 +3,13 @@
  * handlers only parse/validate input and shape responses; credential checks
  * and session SQL live under `src/auth/` and `src/db/`.
  */
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import {
+  createLoginRateLimiter,
+  type LoginRateLimiter,
+  type RateLimitDecision,
+} from "../auth/rate-limit.js";
 import {
   clearSessionCookie,
   isSecureRequest,
@@ -51,23 +57,52 @@ function authResponse(context: AuthContext): {
   };
 }
 
-export function registerAuthRoutes(app: Hono<AppEnv>, auth: AuthService): void {
+function clientAddress(c: Context<AppEnv>): string {
+  try {
+    const address = getConnInfo(c).remote.address;
+    if (typeof address === "string" && address !== "") {
+      return address.startsWith("::ffff:") ? address.slice("::ffff:".length) : address;
+    }
+  } catch {
+    // Direct app.request() calls have no Node socket binding.
+  }
+  return "unknown";
+}
+
+function rateLimited(c: Context<AppEnv>, decision: RateLimitDecision): Response {
+  c.header("Retry-After", String(decision.retryAfterSeconds));
+  return c.json({ error: "rate_limited" }, 429);
+}
+
+export function registerAuthRoutes(
+  app: Hono<AppEnv>,
+  auth: AuthService,
+  rateLimiter: LoginRateLimiter = createLoginRateLimiter(),
+): void {
   app.post("/api/auth/login", async (c) => {
+    const ip = clientAddress(c);
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ error: "invalid_request" }, 400);
+      body = undefined;
     }
     const parsed = parseLoginBody(body);
+    const account = parsed?.email.toLowerCase();
+    const decision = rateLimiter.consume({ ip, account });
+    if (!decision.allowed) {
+      return rateLimited(c, decision);
+    }
     if (parsed === null) {
       return c.json({ error: "invalid_request" }, 400);
     }
 
     const result = await auth.login(parsed);
     if (result === null) {
+      rateLimiter.recordFailure({ ip, account });
       return c.json({ error: "invalid_credentials" }, 401);
     }
+    rateLimiter.recordSuccess({ ip, account });
     const secure = requestIsSecure(c.req.url, c.req.header("x-forwarded-proto"));
     c.header(
       "Set-Cookie",
