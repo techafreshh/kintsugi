@@ -104,10 +104,37 @@ describe("docker-compose services", () => {
   });
 });
 
+function nodeVersion(tag: string): [number, number, number] {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(tag);
+  if (match === null) throw new Error(`test: node tag "${tag}" lacks an exact version`);
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function atOrAbove(tag: string, minimum: [number, number, number]): boolean {
+  const version = nodeVersion(tag);
+  for (let i = 0; i < 3; i++) {
+    if (version[i] !== minimum[i]) return (version[i] as number) > (minimum[i] as number);
+  }
+  return true;
+}
+
 describe("Dockerfile", () => {
-  it("builds from node:22 (builder) to node:22-slim (runner)", () => {
-    expect(dockerfileText).toContain("FROM node:22");
-    expect(dockerfileText).toContain("FROM node:22-slim");
+  const nodeTags = [...dockerfileText.matchAll(/^FROM node:(\S+)/gm)].map((match) => match[1] as string);
+
+  it("pins exact patched node 22 tags: builder and slim runner", () => {
+    expect(nodeTags).toHaveLength(2);
+    expect(nodeTags[0]).toMatch(/^22\.\d+\.\d+$/);
+    expect(nodeTags[1]).toMatch(/^22\.\d+\.\d+-slim$/);
+  });
+
+  it("pins both stages at or above the 22.23.4 advisory fix", () => {
+    expect(nodeTags).toHaveLength(2);
+    for (const tag of nodeTags) expect(atOrAbove(tag, [22, 23, 4]), `node tag ${tag}`).toBe(true);
+  });
+
+  it("rejects floating node:22 and node:22-slim tags", () => {
+    expect(dockerfileText).not.toMatch(/^FROM node:22(?:\s|$)/m);
+    expect(dockerfileText).not.toMatch(/^FROM node:22-slim(?:\s|$)/m);
   });
 
   it("pins no node tag above 22 anywhere", () => {
