@@ -11,6 +11,7 @@ import {
 } from "../apps/server/src/db/migrate.js";
 import { createAdminPool } from "../apps/server/src/db/pool.js";
 import {
+  CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
   SKELETON_QUEUE,
   buildIdempotencyKey,
@@ -126,7 +127,7 @@ describe("queue contracts", () => {
     ).toEqual({ retryLimit: 2, retryDelaySeconds: 1, retryBackoff: true });
   });
 
-  it("defines the dead-letter queue first and wires skeleton retry settings", () => {
+  it("defines the dead-letter queue first and wires skeleton and capture retry settings", () => {
     const definitions = createQueueDefinitions({
       retryLimit: 3,
       retryDelaySeconds: 4,
@@ -135,9 +136,17 @@ describe("queue contracts", () => {
     expect(definitions.map((definition) => definition.name)).toEqual([
       DEAD_LETTER_QUEUE,
       SKELETON_QUEUE,
+      CAPTURE_QUEUE,
     ]);
     expect(definitions[1]).toMatchObject({
       policy: "exclusive",
+      deadLetter: DEAD_LETTER_QUEUE,
+      retryLimit: 3,
+      retryDelay: 4,
+      retryBackoff: false,
+    });
+    expect(definitions[2]).toMatchObject({
+      policy: "standard",
       deadLetter: DEAD_LETTER_QUEUE,
       retryLimit: 3,
       retryDelay: 4,
@@ -322,18 +331,26 @@ describeLive("durable queue against live Postgres", () => {
     }
   }, 30_000);
 
-  it("creates skeleton and dead-letter queues with configured retry settings", async () => {
+  it("creates skeleton, capture, and dead-letter queues with configured retry settings", async () => {
     const result = await adminPool!.query(
       `SELECT name, policy, retry_limit, retry_delay, retry_backoff, dead_letter
        FROM pgboss.queue
        WHERE name = ANY($1::text[])
        ORDER BY name`,
-      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE]],
+      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE, CAPTURE_QUEUE]],
     );
-    expect(result.rows).toHaveLength(2);
+    expect(result.rows).toHaveLength(3);
     const skeleton = result.rows.find((row) => row.name === SKELETON_QUEUE);
     expect(skeleton).toMatchObject({
       policy: "exclusive",
+      retry_limit: 1,
+      retry_delay: 0,
+      retry_backoff: false,
+      dead_letter: DEAD_LETTER_QUEUE,
+    });
+    const capture = result.rows.find((row) => row.name === CAPTURE_QUEUE);
+    expect(capture).toMatchObject({
+      policy: "standard",
       retry_limit: 1,
       retry_delay: 0,
       retry_backoff: false,
