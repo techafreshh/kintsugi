@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { ArtifactStore } from "./artifacts/store.js";
 import { createAuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
@@ -16,7 +17,8 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const pool = createPool(config.databaseUrl);
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
-  const app = createApp({ auth });
+  const artifacts = new ArtifactStore({ env });
+  const app = createApp({ auth, artifacts });
   const server = serve({ fetch: app.fetch, port: config.port });
   console.log(`kintsugi api listening on :${config.port}`);
   return () => {

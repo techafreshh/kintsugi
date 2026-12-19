@@ -12,7 +12,8 @@ API, Next.js app). Read this before editing.
 | `packages/core/` | Pure domain modules moved out of legacy `src/` (`sanitize`, `redact`, `workflowDiff`, `workflowView`, `connections`, `patchOps`, `tier`; `@kintsugi/core`). No Node I/O, no framework imports. |
 | `apps/server/src/main.ts` | Thin v2 API entrypoint: compose config + `createApp()` + serve. No route definitions. |
 | `apps/server/src/app.ts` | Composes route registration and JSON 404/500 fallbacks. |
-| `apps/server/src/api/` | HTTP route handlers and middleware (one file per domain; `/healthz` lives in `health.ts`, `/api/auth/*` routes in `auth.ts` composing login/logout throttling, session guard in `auth-middleware.ts` with reusable `createSessionGuard`; route handlers parse/shape HTTP only). |
+| `apps/server/src/api/` | HTTP route handlers and middleware (one file per domain; `/healthz` lives in `health.ts`, `/api/auth/*` routes in `auth.ts` composing login/logout throttling, session guard in `auth-middleware.ts` with reusable `createSessionGuard`, and authenticated artifact streaming in `artifacts.ts`; route handlers parse/shape HTTP only). |
+| `apps/server/src/artifacts/` | Tenant-prefixed local artifact storage adapter (`store.ts`), pure key builder (`keys.ts`), env config (`config.ts`), bounded-retention job handler/CLI (`retention.ts`, `retention-cli.ts`), and public barrel (`index.ts`). No route or framework imports. |
 | `apps/server/src/auth/` | Framework- and `pg`-free auth domain: `password.ts` (scrypt hash/verify), `session.ts` (opaque token/SHA-256 hash/cookie helpers), `roles.ts` (`owner`/`member` guard), `rate-limit.ts` (in-memory login and logout throttling per IP, plus per-account login failures), and `service.ts` (login, session verification, logout use cases over injected `AuthRepository`). |
 | `apps/server/src/db/` | Postgres pool, migration runner, migrate CLI wiring, and tenant data access: `tenant-context.ts` (`withTenant` transaction-local `app.tenant_id` context under the least-privilege `kintsugi_app` role), `tenant.ts` (`tenantScope` shared RLS seam plus unscoped tenant registry lookups), `auth-repository.ts` (auth user/session SQL), and `tenant-repository.ts` (`createTenant`, `createTenantRepository`). No SQL in route handlers. |
 | `apps/server/src/queue/` | Durable pg-boss queue wiring: `contracts.ts` (queue names, `failure_id:stage:attempt` key rules, retry env settings, `skeleton`/`dead-letter` definitions), `store.ts` (idempotency ledger, dead-letter records, side-effect SQL), and `job-queue.ts` (pg-boss lifecycle + atomic ledger+job enqueue). No route or worker-handler imports. |
@@ -53,6 +54,7 @@ npm run build           # builds shared → core → server → web → runner �
 npm test                # vitest run (unit + static contracts + e2e)
 npx tsc --noEmit        # typecheck whole repo
 npm run migrate         # apply pending Postgres migrations (idempotent)
+npm run retention       # delete tenant artifacts older than KINTSUGI_ARTIFACT_RETENTION_DAYS and print JSON counts
 npm start               # receiver on PORT (default 8080): v2 web shell at /, v1 API, legacy dashboard at /dashboard
 npm run start:api       # v2 API on PORT (default 8080); GET /healthz -> {"ok":true}
 npm run worker          # v2 durable pg-boss worker on DATABASE_URL (uses built dist)

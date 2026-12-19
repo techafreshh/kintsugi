@@ -21,6 +21,7 @@
     "dev": "npm run dev:web",
     "dev:web": "npm run dev -w @kintsugi/web",
     "migrate": "node apps/server/dist/db/migrate-cli.js",
+    "retention": "node apps/server/dist/artifacts/retention-cli.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

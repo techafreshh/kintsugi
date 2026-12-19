@@ -3,10 +3,12 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
+import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
 import { registerHealthRoute } from "./api/health.js";
 import type { AppEnv } from "./api/types.js";
+import { ArtifactStore } from "./artifacts/store.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
@@ -17,6 +19,8 @@ export interface CreateAppOptions {
   auth?: AuthService;
   loginRateLimiter?: LoginRateLimiter;
   logoutRateLimiter?: LogoutRateLimiter;
+  artifacts?: ArtifactStore;
+  artifactStore?: ArtifactStore;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -32,6 +36,7 @@ function createDefaultAuthService(): AuthService {
  */
 export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const auth = options.auth ?? createDefaultAuthService();
+  const artifacts = options.artifacts ?? options.artifactStore ?? new ArtifactStore();
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -45,6 +50,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.loginRateLimiter,
     options.logoutRateLimiter,
   );
+  registerArtifactRoutes(app, artifacts);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
