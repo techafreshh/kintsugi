@@ -1,0 +1,148 @@
+/**
+ * Zod response schemas for the v2 n8n client. Objects are loose so unknown
+ * fields from newer n8n versions survive, while identity/shape fields the
+ * pipeline relies on are required. Numeric IDs normalize to strings.
+ */
+import { z } from "zod";
+
+const idSchema = z
+  .union([
+    z.string().min(1),
+    z.number().refine((value) => Number.isFinite(value), {
+      message: "Expected a finite id",
+    }),
+  ])
+  .transform((value) => String(value));
+
+/** `GET /api/v1/executions/{id}?includeData=true`. */
+export const executionSchema = z.looseObject({
+  id: idSchema,
+  data: z.record(z.string(), z.unknown()),
+  status: z.string().optional(),
+  workflowId: idSchema.optional(),
+  workflowVersionId: z.string().nullable().optional(),
+  mode: z.string().optional(),
+  finished: z.boolean().optional(),
+  startedAt: z.string().nullable().optional(),
+  stoppedAt: z.string().nullable().optional(),
+  dataTooLargeToDisplay: z.boolean().optional(),
+  jsonSizeBytes: z.number().optional(),
+});
+
+export type Execution = z.infer<typeof executionSchema>;
+
+/** Workflow shape shared by get/update responses. */
+export const workflowSchema = z.looseObject({
+  id: idSchema,
+  name: z.string().optional(),
+  description: z.string().nullable().optional(),
+  active: z.boolean().optional(),
+  activeVersionId: z.string().nullable().optional(),
+  versionId: z.string().min(1).optional(),
+  versionCounter: z.number().optional(),
+  isArchived: z.boolean().optional(),
+  triggerCount: z.number().optional(),
+  nodes: z.array(z.unknown()).optional(),
+  connections: z.record(z.string(), z.unknown()).optional(),
+  settings: z.unknown().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+
+export type Workflow = z.infer<typeof workflowSchema>;
+
+/** Update bodies pass through as JSON; callers may send partial workflows. */
+export type WorkflowUpdatePayload = Record<string, unknown>;
+
+export const PUBLICATION_STATUSES = [
+  "in_progress",
+  "published",
+  "partial",
+  "failed",
+  "not_published",
+] as const;
+
+/** `GET /api/v1/workflows/{id}/publication-status`. */
+export const publicationStatusSchema = z.looseObject({
+  status: z.enum(PUBLICATION_STATUSES),
+  versionId: z.string().nullable().optional(),
+  liveVersionId: z.string().nullable().optional(),
+  pendingVersionId: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+  triggers: z
+    .array(
+      z.looseObject({
+        nodeId: z.string(),
+        status: z.enum(["activated", "failed"]),
+        errorMessage: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
+});
+
+export type PublicationStatus = z.infer<typeof publicationStatusSchema>;
+
+const workflowHistoryEntrySchema = z.looseObject({
+  versionId: z.string().min(1),
+  workflowId: idSchema.optional(),
+  authors: z.string().optional(),
+  name: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+
+/** `GET /api/v1/workflows/{id}/history`. */
+export const workflowHistorySchema = z.looseObject({
+  data: z.array(workflowHistoryEntrySchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export type WorkflowHistoryEntry = z.infer<typeof workflowHistoryEntrySchema>;
+export type WorkflowHistory = z.infer<typeof workflowHistorySchema>;
+
+/** `GET /api/v1/workflows/{id}/versions/{versionId}`. */
+export const workflowVersionSchema = z.looseObject({
+  versionId: z.string().min(1),
+  workflowId: idSchema.optional(),
+  nodes: z.array(z.unknown()).optional(),
+  connections: z.record(z.string(), z.unknown()).optional(),
+  authors: z.string().optional(),
+  name: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+
+export type WorkflowVersion = z.infer<typeof workflowVersionSchema>;
+
+/** `POST /api/v1/workflows/{id}/publish` request payload. */
+export const publishWorkflowInputSchema = z.object({
+  versionId: z.string().min(1),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  idempotencyKey: z.string().optional(),
+});
+
+export type PublishWorkflowInput = z.input<
+  typeof publishWorkflowInputSchema
+>;
+export type PublishWorkflowBody = Omit<PublishWorkflowInput, "idempotencyKey">;
+
+/** Publish responses are loose so minimal 200 fixtures validate. */
+export const publishWorkflowResultSchema = z.looseObject({
+  id: idSchema.optional(),
+  name: z.string().optional(),
+  description: z.string().nullable().optional(),
+  active: z.boolean().optional(),
+  activeVersionId: z.string().nullable().optional(),
+  versionId: z.string().min(1).optional(),
+  versionCounter: z.number().optional(),
+  nodes: z.array(z.unknown()).optional(),
+  connections: z.record(z.string(), z.unknown()).optional(),
+  settings: z.unknown().optional(),
+});
+
+export type PublishWorkflowResult = z.infer<
+  typeof publishWorkflowResultSchema
+>;
