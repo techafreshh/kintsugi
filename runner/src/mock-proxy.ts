@@ -403,13 +403,7 @@ export function createRunnerMockProxy(cassetteInput?: unknown): RunnerMockProxy 
   const handle = (request: unknown): RunnerMockResponse => {
     const fields = describeRequest(request);
     const entry =
-      fields.method !== "" && fields.url !== ""
-        ? entries.get(fields.key) ??
-          (fields.bodyHash === hashBody(undefined)
-            ? entries.get(makeKey(fields.method, fields.url, fields.bodyHash))
-            : undefined) ??
-          null
-        : null;
+      fields.method !== "" && fields.url !== "" ? entries.get(fields.key) ?? null : null;
     if (entry !== null) {
       calls.push({
         method: fields.method,

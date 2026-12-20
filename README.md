@@ -193,19 +193,21 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
 | `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
-| `KINTSUGI_RUNNER_TOKEN_SECRET` | unset (runner dispatch off without URL) | Shared HMAC secret used by the server to sign short-lived replay job tokens and by the runner to verify them. |
+| `KINTSUGI_RUNNER_TOKEN_SECRET` | unset (runner dispatch off without URL) | Shared HMAC secret used by the server to sign short-lived replay job tokens and by the runner to verify them; the runner also reads `RUNNER_TOKEN_SECRET` when this key is blank. |
 | `KINTSUGI_RUNNER_TOKEN_TTL_SECONDS` | `300` | Runner job token lifetime in seconds; `0`/negative values produce immediately expired tokens. |
 | `KINTSUGI_RUNNER_URL` | unset (worker uses existing replay behavior) | Base URL of the customer-side runner (`POST /jobs`). Set to enable the runner-backed replay strategies in the worker. |
 | `KINTSUGI_RUNNER_REQUEST_TIMEOUT_MS` | `60000` | Server-side runner HTTP request timeout in milliseconds. |
-| `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT`) | Runner HTTP listen port. |
-| `KINTSUGI_RUNNER_BACKEND` | `auto` | Runner sandbox backend: `auto` (Docker when available, else local fallback), `docker`, or `local`. |
-| `KINTSUGI_RUNNER_CPU_LIMIT` | `1` | Maximum container CPU cap; job-requested caps may only lower it. |
-| `KINTSUGI_RUNNER_MEMORY_MB` | `512` | Maximum container memory cap in MB; job-requested caps may only lower it. |
-| `KINTSUGI_RUNNER_TIMEOUT_MS` | `30000` | Maximum job execution timeout; job-requested timeouts may only lower it. |
-| `KINTSUGI_RUNNER_PIDS_LIMIT` | `128` | Maximum container PID cap; job-requested caps may only lower it. |
-| `KINTSUGI_RUNNER_MAX_BODY_BYTES` | `1048576` | Maximum signed job request body size; larger bodies return `413`. |
-| `KINTSUGI_DOCKER_BIN` | `docker` | Container CLI binary used by the runner's Docker backend. |
-| `KINTSUGI_N8N_IMAGE` | `n8nio/n8n:latest` | Ephemeral n8n image started per replay job. |
+| `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT` first) | Customer-side replay runner port; precedence is `KINTSUGI_RUNNER_PORT`, then `PORT`, then `8099`; blank falls through to `PORT`, while invalid values fall back to `8099`. |
+| `KINTSUGI_RUNNER_HOST` | unset | Runner bind host; blank leaves it unset in the parsed config. |
+| `KINTSUGI_RUNNER_BACKEND` | `auto` | Runner execution backend: `auto`, `docker`, or `local`; blank or unknown falls back to `auto`. Also read from `KINTSUGI_RUNNER_MODE`. |
+| `KINTSUGI_DOCKER_BIN` | `docker` | Docker CLI binary used by the sandbox backend; also read from `KINTSUGI_RUNNER_DOCKER_BIN`. |
+| `KINTSUGI_N8N_IMAGE` | `n8nio/n8n:latest` | n8n container image used for sandbox execution; also read from `KINTSUGI_RUNNER_N8N_IMAGE`. |
+| `KINTSUGI_RUNNER_CPU_LIMIT` | `1` | Maximum container CPU cap; blank or invalid values fall back to `1`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_MEMORY_MB` | `512` | Maximum container memory cap in MiB (minimum `16`); blank or invalid values fall back to `512`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_TIMEOUT_MS` | `30000` | Maximum job execution timeout in milliseconds; blank or invalid values fall back to `30000`, and job-requested timeouts may only lower it. |
+| `KINTSUGI_RUNNER_PIDS_LIMIT` | `128` | Maximum container PID cap; blank or invalid values fall back to `128`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_MAX_BODY_BYTES` | `1048576` (1 MiB) | Maximum signed job request body in bytes; blank or invalid values fall back to `1048576`, larger bodies return `413`. Also read from `KINTSUGI_RUNNER_MAX_BYTES` and `KINTSUGI_RUNNER_MAX_PAYLOAD_BYTES`. |
+| `KINTSUGI_RUNNER_PROXY_PORT` | `18080` | Loopback port for the cassette mock proxy inside the ephemeral n8n sandbox container; blank or invalid values fall back to `18080`. |
 
 ## Security
 
@@ -233,8 +235,8 @@ One image (`kintsugi:latest`), multiple commands:
 - `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner).
 - `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
 - `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
-- `docker build -f runner/Dockerfile -t kintsugi-runner:latest .` — standalone customer-side runner image (Node 22.23.4, Docker CLI, non-root); run it on the customer host with `KINTSUGI_RUNNER_TOKEN_SECRET` and your own container-runtime policy. No host runtime socket is mounted by any Kintsugi-hosted image or compose service.
 - `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
+- `docker build -t kintsugi-runner:latest runner/` — builds the standalone customer-side runner image from the `runner/` Docker build context (Node 22.23.4, Docker CLI, non-root; equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context. Run it on the customer host with `KINTSUGI_RUNNER_TOKEN_SECRET` and your own container-runtime policy. No host runtime socket is mounted by any Kintsugi-hosted image or compose service.
 
 Compose profiles (`docker-compose.yml`):
 

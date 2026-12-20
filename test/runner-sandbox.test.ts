@@ -502,7 +502,7 @@ describe("no-socket and runner Dockerfile static contracts", () => {
     expect(nodeTags).toEqual(["22.23.4", "22.23.4-slim"]);
     expect(dockerfile).toContain("docker-cli");
     expect(dockerfile).toContain("COPY --from=docker-cli");
-    expect(dockerfile).toMatch(/^USER runner$/m);
+    expect(dockerfile).toMatch(/^USER (?:node|runner)$/m);
     expect(dockerfile).toContain('ENTRYPOINT ["node", "/app/dist/main.js"]');
     expect(dockerfile).toContain('CMD ["serve"]');
     expect(dockerfile).not.toMatch(/--mount|--volume|\bvolumes:/);

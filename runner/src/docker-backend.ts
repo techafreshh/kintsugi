@@ -76,6 +76,12 @@ function failedCode(result: CommandResult): boolean {
   return result.code !== 0;
 }
 
+function isContainerAbsent(result: CommandResult): boolean {
+  if (result.code === 0) return false;
+  const detail = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`.toLowerCase();
+  return detail.includes("no such container") || detail.includes("no such object");
+}
+
 function sanitizeOutput(value: string, limit = 600): string {
   const trimmed = value.trim();
   return trimmed.length > limit ? `${trimmed.slice(0, limit)}...` : trimmed;
@@ -324,6 +330,8 @@ export function createDockerBackend(
         tempFilesRemoved: false,
         complete: false,
       };
+      let runAttempted = false;
+      let runFailedBeforeCreate = false;
       try {
         const workflowId = `kintsugi-replay-${containerName.slice(-8)}`;
         const transformed = transformWorkflow(job.workflow, {
@@ -350,12 +358,14 @@ export function createDockerBackend(
           limits,
           proxyPort,
         );
+        runAttempted = true;
         const runResult = await invokeTimed(
           runArgs,
           Math.max(1, limits.timeoutMs),
         );
         const runTimedOut = runResult.timedOut;
         if (failedCode(runResult)) {
+          if (!runTimedOut) runFailedBeforeCreate = true;
           const spawnUnavailable =
             runResult.spawnErrorCode === "ENOENT" || runResult.code === 127;
           result = finishWith({
@@ -569,6 +579,8 @@ export function createDockerBackend(
           timeoutMs: Math.min(5_000, Math.max(1_000, limits.timeoutMs)),
         });
         const removed = removal.code === 0;
+        const containerClean =
+          removed || isContainerAbsent(removal) || !runAttempted || runFailedBeforeCreate;
         let tempFilesRemoved = false;
         try {
           rmSync(tempDir, { recursive: true, force: true });
@@ -581,7 +593,7 @@ export function createDockerBackend(
           containersRemoved: removed ? 1 : 0,
           containerRemoved: removed,
           tempFilesRemoved,
-          complete: removed && tempFilesRemoved,
+          complete: containerClean && tempFilesRemoved,
         };
         if (result !== null) result.cleanup = cleanup;
       }
