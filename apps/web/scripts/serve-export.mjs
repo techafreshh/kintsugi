@@ -20,6 +20,7 @@ import {
   hasSessionHintCookie,
   sessionHintSetCookie,
 } from "../../../packages/shared/src/session.ts";
+import { resolveFailureDetailShell } from "../../../packages/shared/src/static-routes.ts";
 
 const DEFAULT_ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 
@@ -74,7 +75,12 @@ function resolveFile(root, pathname) {
     const stats = statSync(candidate);
     if (stats.isFile()) return candidate;
   }
-  return null;
+  const shell = resolveFailureDetailShell(pathname);
+  if (shell === null) return null;
+  const shellPath = resolve(root, ...shell.shellPath.split("/"));
+  if (shellPath !== root && !shellPath.startsWith(root + sep)) return null;
+  if (!existsSync(shellPath)) return null;
+  return statSync(shellPath).isFile() ? shellPath : null;
 }
 
 /** Serve exported files for one request; 404 plain text for anything missing. */

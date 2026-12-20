@@ -30,6 +30,9 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - `input` (issue #103: vendored for the `/login` credential form and future filters)
   - `select` (issue #104: vendored for the failures list instance filter)
   - `table` (issue #104: vendored for the failures queue results table)
+  - `tabs` + transitive `segmented-control` (issue #105: vendored for the
+    failure detail patch/replay tab switchers; imports rewritten to
+    `@/lib/utils` and `@/components/ui/segmented-control`)
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
@@ -56,7 +59,7 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
 ## @ui-sdk behavior layer
 
 - Not installed: no custom composite widget exists in the walking skeleton;
-  the coss primitives cover the shell, login form, failures list, and
-  their states. React 19+ is present, so a future custom widget may add exact-pinned
-  `@ui-sdk/core` + `@ui-sdk/react` per the ui skill and record it here as a
-  behavior layer.
+  the coss primitives cover the shell, login form, failures list/detail,
+  and their states. React 19+ is present, so a future custom widget may add
+  exact-pinned `@ui-sdk/core` + `@ui-sdk/react` per the ui skill and record it
+  here as a behavior layer.
