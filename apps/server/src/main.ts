@@ -17,6 +17,7 @@ import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
+import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
@@ -25,6 +26,7 @@ import { createFailureService } from "./failures/index.js";
 import { createLLMPort } from "./llm/index.js";
 import { createJsonArtifactReader } from "./pipeline/diagnose.js";
 import { createLlmDiagnosisService } from "./pipeline/diagnose-llm.js";
+import { createPatchPlanService } from "./pipeline/patch-plan.js";
 import { createJobQueue } from "./queue/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -66,6 +68,10 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     llm: createLLMPort(env),
     traces: createLlmTraceRepository(pool),
   });
+  const patchPlanning = createPatchPlanService({
+    repository: createPatchPlanRepository(pool),
+    artifactReader: createJsonArtifactReader(artifacts),
+  });
   const app = createApp({
     auth,
     artifacts,
@@ -73,6 +79,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     capture,
     failures,
     diagnosis,
+    patchPlanning,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

@@ -37,6 +37,16 @@ export interface SetParameterOp {
   value: unknown;
 }
 
+/** Runtime validation requires `value` or its `expression` alias. */
+export type SetExpressionOp = {
+  op: "set_expression";
+  /** Dotted path to an existing expression leaf, e.g. "nodes.Set1.parameters.value". */
+  path: string;
+} & (
+  | { value: unknown; expression?: unknown }
+  | { value?: unknown; expression: unknown }
+);
+
 export interface SetRetryOp {
   op: "set_retry";
   /** Node `name`, falling back to string `id` when present. */
@@ -67,6 +77,7 @@ export interface RemoveNodeOp {
 
 export type PatchOp =
   | SetParameterOp
+  | SetExpressionOp
   | SetRetryOp
   | SetOnErrorOp
   | AddNodeOp
@@ -102,6 +113,9 @@ function applyOp(root: Record<string, unknown>, op: unknown, index: number): voi
     case "set_parameter":
       applySetParameter(root, op);
       break;
+    case "set_expression":
+      applySetExpression(root, op);
+      break;
     case "set_retry":
       applySetRetry(root, op);
       break;
@@ -126,8 +140,29 @@ function applyOp(root: Record<string, unknown>, op: unknown, index: number): voi
  * node rename and is disallowed outright.
  */
 function applySetParameter(root: Record<string, unknown>, op: Record<string, unknown>): void {
+  applySetLeaf(root, op, "set_parameter", op.value);
+}
+
+/** `set_expression` shares the existing-leaf resolver and rename guard with `set_parameter`. */
+function applySetExpression(root: Record<string, unknown>, op: Record<string, unknown>): void {
+  const hasValue = Object.hasOwn(op, "value");
+  const value = hasValue ? op.value : op.expression;
+  if (!hasValue && !Object.hasOwn(op, "expression")) {
+    throw new PatchValidationError(
+      "invalid path format: set_expression requires value or expression",
+    );
+  }
+  applySetLeaf(root, op, "set_expression", value);
+}
+
+function applySetLeaf(
+  root: Record<string, unknown>,
+  op: Record<string, unknown>,
+  opName: string,
+  value: unknown,
+): void {
   if (typeof op.path !== "string" || op.path === "") {
-    throw new PatchValidationError(`invalid path format: set_parameter path must be a non-empty string`);
+    throw new PatchValidationError(`invalid path format: ${opName} path must be a non-empty string`);
   }
   const { entry, rest } = resolveNodePath(root.nodes, op.path);
   const segments = rest.split(".");
@@ -145,7 +180,7 @@ function applySetParameter(root: Record<string, unknown>, op: Record<string, unk
   if (!hasChild(current, segments[segments.length - 1] as string)) {
     throw new PatchValidationError(`unknown path: ${op.path}`);
   }
-  setChild(current, segments[segments.length - 1] as string, deepClone(op.value));
+  setChild(current, segments[segments.length - 1] as string, deepClone(value));
 }
 
 /** `set_retry`: writes top-level `retryOnFail` plus `retries` and the n8n-style `maxTries` alias on the node. */
