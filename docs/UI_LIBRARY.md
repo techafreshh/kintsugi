@@ -45,6 +45,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `alert`, and `skeleton` primitives for the `/app/audit` and `/audit` audit
     log screen and server-backed verify-chain action; no new installs,
     registry components, or token changes.
+  - issue #109: reused the existing `card`, `badge`, `table`, `alert`,
+    `skeleton`, `button`, and `tabs` primitives plus the shared read-only
+    failure detail cards for the public `/demo` screen; no new installs,
+    registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

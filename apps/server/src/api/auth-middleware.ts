@@ -1,19 +1,30 @@
 /**
  * Session guard for `/api/*` (issue #86): verifies the opaque cookie through
  * the auth service and attaches the tenant-scoped auth context. Public POST
- * auth routes bypass the global guard and compose their own middleware chains.
+ * auth routes and the exact public read-only demo routes bypass the guard;
+ * any mutating request authenticated as the fixed demo tenant is refused with
+ * `403 demo_read_only` (issue #109).
  */
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import type { AuthContext, AuthService } from "../auth/service.js";
 import { readSessionToken } from "../auth/session.js";
-import type { AuthService } from "../auth/service.js";
+import { DEMO_TENANT_ID, isPublicDemoPath } from "../demo/ids.js";
 import type { AppEnv } from "./types.js";
 
 const PUBLIC_AUTH_PATHS = new Set(["/api/auth/login", "/api/auth/logout"]);
+const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+async function resolveContext(
+  c: Context<AppEnv>,
+  auth: AuthService,
+): Promise<AuthContext | null> {
+  const token = readSessionToken(c.req.header("cookie"));
+  return token === null ? null : auth.verifySession(token);
+}
 
 export function createSessionGuard(auth: AuthService): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    const token = readSessionToken(c.req.header("cookie"));
-    const context = token === null ? null : await auth.verifySession(token);
+    const context = await resolveContext(c, auth);
     if (context === null) {
       return c.json({ error: "unauthorized" }, 401);
     }
@@ -23,12 +34,27 @@ export function createSessionGuard(auth: AuthService): MiddlewareHandler<AppEnv>
 }
 
 export function createAuthMiddleware(auth: AuthService): MiddlewareHandler<AppEnv> {
-  const guard = createSessionGuard(auth);
   return async (c, next) => {
-    if (c.req.method.toUpperCase() === "POST" && PUBLIC_AUTH_PATHS.has(c.req.path)) {
+    const method = c.req.method.toUpperCase();
+    if (method === "POST" && PUBLIC_AUTH_PATHS.has(c.req.path)) {
       await next();
       return;
     }
-    return guard(c, next);
+    if (isPublicDemoPath(c.req.path)) {
+      await next();
+      return;
+    }
+    const context = await resolveContext(c, auth);
+    if (context === null) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    c.set("auth", context);
+    if (
+      context.tenantId === DEMO_TENANT_ID &&
+      !READ_ONLY_METHODS.has(method)
+    ) {
+      return c.json({ error: "demo_read_only" }, 403);
+    }
+    await next();
   };
 }

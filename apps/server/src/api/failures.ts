@@ -95,7 +95,7 @@ export function serializeFailure(record: FailureRecord): FailureView {
   };
 }
 
-function serializeDiagnosis(diagnosis: FailureDiagnosis): Record<string, unknown> {
+export function serializeDiagnosis(diagnosis: FailureDiagnosis): Record<string, unknown> {
   const evidence = diagnosis.evidence ?? [];
   return {
     id: diagnosis.id,

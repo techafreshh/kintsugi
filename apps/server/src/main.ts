@@ -27,7 +27,9 @@ import { createReplayRepository } from "./db/replay-repository.js";
 import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
+import { findTenantBySlug } from "./db/tenant.js";
 import { createPool } from "./db/pool.js";
+import { createDemoService } from "./demo/index.js";
 import { createInstanceClientResolver } from "./n8n/index.js";
 import { createInstanceService } from "./instances/service.js";
 import { createFailureService } from "./failures/index.js";
@@ -91,6 +93,10 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const failures = createFailureService({
     repository: createFailuresRepository(pool),
   });
+  const demo = createDemoService({
+    findTenantBySlug: (slug) => findTenantBySlug(pool, slug),
+    failures,
+  });
   const diagnosis = createLlmDiagnosisService({
     repository: createDiagnosisRepository(pool),
     artifactReader: createJsonArtifactReader(artifacts),
@@ -139,6 +145,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     approval,
     verifyProd,
     audit,
+    demo,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {
