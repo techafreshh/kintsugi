@@ -2,7 +2,9 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   RunnerClientError,
+  buildReplayReport,
   canonicalJson,
+  createDefaultAssertions,
   createRunnerClient,
   createRunnerStrategies,
   createRunnerStrategy,
@@ -296,6 +298,72 @@ describe("runner token signing and verification", () => {
       Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
     ) as Record<string, unknown>;
     expect(decoded.jobDigest).toBe(runnerJobDigest(normalizedJob));
+  });
+
+  it("binds detached tokens to the returned candidate and strips reserved claims", () => {
+    const job = sampleJob();
+    const normalized = normalizeRunnerJob(job);
+    const digest = runnerJobDigest(normalized);
+    const iat = Math.floor(Date.parse(NOW) / 1000);
+    const token = manualToken({
+      job: normalized,
+      jobDigest: digest,
+      detached: true,
+      iat,
+      exp: iat + 60,
+    });
+    const evil = sampleJob({ payload: { id: 999 } });
+    expect(
+      verifyRunnerJobToken(token, { secret: SECRET, job: evil, now: NOW }),
+    ).toMatchObject({ ok: false, reason: "digest_mismatch" });
+    expect(
+      verifyRunnerSideToken(token, { secret: SECRET, job: evil, now: NOW }),
+    ).toMatchObject({ ok: false, reason: "digest_mismatch" });
+    const serverWithoutBody = verifyRunnerJobToken(token, {
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(serverWithoutBody).toMatchObject({ ok: true, detached: true });
+    if (serverWithoutBody.ok) expect(serverWithoutBody.job).toEqual(normalized);
+    const runnerWithoutBody = verifyRunnerSideToken(token, {
+      secret: SECRET,
+      now: NOW,
+    });
+    expect(runnerWithoutBody).toMatchObject({ ok: true, detached: true });
+    if (runnerWithoutBody.ok) expect(runnerWithoutBody.job).toEqual(normalized);
+    expect(
+      verifyRunnerSideToken(token, {
+        secret: SECRET,
+        job: { job: normalized },
+        now: NOW,
+      }),
+    ).toMatchObject({ ok: false, reason: "digest_mismatch" });
+
+    const signed = signRunnerJobToken(job, {
+      secret: SECRET,
+      detached: true,
+      now: NOW,
+      claims: {
+        job: evil,
+        jobDigest: "0".repeat(64),
+        job_digest: "1".repeat(64),
+        detached: false,
+        customClaim: "kept",
+      },
+    });
+    const payload = JSON.parse(
+      Buffer.from(signed.split(".")[1] ?? "", "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    expect(payload).not.toHaveProperty("job");
+    expect(payload.jobDigest).toBe(digest);
+    expect(payload.detached).toBe(true);
+    expect(payload.customClaim).toBe("kept");
+    expect(
+      verifyRunnerJobToken(signed, { secret: SECRET, job: evil, now: NOW }),
+    ).toMatchObject({ ok: false, reason: "digest_mismatch" });
+    expect(
+      verifyRunnerSideToken(signed, { secret: SECRET, job: normalized, now: NOW }),
+    ).toMatchObject({ ok: true, detached: true });
   });
 });
 
@@ -693,6 +761,57 @@ describe("runner-backed replay strategy", () => {
       failingNode: { name: "Map" },
     });
     expect(capturedJobs[0]).toMatchObject({ failingNode: "Map" });
+  });
+
+  it("maps an assertionless passed report without inheriting queued assertions", async () => {
+    const strategy = createRunnerStrategy({
+      client: {
+        async run() {
+          return { outcome: "passed", nodeResults: [] };
+        },
+      },
+    });
+    const execution = await strategy.execute({
+      tenantId: TENANT,
+      replayId: "replay-5",
+      patchId: "patch-5",
+      failureId: "failure-5",
+      runnerType: "runner",
+      patch: { patched_workflow: { nodes: [], connections: {} } },
+      assertions: createDefaultAssertions(),
+      startedAt: "2026-03-04T12:00:00.000Z",
+    });
+    expect(execution.outcome).toBe("passed");
+    expect(execution.assertions).toEqual([]);
+    const report = buildReplayReport({
+      ...(execution.result as Record<string, unknown>),
+      ...execution,
+    });
+    expect(report.outcome).toBe("passed");
+    expect(report.assertions).toEqual([]);
+    expect(report.failedAssertions).toEqual([]);
+
+    const failingStrategy = createRunnerStrategy({
+      client: {
+        async run() {
+          return { outcome: "failed", nodeResults: [] };
+        },
+      },
+    });
+    const failed = await failingStrategy.execute({
+      tenantId: TENANT,
+      replayId: "replay-6",
+      patchId: "patch-6",
+      failureId: "failure-6",
+      runnerType: "runner",
+      patch: { patched_workflow: { nodes: [], connections: {} } },
+      assertions: createDefaultAssertions(),
+      startedAt: "2026-03-04T12:00:00.000Z",
+    });
+    expect(failed.outcome).toBe("failed");
+    expect(failed.assertions).toEqual([
+      expect.objectContaining({ name: "runner_failed", passed: false }),
+    ]);
   });
 
   it("forwards a direct string failingNode input", async () => {

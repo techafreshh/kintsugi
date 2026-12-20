@@ -202,6 +202,10 @@ export function buildReplayReport(
   const evaluation = evaluateReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
+  const assertions = redactJson(evaluation.assertions) as ReplayAssertion[];
+  const failedNames = assertions
+    .filter((assertion) => !assertion.passed)
+    .map((assertion) => assertion.name);
   const outcome = deriveReplayOutcome(record);
   const now = nowIso(options);
   const runnerType =
@@ -226,14 +230,20 @@ export function buildReplayReport(
     null;
   const logsValue = firstDefined(record, ["logs"]);
   const logs = logsValue === undefined ? undefined : redactJson(logsValue);
-  const error = errorText(firstDefined(record, ["error", "error_message", "errorMessage"]));
+  const rawError = errorText(
+    firstDefined(record, ["error", "error_message", "errorMessage"]),
+  );
+  const error =
+    rawError === null
+      ? null
+      : String(redactJson(rawError) ?? rawError);
   const report: ReplayReport = {
     runnerType,
     runner_type: runnerType,
     outcome,
-    assertions: evaluation.assertions,
-    failedAssertions: evaluation.failedNames,
-    failed_assertions: evaluation.failedNames,
+    assertions,
+    failedAssertions: failedNames,
+    failed_assertions: failedNames,
     mockedCalls,
     mocked_calls: mockedCalls,
     violations,

@@ -204,17 +204,13 @@ function asJobRecord(value: unknown): UnknownRecord | null {
 
 function digestCandidates(value: unknown): string[] {
   const candidates = new Set<string>();
-  const values = [value];
-  if (isRecord(value) && isRecord(value.job)) values.push(value.job);
-  for (const candidate of values) {
-    candidates.add(runnerJobDigest(candidate));
-    try {
-      candidates.add(
-        createHash("sha256").update(JSON.stringify(candidate), "utf8").digest("hex"),
-      );
-    } catch {
-      // Non-serializable values still fall back to canonical digests.
-    }
+  candidates.add(runnerJobDigest(value));
+  try {
+    candidates.add(
+      createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex"),
+    );
+  } catch {
+    // Non-serializable values still fall back to canonical digests.
   }
   return [...candidates];
 }
@@ -321,9 +317,7 @@ export function verifyRunnerJobToken(
         400,
       );
     }
-    const candidates = digestCandidates(candidateSource);
-    if (isRecord(payload.job)) candidates.push(...digestCandidates(payload.job));
-    if (!candidates.includes(digest)) {
+    if (!digestCandidates(candidateSource).includes(digest)) {
       return reject("digest_mismatch", "runner job body does not match token digest");
     }
     job = candidateSource;

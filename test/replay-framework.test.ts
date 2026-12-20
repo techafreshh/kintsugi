@@ -338,6 +338,21 @@ describe("replay domain contracts", () => {
     const logText = serializeReplayLogs(report, { replayId: "r-1", tenantId: TENANT_A });
     expect(logText).toContain('"runner_type":"runner"');
     expect(logText).not.toContain("needs-redaction");
+
+    const secretReport = buildReplayReport({
+      error: "upstream failed with token=SUPERSECRET123",
+      assertions: [
+        {
+          name: "output_shape",
+          passed: false,
+          actual: { token: "SUPERSECRET123" },
+        },
+      ],
+    });
+    const secretText = JSON.stringify(secretReport);
+    expect(secretText).not.toContain("SUPERSECRET123");
+    expect(secretReport.error).not.toContain("SUPERSECRET123");
+    expect(secretReport.failedAssertions).toEqual(["output_shape"]);
   });
 
   it("keeps replay domain free of framework, SQL, and concrete strategy code", () => {

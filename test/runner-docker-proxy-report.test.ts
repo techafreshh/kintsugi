@@ -240,6 +240,28 @@ describe("Docker backend proxy report drain", () => {
     });
   });
 
+  it("honors a supplied job deadline instead of extending the cap", async () => {
+    const fake = fakeDocker();
+    const result = await backendFor(fake, 5_000).execute(jobFixture(), {
+      limits: {
+        cpuLimit: 2,
+        memoryMb: 512,
+        timeoutMs: 5_000,
+        pidsLimit: 64,
+        cpu_limit: 2,
+        memory_mb: 512,
+        timeout_ms: 5_000,
+        pids_limit: 64,
+      },
+      deadlineAt: Date.now() - 10,
+    });
+
+    expect(result.timedOut).toBe(true);
+    expect(result.error).toBe("timeout");
+    expect(fake.commands.some((entry) => entry.args[0] === "run")).toBe(false);
+    expect(fake.commands.filter((entry) => entry.args[0] === "rm")).toHaveLength(1);
+  });
+
   it("treats a failed report command as zero metrics after a completed execution", async () => {
     const fake = fakeDocker({
       reportResult: {

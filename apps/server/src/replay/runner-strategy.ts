@@ -374,8 +374,11 @@ function mapReport(
     : undefined;
   const outcome = deriveOutcome(report, reportAssertions);
   const violations = numberValue(report.violations) ?? 0;
+  // Queued input assertions are pre-evaluation placeholders; only trust
+  // assertions the runner actually evaluated, and synthesize a failure entry
+  // for failed/error/violation reports that omit them.
   const assertions = ensureFailureAssertion(
-    reportAssertions ?? input.assertions,
+    reportAssertions ?? [],
     outcome,
     violations,
   );

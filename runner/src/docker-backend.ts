@@ -254,7 +254,11 @@ export function createDockerBackend(
     ): Promise<BackendExecutionResult> {
       const limits = context.limits ?? resolveJobLimits(config, job.limits);
       const startedAt = Date.now();
-      const deadlineAt = startedAt + limits.timeoutMs;
+      const suppliedDeadline = context.deadlineAt;
+      const deadlineAt =
+        typeof suppliedDeadline === "number" && Number.isFinite(suppliedDeadline)
+          ? Math.min(suppliedDeadline, startedAt + limits.timeoutMs)
+          : startedAt + limits.timeoutMs;
       const tempDir = mkdtempSync(join(tmpdir(), "kintsugi-runner-"));
       const containerName = `kintsugi-n8n-${process.pid}-${randomBytes(4).toString("hex")}`;
       const commands: Array<{ args: string[]; code: number | null; timedOut: boolean }> = [];

@@ -248,7 +248,11 @@ export function signRunnerJobToken(
     DEFAULT_RUNNER_TOKEN_TTL_SECONDS;
   const header = { alg: RUNNER_TOKEN_ALGORITHM, typ: "JWT" };
   const payload: UnknownRecord = {};
-  if (isRecord(options.claims)) Object.assign(payload, options.claims);
+  if (isRecord(options.claims)) {
+    for (const [key, value] of Object.entries(options.claims)) {
+      if (!RESERVED_CLAIMS.has(key) && value !== undefined) payload[key] = value;
+    }
+  }
   if (options.detached === true) {
     for (const key of [
       "jobId",
@@ -293,17 +297,13 @@ export function signRunnerJobToken(
 function digestCandidates(value: unknown): string[] {
   if (value === undefined) return [];
   const candidates = new Set<string>();
-  const payloads = [value];
-  if (isRecord(value) && isRecord(value.job)) payloads.push(value.job);
-  for (const candidate of payloads) {
-    candidates.add(runnerJobDigest(candidate));
-    try {
-      candidates.add(
-        createHash("sha256").update(JSON.stringify(candidate), "utf8").digest("hex"),
-      );
-    } catch {
-      // Non-serializable test values still fall back to canonical digests.
-    }
+  candidates.add(runnerJobDigest(value));
+  try {
+    candidates.add(
+      createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex"),
+    );
+  } catch {
+    // Non-serializable test values still fall back to canonical digests.
   }
   return [...candidates];
 }
@@ -448,11 +448,7 @@ export function verifyRunnerJobToken(
       return errorResult("missing_job", "runner job body is required for detached token", 400);
     }
     const normalizedCandidate = normalizeRunnerJob(candidateSource);
-    const candidates = digestCandidates(normalizedCandidate);
-    if (isRecord(payload.job)) {
-      candidates.push(...digestCandidates(normalizeRunnerJob(payload.job)));
-    }
-    if (!candidates.includes(digest)) {
+    if (!digestCandidates(normalizedCandidate).includes(digest)) {
       return errorResult("digest_mismatch", "runner job body does not match token digest");
     }
     job = normalizedCandidate;
