@@ -6,7 +6,6 @@
 import {
   buildConflictMessage,
   isConflictStatus,
-  isVersionNotFoundError,
   publicationStatusConflict,
   publishErrorStatus,
   toPublishConflict,
@@ -237,86 +236,86 @@ export async function runRollbackPublish(
   input: RollbackPublishInput,
 ): Promise<RollbackPublishResult> {
   const { client, workflowId } = input;
-  const sleep = input.sleep ?? defaultSleep;
-  void sleep;
-  let putVersionId: string | null = null;
   const snapshotVersionId =
     typeof input.snapshotVersionId === "string" &&
     input.snapshotVersionId.trim() !== ""
       ? input.snapshotVersionId.trim()
       : null;
-  if (input.snapshotWorkflow !== undefined && input.snapshotWorkflow !== null) {
-    const payload = buildWritableWorkflowPayload(
-      input.snapshotWorkflow,
-      input.liveWorkflow,
+  const hasSnapshotWorkflow =
+    input.snapshotWorkflow !== undefined && input.snapshotWorkflow !== null;
+  const key = (suffix: string): string | undefined =>
+    input.idempotencyKey === undefined
+      ? undefined
+      : `${input.idempotencyKey}:${suffix}`;
+  let published: { ok: true; result: unknown } | { ok: false; error: unknown } | null =
+    null;
+  let candidate: string | null = null;
+
+  // Publishing the stored snapshot version republishes the exact original
+  // workflow (including credentials); only fall back to a PUT when the
+  // version is unavailable in n8n and the snapshot workflow is on hand.
+  if (snapshotVersionId !== null) {
+    const direct = await publishVersion(
+      client,
+      workflowId,
+      snapshotVersionId,
+      key("publish"),
     );
-    let updated: unknown;
-    try {
-      updated = await client.updateWorkflow(workflowId, payload, {
-        publishIfActive: false,
-        idempotencyKey:
-          input.idempotencyKey === undefined
-            ? undefined
-            : `${input.idempotencyKey}:update`,
-      });
-    } catch (error) {
-      if (isConflictStatus(error) || snapshotVersionId === null) {
+    if (direct.ok) {
+      published = direct;
+      candidate = snapshotVersionId;
+    } else if (isConflictStatus(direct.error) || !hasSnapshotWorkflow) {
+      return errorToOutcome(direct.error, "publish_workflow");
+    }
+  }
+
+  if (published === null) {
+    let putVersionId: string | null = null;
+    if (hasSnapshotWorkflow) {
+      const payload = buildWritableWorkflowPayload(
+        input.snapshotWorkflow,
+        input.liveWorkflow,
+      );
+      let updated: unknown;
+      try {
+        updated = await client.updateWorkflow(workflowId, payload, {
+          publishIfActive: false,
+          idempotencyKey: key("update"),
+        });
+      } catch (error) {
         return errorToOutcome(error, "update_workflow");
       }
-      updated = null;
-    }
-    if (updated !== null) {
       putVersionId = extractWorkflowVersionId(updated);
       if (putVersionId === null) {
         putVersionId = await resolveVersionFromWorkflow(client, workflowId);
       }
     }
-  }
-
-  let candidate = snapshotVersionId ?? putVersionId;
-  if (candidate === null && snapshotVersionId === null && putVersionId === null) {
-    candidate = await resolveVersionFromWorkflow(client, workflowId);
-  }
-  if (candidate === null) {
-    return {
-      status: "upstream_error",
-      httpStatus: null,
-      operation: "publish_workflow",
-      message: "no snapshot version is available to republish",
-      reason: null,
-      detail: null,
-    };
-  }
-
-  let published = await publishVersion(
-    client,
-    workflowId,
-    candidate,
-    input.idempotencyKey === undefined
-      ? undefined
-      : `${input.idempotencyKey}:publish`,
-  );
-  if (
-    !published.ok &&
-    isVersionNotFoundError(published.error) &&
-    putVersionId !== null &&
-    putVersionId !== candidate
-  ) {
-    published = await publishVersion(
+    const fallbackCandidate =
+      putVersionId ?? (await resolveVersionFromWorkflow(client, workflowId));
+    if (fallbackCandidate === null) {
+      return {
+        status: "upstream_error",
+        httpStatus: null,
+        operation: "publish_workflow",
+        message: "no snapshot version is available to republish",
+        reason: null,
+        detail: null,
+      };
+    }
+    const fallbackPublish = await publishVersion(
       client,
       workflowId,
-      putVersionId,
-      input.idempotencyKey === undefined
-        ? undefined
-        : `${input.idempotencyKey}:publish-fallback`,
+      fallbackCandidate,
+      key(snapshotVersionId === null ? "publish" : "publish-fallback"),
     );
-    if (published.ok) candidate = putVersionId;
-  }
-  if (!published.ok) {
-    return errorToOutcome(published.error, "publish_workflow");
+    if (!fallbackPublish.ok) {
+      return errorToOutcome(fallbackPublish.error, "publish_workflow");
+    }
+    published = fallbackPublish;
+    candidate = fallbackCandidate;
   }
   const publishedVersionId =
-    extractWorkflowVersionId(published.result) ?? candidate;
+    extractWorkflowVersionId(published.result) ?? candidate ?? snapshotVersionId;
   const publication = await checkPublicationStatus(
     client,
     workflowId,

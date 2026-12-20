@@ -77,6 +77,7 @@ function context(overrides: Partial<ApprovalPatchContext> = {}): ApprovalPatchCo
 
 class RecordingRepository implements ApprovalRepository {
   readonly events: string[] = [];
+  timeline: string[] = [];
   readonly contexts = new Map<string, ApprovalPatchContext>();
   readonly conflicts: unknown[] = [];
   readonly failures: unknown[] = [];
@@ -120,6 +121,7 @@ class RecordingRepository implements ApprovalRepository {
     | { status: "invalid_status"; currentStatus: string }
   > {
     this.events.push("repo:recordSnapshot");
+    this.timeline.push("repo:recordSnapshot");
     this.snapshots.push(input);
     const current = this.contexts.get(input.patchId);
     if (current === undefined || current.tenantId !== input.tenantId) {
@@ -140,6 +142,7 @@ class RecordingRepository implements ApprovalRepository {
     input: Parameters<ApprovalRepository["recordPublishConflict"]>[0],
   ): Promise<void> {
     this.events.push("repo:recordPublishConflict");
+    this.timeline.push("repo:recordPublishConflict");
     this.conflicts.push(input);
   }
 
@@ -147,6 +150,7 @@ class RecordingRepository implements ApprovalRepository {
     input: Parameters<ApprovalRepository["recordPublishFailure"]>[0],
   ): Promise<void> {
     this.events.push("repo:recordPublishFailure");
+    this.timeline.push("repo:recordPublishFailure");
     this.failures.push(input);
   }
 
@@ -158,6 +162,7 @@ class RecordingRepository implements ApprovalRepository {
     | { status: "invalid_status"; currentStatus: string }
   > {
     this.events.push("repo:markPublished");
+    this.timeline.push("repo:markPublished");
     const current = this.contexts.get(input.patchId);
     if (current === undefined) return { status: "not_found" };
     const updated: ApprovalPatchContext = {
@@ -182,6 +187,7 @@ class RecordingRepository implements ApprovalRepository {
     | { status: "invalid_status"; currentStatus: string }
   > {
     this.events.push("repo:markRolledBack");
+    this.timeline.push("repo:markRolledBack");
     const current = this.contexts.get(input.patchId);
     if (current === undefined) return { status: "not_found" };
     const updated: ApprovalPatchContext = {
@@ -208,6 +214,7 @@ class RecordingRepository implements ApprovalRepository {
     | { status: "invalid_status"; currentStatus: string }
   > {
     this.events.push("repo:markSentBack");
+    this.timeline.push("repo:markSentBack");
     const current = this.contexts.get(input.patchId);
     if (current === undefined) return { status: "not_found" };
     const updated: ApprovalPatchContext = {
@@ -227,6 +234,7 @@ class RecordingRepository implements ApprovalRepository {
     | { status: "invalid_status"; currentStatus: string }
   > {
     this.events.push("repo:markDismissed");
+    this.timeline.push("repo:markDismissed");
     const current = this.contexts.get(input.patchId);
     if (current === undefined) return { status: "not_found" };
     const updated: ApprovalPatchContext = {
@@ -243,9 +251,11 @@ class RecordingRepository implements ApprovalRepository {
 class MemoryArtifacts implements ApprovalArtifactWriter, ApprovalArtifactReader {
   readonly files = new Map<string, { tenantId: string; id: string; data: string }>();
   readonly events: string[] = [];
+  timeline: string[] = [];
 
   store(input: ApprovalArtifactInput): unknown {
     this.events.push(`artifact:store:${input.id}`);
+    this.timeline.push(`artifact:store:${input.id}`);
     this.files.set(`tenant/${input.tenantId}/${input.id}`, {
       tenantId: input.tenantId,
       id: input.id,
@@ -264,6 +274,7 @@ class MemoryArtifacts implements ApprovalArtifactWriter, ApprovalArtifactReader 
 class FakePublishClient implements PublishClient {
   readonly calls: string[] = [];
   readonly requests: Array<{ method: string; args: unknown[] }> = [];
+  timeline: string[] = [];
   updateResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
   publishResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
   publicationStatus: unknown = { status: "published", versionId: "v2" };
@@ -279,6 +290,7 @@ class FakePublishClient implements PublishClient {
 
   async getWorkflow(workflowId: string | number): Promise<unknown> {
     this.calls.push("getWorkflow");
+    this.timeline.push("client:getWorkflow");
     this.requests.push({ method: "getWorkflow", args: [workflowId] });
     return this.liveWorkflow;
   }
@@ -289,6 +301,7 @@ class FakePublishClient implements PublishClient {
     options?: { idempotencyKey?: string; publishIfActive?: boolean },
   ): Promise<unknown> {
     this.calls.push("updateWorkflow");
+    this.timeline.push("client:updateWorkflow");
     this.requests.push({ method: "updateWorkflow", args: [workflowId, workflow, options] });
     return this.updateResponse;
   }
@@ -299,6 +312,7 @@ class FakePublishClient implements PublishClient {
     options?: { idempotencyKey?: string },
   ): Promise<unknown> {
     this.calls.push("publishWorkflow");
+    this.timeline.push("client:publishWorkflow");
     this.requests.push({ method: "publishWorkflow", args: [workflowId, input, options] });
     if (this.publishError !== null) throw this.publishError;
     return this.publishResponse;
@@ -306,6 +320,7 @@ class FakePublishClient implements PublishClient {
 
   async getPublicationStatus(workflowId: string | number): Promise<unknown> {
     this.calls.push("getPublicationStatus");
+    this.timeline.push("client:getPublicationStatus");
     this.requests.push({ method: "getPublicationStatus", args: [workflowId] });
     return this.publicationStatus;
   }
@@ -332,6 +347,10 @@ function harness(options: {
   repository.add(context(options.context));
   const client = options.client ?? new FakePublishClient();
   const artifacts = options.artifacts ?? new MemoryArtifacts();
+  const timeline: string[] = [];
+  repository.timeline = timeline;
+  client.timeline = timeline;
+  artifacts.timeline = timeline;
   const verify = new FakeVerifyEnqueuer();
   const service = createApprovalService({
     repository,
@@ -342,12 +361,12 @@ function harness(options: {
     now: () => NOW,
     sleep: async () => undefined,
   });
-  return { service, repository, client, artifacts, verify };
+  return { service, repository, client, artifacts, verify, timeline };
 }
 
 describe("approval service approve sequence", () => {
   it("stores the redacted snapshot and audit before any n8n write, then marks published", async () => {
-    const { service, repository, client, artifacts, verify } = harness();
+    const { service, repository, client, artifacts, verify, timeline } = harness();
     const outcome = await service.approve({
       tenantId: TENANT,
       patchId: PATCH_ID,
@@ -364,14 +383,20 @@ describe("approval service approve sequence", () => {
     expect(outcome.context.status).toBe("published");
     expect(outcome.context.failureStatus).toBe("published");
 
-    const artifactIndex = artifacts.events.indexOf(
+    // One shared timeline proves snapshot artifact + audit precede every n8n
+    // write, not just that each side recorded events internally.
+    const artifactIndex = timeline.indexOf(
       `artifact:store:${snapshotArtifactId(PATCH_ID)}`,
     );
-    const snapshotIndex = repository.events.indexOf("repo:recordSnapshot");
-    const updateIndex = repository.events.indexOf("repo:markPublished");
-    expect(artifactIndex).toBe(0);
-    expect(snapshotIndex).toBe(0);
-    expect(updateIndex).toBe(1);
+    const snapshotIndex = timeline.indexOf("repo:recordSnapshot");
+    const updateWriteIndex = timeline.indexOf("client:updateWorkflow");
+    const publishWriteIndex = timeline.indexOf("client:publishWorkflow");
+    const markIndex = timeline.indexOf("repo:markPublished");
+    expect(artifactIndex).toBeGreaterThanOrEqual(0);
+    expect(snapshotIndex).toBeGreaterThan(artifactIndex);
+    expect(updateWriteIndex).toBeGreaterThan(snapshotIndex);
+    expect(publishWriteIndex).toBeGreaterThan(updateWriteIndex);
+    expect(markIndex).toBeGreaterThan(publishWriteIndex);
     expect(client.calls[0]).toBe("getWorkflow");
     expect(client.calls.indexOf("updateWorkflow")).toBeGreaterThan(0);
 
@@ -395,6 +420,130 @@ describe("approval service approve sequence", () => {
       publishedVersionId: "v2",
       publishedAt: NOW,
     });
+  });
+
+  it("PUTs the patched live workflow with credentials intact", async () => {
+    const client = new FakePublishClient();
+    client.liveWorkflow = {
+      id: WORKFLOW_ID,
+      name: "Orders",
+      versionId: "v1",
+      nodes: [
+        {
+          id: "n1",
+          name: "HTTP",
+          type: "n8n-nodes-base.httpRequest",
+          parameters: { url: "https://old.example.com" },
+          credentials: {
+            httpHeaderAuth: { id: "cred-1", name: "API Key" },
+          },
+        },
+      ],
+      connections: {},
+      settings: {},
+    };
+    const { service, artifacts } = harness({
+      client,
+      context: {
+        patch: {
+          ops: [
+            {
+              op: "set_parameter",
+              path: "nodes.HTTP.parameters.url",
+              value: "https://new.example.com",
+            },
+          ],
+          // Stored planning output was redacted, so it has no credentials.
+          patched_workflow: {
+            name: "Orders",
+            nodes: [
+              {
+                id: "n1",
+                name: "HTTP",
+                type: "n8n-nodes-base.httpRequest",
+                parameters: { url: "https://new.example.com" },
+              },
+            ],
+            connections: {},
+          },
+        },
+      },
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("published");
+    const update = client.requests.find((r) => r.method === "updateWorkflow");
+    const body = update?.args[1] as { nodes: Array<Record<string, unknown>> };
+    expect(body.nodes[0]?.parameters).toEqual({ url: "https://new.example.com" });
+    expect(body.nodes[0]?.credentials).toEqual({
+      httpHeaderAuth: { id: "cred-1", name: "API Key" },
+    });
+    const stored = artifacts.files.get(snapshotArtifactKey(TENANT, PATCH_ID));
+    expect(JSON.stringify(JSON.parse(stored!.data))).not.toContain("cred-1");
+  });
+
+  it("merges live credentials into a redacted stored patch when ops cannot replay", async () => {
+    const client = new FakePublishClient();
+    client.liveWorkflow = {
+      id: WORKFLOW_ID,
+      name: "Orders",
+      versionId: "v1",
+      nodes: [
+        {
+          id: "n1",
+          name: "Set",
+          parameters: { value: "old" },
+          credentials: { http: { id: "cred-2", name: "HTTP Auth" } },
+        },
+      ],
+      connections: {},
+      settings: {},
+    };
+    const { service } = harness({
+      client,
+      context: {
+        patch: {
+          // Unsatisfiable op forces the redacted stored workflow path.
+          ops: [
+            {
+              op: "set_parameter",
+              path: "nodes.Set.parameters.missing",
+              value: "x",
+            },
+          ],
+          patched_workflow: {
+            name: "Orders",
+            nodes: [
+              { id: "n1", name: "Set", parameters: { value: "fixed" } },
+            ],
+            connections: {},
+          },
+        },
+      },
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("published");
+    const update = client.requests.find((r) => r.method === "updateWorkflow");
+    const body = update?.args[1] as { nodes: Array<Record<string, unknown>> };
+    expect(body.nodes[0]?.parameters).toEqual({ value: "fixed" });
+    expect(body.nodes[0]?.credentials).toEqual({
+      http: { id: "cred-2", name: "HTTP Auth" },
+    });
+  });
+
+  it("rejects approval when the linked failure is dismissed, rejected, or rolled back", async () => {
+    for (const failureStatus of ["dismissed", "rejected", "rolled_back"]) {
+      const blocked = harness({ context: { failureStatus } });
+      const outcome = await blocked.service.approve({
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+      });
+      expect(outcome).toMatchObject({ status: "conflict", code: "invalid_status" });
+      if (outcome.status === "conflict") {
+        expect(outcome.message).toContain(failureStatus);
+      }
+      expect(blocked.client.calls).toHaveLength(0);
+      expect(blocked.artifacts.events).toHaveLength(0);
+    }
   });
 
   it("returns a conflict with the n8n message and reason on 409 and never marks published", async () => {
@@ -526,8 +675,24 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(repository.events).toContain("repo:markRolledBack");
     const publish = client.requests.find((r) => r.method === "publishWorkflow");
     expect((publish?.args[1] as Record<string, unknown>).versionId).toBe("v1");
-    const update = client.requests.find((r) => r.method === "updateWorkflow");
-    expect((update?.args[2] as Record<string, unknown>).publishIfActive).toBe(false);
+    // Publishing the stored snapshot version directly avoids PUTting the
+    // redacted snapshot nodes (which would drop credentials).
+    expect(
+      client.requests.find((r) => r.method === "updateWorkflow"),
+    ).toBeUndefined();
+  });
+
+  it("rejects a repeated rollback without touching n8n again", async () => {
+    const { service, client, timeline } = harness({
+      context: { status: "rolled_back", failureStatus: "rolled_back" },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome).toMatchObject({ status: "conflict", code: "invalid_status" });
+    expect(client.calls).toHaveLength(0);
+    expect(timeline).toHaveLength(0);
   });
 
   it("falls back to the PUT-created version when the snapshot version is missing", async () => {
@@ -538,10 +703,29 @@ describe("approval rollback, send-back, and dismiss", () => {
       id: snapshotArtifactId(PATCH_ID),
       data: JSON.stringify({
         version_id: "v1-gone",
-        workflow: { name: "Orders", nodes: [], connections: {} },
+        workflow: {
+          name: "Orders",
+          nodes: [{ id: "n1", name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
       }),
     });
     const client = new FakePublishClient();
+    client.liveWorkflow = {
+      id: WORKFLOW_ID,
+      name: "Orders",
+      versionId: "v2",
+      nodes: [
+        {
+          id: "n1",
+          name: "Set",
+          parameters: { value: "old" },
+          credentials: { http: { id: "cred-9", name: "Orders API" } },
+        },
+      ],
+      connections: {},
+      settings: {},
+    };
     client.updateResponse = { id: WORKFLOW_ID, versionId: "v3-restored" };
     client.publicationStatus = { status: "published", versionId: "v3-restored" };
     let calls = 0;
@@ -576,6 +760,13 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(outcome.publish.restoredVersionId).toBe("v1-gone");
     expect(outcome.publish.publishedVersionId).toBe("v3-restored");
     expect(calls).toBe(2);
+    const update = client.requests.find((r) => r.method === "updateWorkflow");
+    expect(update).toBeDefined();
+    expect((update?.args[2] as Record<string, unknown>).publishIfActive).toBe(false);
+    const body = update?.args[1] as { nodes: Array<Record<string, unknown>> };
+    expect(body.nodes[0]?.credentials).toEqual({
+      http: { id: "cred-9", name: "Orders API" },
+    });
   });
 
   it("rejects rollback when no snapshot is available and when not published", async () => {

@@ -30,9 +30,7 @@ const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
 export interface ApprovalServiceOptions {
   repository: ApprovalRepository;
   artifacts?: ApprovalArtifactWriter;
-  artifactWriter?: ApprovalArtifactWriter;
   artifactReader?: ApprovalArtifactReader;
-  artifactsReader?: ApprovalArtifactReader;
   resolveClient: ApprovalClientResolver;
   enqueueVerify?: ApprovalVerifyEnqueuer;
   now?: () => Date | string;
@@ -45,8 +43,8 @@ export function createApprovalService(
   options: ApprovalServiceOptions,
 ): ApprovalService {
   const { repository } = options;
-  const artifactWriter = options.artifacts ?? options.artifactWriter;
-  const artifactReader = options.artifactReader ?? options.artifactsReader;
+  const artifactWriter = options.artifacts;
+  const artifactReader = options.artifactReader;
   const runtime: ApprovalRuntime = {
     repository,
     ...(artifactWriter === undefined ? {} : { artifactWriter }),

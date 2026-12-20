@@ -32,6 +32,11 @@ export const PUBLISH_ELIGIBLE = new Set([
   "patched",
   "sent_back",
 ]);
+const PUBLISH_BLOCKED_FAILURE = new Set([
+  "dismissed",
+  "rejected",
+  "rolled_back",
+]);
 
 export interface LockedPatch {
   id: string;
@@ -296,6 +301,12 @@ export async function markPublishedOp(
     return { status: "invalid_status", currentStatus: patch.status };
   }
   const failureBefore = await lockFailure(client, patch.failureId);
+  if (
+    failureBefore !== null &&
+    PUBLISH_BLOCKED_FAILURE.has(failureBefore)
+  ) {
+    return { status: "invalid_status", currentStatus: failureBefore };
+  }
   await client.query(
     `UPDATE patches
         SET status = 'published',

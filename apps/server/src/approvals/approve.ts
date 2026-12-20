@@ -32,6 +32,14 @@ import type {
   ApprovalServiceInput,
 } from "./types.js";
 
+// A dismissed/rejected failure or an already-rolled-back one is closed; its
+// still-pending patch must not be published back over the closed lifecycle.
+const FAILURE_APPROVE_BLOCKED = new Set([
+  "dismissed",
+  "rejected",
+  "rolled_back",
+]);
+
 export async function approvePatch(
   runtime: ApprovalRuntime,
   input: ApprovalServiceInput,
@@ -48,6 +56,13 @@ export async function approvePatch(
     return conflict(
       "invalid_status",
       `patch ${context.id} cannot be approved from status ${context.status}`,
+      { patchId: context.id, failureId: context.failureId, context },
+    );
+  }
+  if (FAILURE_APPROVE_BLOCKED.has(canonicalStatus(context.failureStatus))) {
+    return conflict(
+      "invalid_status",
+      `failure ${context.failureId ?? ""} cannot be approved from status ${context.failureStatus}`,
       { patchId: context.id, failureId: context.failureId, context },
     );
   }

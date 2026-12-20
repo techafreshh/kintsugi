@@ -19,7 +19,7 @@ import {
 import { loadApprovalContext } from "./patch-context-reader.js";
 import type { TenantClient } from "./tenant-context.js";
 
-const ROLLBACK_ELIGIBLE = new Set(["published", "verified", "rolled_back"]);
+const ROLLBACK_ELIGIBLE = new Set(["published", "verified"]);
 const SEND_BACK_ELIGIBLE = new Set([
   "patch_ready",
   "awaiting_approval",
@@ -34,9 +34,6 @@ export async function markRolledBackOp(
 ): Promise<ApprovalRecordOutcome> {
   const patch = await lockPatch(client, input.patchId);
   if (patch === null) return { status: "not_found" };
-  if (patch.status === "rolled_back") {
-    return okOrMissing(await loadApprovalContext(client, input.patchId));
-  }
   if (!ROLLBACK_ELIGIBLE.has(patch.status)) {
     return { status: "invalid_status", currentStatus: patch.status };
   }

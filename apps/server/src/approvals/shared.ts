@@ -35,7 +35,7 @@ export const SEND_BACK_ELIGIBLE = new Set([
   "patched",
   "sent_back",
 ]);
-export const ROLLBACK_ELIGIBLE = new Set(["published", "verified", "rolled_back"]);
+export const ROLLBACK_ELIGIBLE = new Set(["published", "verified"]);
 
 export function canonicalStatus(value: unknown): string {
   return String(value ?? "")

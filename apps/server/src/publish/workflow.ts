@@ -137,20 +137,64 @@ export function extractPatchedWorkflow(
 ): UnknownRecord | null {
   const parsed = parseMaybeJson(patch);
   if (isRecord(parsed)) {
-    const fromPatch = extractWorkflowFromDocument(parsed);
-    if (fromPatch !== null) return fromPatch;
     const ops = parsed.ops ?? parsed.applied_ops ?? parsed.appliedOps;
-    if (Array.isArray(ops) && isRecord(liveWorkflow) && looksLikeWorkflow(liveWorkflow)) {
+    // Prefer applying stored ops over the fresh live workflow so credentials
+    // and secret parameters stripped from stored patch JSON survive the PUT.
+    if (
+      Array.isArray(ops) &&
+      ops.length > 0 &&
+      isRecord(liveWorkflow) &&
+      looksLikeWorkflow(liveWorkflow)
+    ) {
       try {
         const applied = applyPatchOps(liveWorkflow, ops);
         if (isRecord(applied)) return applied;
       } catch {
-        // Fall through to live workflow; approval still sequences safely.
+        // Fall through to stored patch workflow; credentials still merge later.
       }
     }
+    const fromPatch = extractWorkflowFromDocument(parsed);
+    if (fromPatch !== null) return fromPatch;
   }
   if (isRecord(liveWorkflow) && looksLikeWorkflow(liveWorkflow)) return liveWorkflow;
   return null;
+}
+
+function hasCredentials(node: UnknownRecord): boolean {
+  const credentials = node.credentials;
+  if (credentials === undefined || credentials === null) return false;
+  return !(isRecord(credentials) && Object.keys(credentials).length === 0);
+}
+
+/**
+ * Merges live node credential bindings into patched/snapshot nodes by node id
+ * or name. Redacted stored workflow data drops `credentials`; without this the
+ * PUT would strip credential bindings from the live workflow in n8n.
+ */
+function mergeLiveCredentials(
+  nodes: unknown,
+  liveNodes: unknown,
+): unknown {
+  if (!Array.isArray(nodes) || !Array.isArray(liveNodes)) return nodes;
+  const byId = new Map<string, UnknownRecord>();
+  const byName = new Map<string, UnknownRecord>();
+  for (const entry of liveNodes) {
+    if (!isRecord(entry)) continue;
+    const id = nonEmptyString(entry.id);
+    if (id !== null) byId.set(id, entry);
+    const name = nonEmptyString(entry.name);
+    if (name !== null) byName.set(name, entry);
+  }
+  return nodes.map((entry) => {
+    if (!isRecord(entry) || hasCredentials(entry)) return entry;
+    const id = nonEmptyString(entry.id);
+    const name = nonEmptyString(entry.name);
+    const live =
+      (id === null ? undefined : byId.get(id)) ??
+      (name === null ? undefined : byName.get(name));
+    if (live === undefined || !hasCredentials(live)) return entry;
+    return { ...entry, credentials: live.credentials };
+  });
 }
 
 export function buildWritableWorkflowPayload(
@@ -178,6 +222,7 @@ export function buildWritableWorkflowPayload(
         ? live.nodes
         : [];
   }
+  payload.nodes = mergeLiveCredentials(payload.nodes, live.nodes);
   if (payload.connections === undefined) {
     payload.connections = isRecord(patched.connections)
       ? patched.connections
