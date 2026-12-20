@@ -1,0 +1,190 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Static contracts for the approvals route, feature module boundaries,
+ * approved coss primitives, confirmation/pending/error markup, responsive
+ * action bar, UI ledger, AGENTS.md map, and failures-queue link (issue #106).
+ */
+
+function read(path: string): string {
+  return readFileSync(path, "utf8");
+}
+
+describe("approvals route and UI contracts", () => {
+  const featureDir = "apps/web/features/approvals";
+  const route = "apps/web/app/(app)/app/approvals/page.tsx";
+
+  it("composes the approvals feature through a thin route", () => {
+    expect(existsSync(route)).toBe(true);
+    const source = read(route);
+    expect(source).toContain('from "@/features/approvals"');
+    expect(source).toContain("<ApprovalsPage />");
+    expect(source).not.toContain("SectionPlaceholder");
+    expect(source).not.toMatch(/\b(fetch|useState|useEffect)\b/);
+    expect(source).not.toContain("/api/");
+    expect(source.split("\n").length).toBeLessThanOrEqual(40);
+  });
+
+  it("ships the approvals feature modules under apps/web/features/approvals", () => {
+    for (const file of [
+      "types.ts",
+      "parse.ts",
+      "actions.ts",
+      "queue.ts",
+      "format.ts",
+      "client.ts",
+      "approval-diff-summary.tsx",
+      "approval-row.tsx",
+      "approval-states.tsx",
+      "confirm-dialog.tsx",
+      "approvals-page.tsx",
+      "index.ts",
+    ]) {
+      expect(existsSync(`${featureDir}/${file}`), file).toBe(true);
+    }
+    const page = read(`${featureDir}/approvals-page.tsx`);
+    expect(page).toContain('"use client"');
+    expect(page).toContain("fetchApprovals");
+    expect(page).toContain("performApprovalAction");
+    expect(page).toContain("visibleApprovalQueue");
+    expect(page).toContain("applyApprovalSuccess");
+    expect(page).toContain("applyApprovalFailure");
+    expect(page).toContain("setApprovalFeedback");
+    expect(page).toContain("<ApprovalsLoadingState");
+    expect(page).toContain("<ApprovalsErrorState");
+    expect(page).toContain("<ApprovalsEmptyState");
+    expect(page).toContain("<ApprovalRow");
+    expect(page).toContain("<ConfirmApprovalDialog");
+    expect(page).toContain("Approvals");
+  });
+
+  it("reuses approved coss primitives across row, states, summary, and dialog", () => {
+    const row = read(`${featureDir}/approval-row.tsx`);
+    expect(row).toContain('from "@/components/ui/card"');
+    expect(row).toContain('from "@/components/ui/badge"');
+    expect(row).toContain('from "@/components/ui/button"');
+    expect(row).toContain('from "@/components/ui/alert"');
+    expect(row).toContain("<Card");
+    expect(row).toContain("<Badge");
+    expect(row).toContain("<Button");
+    expect(row).toContain("<Alert");
+    expect(row).toContain("<AlertTitle>");
+    expect(row).toContain("<AlertDescription>");
+    expect(row).toContain("failureDetailPath");
+    expect(row).toContain("<Link");
+    expect(row).toContain("formatTimestamp");
+    expect(row).toContain("ApprovalDiffSummary");
+    expect(row).toContain("disabled={anyPending}");
+    expect(row).toContain("aria-live=\"polite\"");
+    expect(row).toContain("No further approval actions are available.");
+    expect(row).toContain("flex-col gap-2 sm:flex-row");
+    expect(row).toContain("w-full sm:w-auto");
+    expect(row).toContain("min-w-0");
+
+    const summary = read(`${featureDir}/approval-diff-summary.tsx`);
+    expect(summary).toContain("<Badge");
+    expect(summary).toContain("approvalDiffCountLabel");
+    expect(summary).toContain("No diff or operations were recorded for this patch.");
+    const format = read(`${featureDir}/format.ts`);
+    expect(format).toContain("changes");
+    expect(format).toContain("change");
+
+    const states = read(`${featureDir}/approval-states.tsx`);
+    expect(states).toContain("<Skeleton");
+    expect(states).toContain("Loading…");
+    expect(states).toContain("<Badge");
+    expect(states).toContain('variant="secondary"');
+    expect(states).toContain("<Alert");
+    expect(states).toContain('variant="error"');
+    expect(states).toContain("Retry");
+    expect(states).toContain("Could not load approvals");
+  });
+
+  it("uses the vendored coss Dialog for confirmation with pending guards", () => {
+    const dialog = read(`${featureDir}/confirm-dialog.tsx`);
+    expect(dialog).toContain('from "@/components/ui/dialog"');
+    expect(dialog).toContain("<Dialog");
+    expect(dialog).toContain("<DialogContent");
+    expect(dialog).toContain("<DialogTitle");
+    expect(dialog).toContain("<DialogDescription");
+    expect(dialog).toContain("<DialogFooter");
+    expect(dialog).toContain("approvalActionCopy");
+    expect(dialog).toContain("details.cancel()");
+    expect(dialog).toContain("loading={pending}");
+    expect(dialog).toContain("disabled={pending}");
+    expect(dialog).toContain("Cancel");
+    expect(dialog).toContain("confirmLabel");
+    expect(dialog).not.toContain("window.confirm");
+    const actions = read(`${featureDir}/actions.ts`);
+    expect(actions).toContain("Approve & publish");
+    expect(actions).toContain("Confirm approve & publish");
+    expect(actions).toContain("Confirm send back");
+    expect(actions).toContain("Confirm dismiss");
+    expect(actions).toContain("Confirm rollback");
+    expect(actions).toContain("Publish conflict");
+  });
+
+  it("wires mutations only through the issue #101 API endpoints", () => {
+    const client = read(`${featureDir}/client.ts`);
+    expect(client).toContain("/api/approvals");
+    expect(client).toContain("approvalActionPath");
+    expect(client).toContain("credentials: \"same-origin\"");
+    expect(client).toContain("cache: \"no-store\"");
+    expect(client).toContain("method: \"POST\"");
+    expect(client).toContain("apiMessageFrom");
+    const actions = read(`${featureDir}/actions.ts`);
+    expect(actions).toContain("/api/patches/");
+    expect(actions).toContain("send-back");
+    expect(actions).toContain("rollback");
+    expect(actions).toContain("dismiss");
+    expect(actions).toContain("approve");
+  });
+
+  it("vendors coss dialog + scroll-area and records them in the UI ledger", () => {
+    for (const primitive of ["dialog", "scroll-area"]) {
+      const file = `apps/web/components/ui/${primitive}.tsx`;
+      expect(existsSync(file), file).toBe(true);
+      const source = read(file);
+      expect(source).toContain("@/lib/utils");
+      expect(source).not.toContain("@/registry/default");
+    }
+    expect(read("apps/web/components/ui/dialog.tsx")).toContain(
+      "@/components/ui/button",
+    );
+    expect(read("apps/web/components/ui/dialog.tsx")).toContain(
+      "@/components/ui/scroll-area",
+    );
+    const ledger = read("docs/UI_LIBRARY.md");
+    expect(ledger).toContain("`dialog`");
+    expect(ledger).toContain("`scroll-area`");
+    expect(ledger).toContain("issue #106");
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("apps/web/features/approvals/");
+    expect(agents).toContain("ApprovalsPage");
+    expect(agents).toContain("`dialog`");
+    expect(agents).toContain("`scroll-area`");
+  });
+
+  it("links the failures queue header to the approvals queue", () => {
+    const failuresPage = read(
+      "apps/web/features/failures/list/failures-list-page.tsx",
+    );
+    expect(failuresPage).toContain("Approvals queue");
+    expect(failuresPage).toContain("APPROVALS_PATH");
+    expect(failuresPage).toContain("buttonVariants");
+    expect(failuresPage).toContain("next/link");
+    expect(read(`${featureDir}/actions.ts`)).toContain(
+      'APPROVALS_PATH = "/app/approvals"',
+    );
+  });
+
+  it("removes sent_back from the server queue membership set", () => {
+    const api = read("apps/server/src/api/approvals.ts");
+    const start = api.indexOf("const queueStatuses");
+    expect(start).toBeGreaterThan(-1);
+    const block = api.slice(start, api.indexOf("]);", start) + 3);
+    expect(block).not.toContain("sent_back");
+    expect(block).toContain("awaiting_approval");
+  });
+});

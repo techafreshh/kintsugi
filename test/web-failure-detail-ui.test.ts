@@ -27,10 +27,11 @@ describe("failure detail route and UI contracts", () => {
     expect(source.split("\n").length).toBeLessThanOrEqual(40);
   });
 
-  it("adds a thin approvals placeholder without mutations", () => {
+  it("composes the approvals feature through a thin route", () => {
     expect(existsSync(approvalsRoute)).toBe(true);
     const source = read(approvalsRoute);
-    expect(source).toContain("SectionPlaceholder");
+    expect(source).toContain("ApprovalsPage");
+    expect(source).not.toContain("SectionPlaceholder");
     expect(source).not.toMatch(/\b(fetch|useState|useEffect)\b/);
     expect(source).not.toContain("/api/approvals");
     expect(source.split("\n").length).toBeLessThanOrEqual(40);

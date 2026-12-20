@@ -33,6 +33,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - `tabs` + transitive `segmented-control` (issue #105: vendored for the
     failure detail patch/replay tab switchers; imports rewritten to
     `@/lib/utils` and `@/components/ui/segmented-control`)
+  - `dialog` + transitive `scroll-area` (issue #106: vendored for the
+    approvals queue confirmation dialogs; imports rewritten to `@/lib/utils`,
+    `@/components/ui/button`, and `@/components/ui/scroll-area`; theme
+    unchanged)
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
@@ -60,6 +64,6 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
 
 - Not installed: no custom composite widget exists in the walking skeleton;
   the coss primitives cover the shell, login form, failures list/detail,
-  and their states. React 19+ is present, so a future custom widget may add
-  exact-pinned `@ui-sdk/core` + `@ui-sdk/react` per the ui skill and record it
-  here as a behavior layer.
+  approvals queue, and their states. React 19+ is present, so a future custom
+  widget may add exact-pinned `@ui-sdk/core` + `@ui-sdk/react` per the ui skill
+  and record it here as a behavior layer.
