@@ -42,6 +42,10 @@ import { transformWorkflow } from "./workflow-transform.js";
 
 type UnknownRecord = Record<string, unknown>;
 
+// Bounded grace budget for draining mock-proxy metrics after the job deadline,
+// mirroring cleanup: a real execute timeout must not shrink report collection.
+const PROXY_REPORT_TIMEOUT_MS = 2_000;
+
 export interface DockerBackendOptions {
   config?: Partial<RunnerConfig>;
   env?: NodeJS.ProcessEnv;
@@ -298,9 +302,8 @@ export function createDockerBackend(
               "/__report',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>{process.stdout.write(d);process.exit(0)})}).on('error',()=>process.exit(1))",
           ),
         ];
-        const remaining = deadlineAt - Date.now();
         const reportResult = await invoke(reportArgs, {
-          timeoutMs: Math.max(1_000, Math.min(2_000, remaining > 0 ? remaining : 2_000)),
+          timeoutMs: PROXY_REPORT_TIMEOUT_MS,
           signal: context.signal,
         });
         commands.push({
