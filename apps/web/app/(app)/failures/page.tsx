@@ -1,12 +1,7 @@
 import type React from "react";
-import { SectionPlaceholder } from "@/features/shell/section-placeholder";
+import { FailuresListPage } from "@/features/failures/list";
 
+/** Route `/failures`: thin composition of the failures list feature screen. */
 export default function Page(): React.ReactElement {
-  return (
-    <SectionPlaceholder
-      title="Failures"
-      description="Open failure queue across connected n8n instances."
-      emptyCopy="Failures reported by connected instances will appear here with diagnosis and verification detail."
-    />
-  );
+  return <FailuresListPage />;
 }

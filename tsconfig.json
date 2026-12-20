@@ -16,6 +16,10 @@
       ],
       "@kintsugi/core": [
         "packages/core/src/index.ts"
+      ],
+      "@/*": [
+        "apps/web/*",
+        "apps/web/*.ts"
       ]
     },
     "rootDir": ".",

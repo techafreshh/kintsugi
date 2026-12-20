@@ -23,5 +23,13 @@ export function isActiveNavPath(
   if (href === "/") {
     return path === "/" || path === "/app" || path === "/app/";
   }
+  if (href === "/failures") {
+    return (
+      path === "/failures" ||
+      path.startsWith("/failures/") ||
+      path === "/app/failures" ||
+      path.startsWith("/app/failures/")
+    );
+  }
   return path === href || path.startsWith(`${href}/`);
 }
