@@ -192,7 +192,7 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
 | `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
-| `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT` first) | Customer-side replay runner port; precedence is `KINTSUGI_RUNNER_PORT`, then `PORT`, then `8099`; blank or invalid values fall through. |
+| `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT` first) | Customer-side replay runner port; precedence is `KINTSUGI_RUNNER_PORT`, then `PORT`, then `8099`; blank falls through to `PORT`, while invalid values fall back to `8099`. |
 | `KINTSUGI_RUNNER_HOST` | unset | Runner bind host; blank leaves it unset in the parsed config. |
 | `KINTSUGI_RUNNER_TOKEN_SECRET` | unset | Runner API bearer secret; also read from `RUNNER_TOKEN_SECRET` when this key is blank. |
 | `KINTSUGI_RUNNER_BACKEND` | `auto` | Runner execution backend: `auto`, `docker`, or `local`; blank or unknown falls back to `auto`. Also read from `KINTSUGI_RUNNER_MODE`. |

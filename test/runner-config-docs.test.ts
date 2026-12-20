@@ -41,9 +41,11 @@ describe("runner configuration documentation", () => {
     expect(runnerEnvKeys).toContain("KINTSUGI_RUNNER_PROXY_PORT");
   });
 
-  it("lists every parsed runner env key in .env.example", () => {
+  it("leaves every parsed runner env key as an active .env.example assignment", () => {
     for (const key of runnerEnvKeys) {
-      expect(envExample, `.env.example missing ${key}`).toContain(key);
+      expect(envExample, `.env.example missing active assignment for ${key}`).toMatch(
+        new RegExp(`^${key}=`, "m"),
+      );
     }
   });
 
