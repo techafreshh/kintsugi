@@ -228,6 +228,85 @@ describe("test-run strategy", () => {
     });
   });
 
+  it("keeps polling when a running response carries testCaseCount, null metrics, and empty assertions", async () => {
+    const runningPayload = {
+      id: "run-running",
+      status: "running",
+      runAt: "2026-03-02T11:59:00.000Z",
+      completedAt: null,
+      metrics: null,
+      errorCode: null,
+      errorDetails: null,
+      finalResult: null,
+      testCaseCount: 2,
+      assertions: [],
+    };
+    const responses: unknown[] = [
+      runningPayload,
+      { ...runningPayload, status: "completed", finalResult: "success" },
+    ];
+    const polls: string[] = [];
+    const { client } = spyClient({
+      createTestRun: async () => ({ id: "run-running", status: "new", assertions: [] }),
+      getTestRun: async (_workflowId, runId) => {
+        polls.push(String(runId));
+        return responses.shift() ?? runningPayload;
+      },
+    });
+    const sleeps: number[] = [];
+    const execution = await createTestRunStrategy({
+      client,
+      now: () => NOW,
+      pollIntervalMs: 15,
+      maxPolls: 5,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    }).execute(baseInput());
+    expect(execution.outcome).toBe("passed");
+    expect(polls).toEqual(["run-running", "run-running"]);
+    expect(sleeps).toEqual([15, 15]);
+    expect(
+      (execution.assertions as Array<Record<string, unknown>>).every(
+        (assertion) => assertion.passed === true,
+      ),
+    ).toBe(true);
+  });
+
+  it("treats a running payload with report-ish fields as non-terminal and times out instead of passing", async () => {
+    const running = {
+      id: "run-still-running",
+      status: "running",
+      completedAt: null,
+      metrics: null,
+      testCaseCount: 2,
+      assertions: [],
+      passed: false,
+      result: null,
+    };
+    const polls: string[] = [];
+    const { client } = spyClient({
+      createTestRun: async () => ({ id: "run-still-running", status: "new" }),
+      getTestRun: async (_workflowId, runId) => {
+        polls.push(String(runId));
+        return running;
+      },
+    });
+    const execution = await createTestRunStrategy({
+      client,
+      now: () => NOW,
+      pollIntervalMs: 5,
+      maxPolls: 2,
+      sleep: async () => undefined,
+    }).execute(baseInput());
+    expect(polls).toEqual(["run-still-running", "run-still-running"]);
+    expect(execution).toMatchObject({
+      outcome: "error",
+      status: 504,
+      errorCode: "test_run_timeout",
+    });
+  });
+
   it("maps warning reports to failed and overlays explicit assertions while keeping the standard list", async () => {
     const { client } = spyClient({
       createTestRun: async () => ({

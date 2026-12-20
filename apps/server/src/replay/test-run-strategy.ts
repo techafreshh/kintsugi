@@ -7,8 +7,10 @@
  */
 import {
   isTerminalTestRun,
-  mapTestRunReport,
   normalizeTestRunRecord,
+} from "./test-run-normalize.js";
+import {
+  mapTestRunReport,
   testRunErrorExecution,
   type TestRunErrorDetails,
 } from "./test-run-report.js";

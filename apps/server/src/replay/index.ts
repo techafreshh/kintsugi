@@ -120,9 +120,12 @@ export {
   type TestRunWorkflowInput,
 } from "./test-run-workflow.js";
 export {
+  deriveTestRunOutcome,
   isTerminalTestRun,
-  mapTestRunReport,
   normalizeTestRunRecord,
+} from "./test-run-normalize.js";
+export {
+  mapTestRunReport,
   testRunErrorExecution,
   type TestRunErrorDetails,
 } from "./test-run-report.js";

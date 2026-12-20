@@ -146,12 +146,8 @@ function patchRecord(value: unknown): UnknownRecord {
 export async function resolveTestRunWorkflow(
   input: TestRunWorkflowInput,
   reader?: ReplayArtifactReader,
-  fallback?: TestRunWorkflowInput,
 ): Promise<ResolvedTestRunWorkflow> {
-  const sources: UnknownRecord[] = [
-    input,
-    ...(fallback !== undefined ? [fallback] : []),
-  ];
+  const sources: UnknownRecord[] = [input];
   const context =
     sources.map((source) => source.patchContext).find(isRecord) ?? {};
   const patches = [
@@ -159,7 +155,7 @@ export async function resolveTestRunWorkflow(
     ...(context.patch !== undefined ? [patchRecord(context.patch)] : []),
   ];
   const patch = patches.find((record) => Object.keys(record).length > 0) ?? {};
-  const artifactReader = reader ?? input.artifactReader ?? fallback?.artifactReader;
+  const artifactReader = reader ?? input.artifactReader;
 
   let workflow: unknown = null;
   for (const candidate of patches) {
