@@ -16,15 +16,15 @@ import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
+import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
 import { createInstanceService } from "./instances/service.js";
 import { createFailureService } from "./failures/index.js";
-import {
-  createDiagnosisService,
-  createJsonArtifactReader,
-} from "./pipeline/diagnose.js";
+import { createLLMPort } from "./llm/index.js";
+import { createJsonArtifactReader } from "./pipeline/diagnose.js";
+import { createLlmDiagnosisService } from "./pipeline/diagnose-llm.js";
 import { createJobQueue } from "./queue/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -60,9 +60,11 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const failures = createFailureService({
     repository: createFailuresRepository(pool),
   });
-  const diagnosis = createDiagnosisService({
+  const diagnosis = createLlmDiagnosisService({
     repository: createDiagnosisRepository(pool),
     artifactReader: createJsonArtifactReader(artifacts),
+    llm: createLLMPort(env),
+    traces: createLlmTraceRepository(pool),
   });
   const app = createApp({
     auth,

@@ -1,9 +1,10 @@
 /**
- * Deterministic diagnosis use case (issue #94): loads a tenant-scoped
- * failure, reads captured execution/workflow artifacts (falling back to the
- * payload artifact and embedded data), evaluates the deterministic rules,
- * and records the diagnosis. Framework-, SQL-, filesystem-, and LLM-free:
- * persistence and artifact reads arrive through ports.
+ * Deterministic diagnosis use case (issue #94) with an optional generic
+ * second-opinion advisor seam (issue #95): loads a tenant-scoped failure,
+ * reads captured execution/workflow artifacts (falling back to the payload
+ * artifact and embedded data), evaluates deterministic rules, and records
+ * the diagnosis. Framework-, SQL-, filesystem-, and model-free: persistence,
+ * artifact reads, and any advisor arrive through ports.
  */
 import {
   evaluateDiagnosisRules,
@@ -29,6 +30,11 @@ export interface DiagnosisPersistenceInput {
   tenantId: string;
   failureId: string;
   result: RuleDiagnosisResult;
+  model?: string | null;
+  mode?: string | null;
+  affectedNodes?: string[];
+  recommendedFix?: string | null;
+  complex?: boolean;
 }
 
 export type DiagnosisRecordOutcome =
@@ -83,6 +89,37 @@ export function createJsonArtifactReader(
   };
 }
 
+export interface DiagnosisAdvisorInput {
+  tenantId: string;
+  failureId: string;
+  failure: DiagnosisFailureContext;
+  payload: unknown;
+  payloadDocument: unknown;
+  timeline: TimelineNode[] | null;
+  execution: unknown;
+  workflow: unknown;
+  result: RuleDiagnosisResult;
+}
+
+export interface DiagnosisAdvisorAccepted {
+  status: "accepted";
+  result: RuleDiagnosisResult;
+  model?: string | null;
+  mode?: string | null;
+  affectedNodes?: string[];
+  recommendedFix?: string | null;
+  complex?: boolean;
+}
+
+export type DiagnosisAdvisorOutcome =
+  | DiagnosisAdvisorAccepted
+  | { status: "rejected"; error?: string }
+  | { status: "unavailable" };
+
+export interface DiagnosisAdvisor {
+  advise(input: DiagnosisAdvisorInput): Promise<DiagnosisAdvisorOutcome>;
+}
+
 export interface DiagnosisInput {
   tenantId: string;
   failureId: string;
@@ -98,7 +135,7 @@ export type DiagnosisOutcome =
   | {
       status: "inconclusive";
       failureId: string;
-      diagnosisId: string;
+      diagnosisId: string | null;
       result: RuleDiagnosisResult;
     }
   | { status: "already_diagnosed"; failureId: string }
@@ -113,6 +150,7 @@ export interface DiagnosisServiceOptions {
   repository: DiagnosisRepository;
   artifactReader?: DiagnosisArtifactReader;
   artifacts?: DiagnosisArtifactReader;
+  advisor?: DiagnosisAdvisor;
 }
 
 const UUID_PATTERN =
@@ -133,10 +171,75 @@ function embeddedWorkflow(execution: unknown): unknown | null {
   return null;
 }
 
+interface LoadedArtifacts {
+  loadPayloadDocument: () => Promise<unknown>;
+  execution: unknown;
+  workflow: unknown;
+  timeline: TimelineNode[] | null;
+}
+
+async function loadArtifacts(
+  failure: DiagnosisFailureContext,
+  readArtifact: (key: string | null) => Promise<unknown | null>,
+): Promise<LoadedArtifacts> {
+  let payloadDocument: unknown = null;
+  let payloadLoaded = false;
+  const loadPayloadDocument = async (): Promise<unknown> => {
+    if (!payloadLoaded) {
+      payloadLoaded = true;
+      payloadDocument = await readArtifact(failure.payloadObjectKey);
+    }
+    return payloadDocument;
+  };
+
+  let execution = await readArtifact(failure.executionObjectKey);
+  if (execution === null) {
+    const payloadDoc = await loadPayloadDocument();
+    if (isRecord(payloadDoc)) execution = payloadDoc.execution ?? null;
+  }
+
+  let workflow = await readArtifact(failure.workflowObjectKey);
+  if (workflow === null) {
+    const payloadDoc = await loadPayloadDocument();
+    if (isRecord(payloadDoc)) workflow = payloadDoc.workflow ?? null;
+  }
+  if (workflow === null) workflow = embeddedWorkflow(execution);
+
+  let timeline: TimelineNode[] | null = Array.isArray(failure.timeline)
+    ? failure.timeline
+    : null;
+  if (timeline === null) {
+    const payloadDoc = await loadPayloadDocument();
+    if (isRecord(payloadDoc) && Array.isArray(payloadDoc.timeline)) {
+      timeline = payloadDoc.timeline as TimelineNode[];
+    }
+  }
+  return { loadPayloadDocument, execution, workflow, timeline };
+}
+
+function normalizeAcceptedResult(result: RuleDiagnosisResult): RuleDiagnosisResult {
+  const failureClass = result.failure_class ?? result.failureClass ?? null;
+  const rootCause = result.root_cause ?? result.rootCause ?? null;
+  const ruleHits = result.rule_hits ?? result.ruleHits ?? [];
+  const evidence = result.evidence ?? result.evidencePointers ?? [];
+  return {
+    ...result,
+    failure_class: failureClass,
+    root_cause: rootCause,
+    rule_hits: ruleHits,
+    evidence,
+    conclusive: true,
+    failureClass,
+    rootCause,
+    ruleHits,
+    evidencePointers: evidence,
+  };
+}
+
 export function createDiagnosisService(
   options: DiagnosisServiceOptions,
 ): DiagnosisService {
-  const { repository } = options;
+  const { repository, advisor } = options;
   const reader: DiagnosisArtifactReader =
     options.artifactReader ??
     options.artifacts ?? { read: () => null };
@@ -172,53 +275,64 @@ export function createDiagnosisService(
         };
       }
 
-      let payloadDocument: unknown = null;
-      let payloadLoaded = false;
-      const loadPayloadDocument = async (): Promise<unknown> => {
-        if (!payloadLoaded) {
-          payloadLoaded = true;
-          payloadDocument = await readArtifact(failure.payloadObjectKey);
-        }
-        return payloadDocument;
-      };
-
-      let execution = await readArtifact(failure.executionObjectKey);
-      if (execution === null) {
-        const payloadDoc = await loadPayloadDocument();
-        if (isRecord(payloadDoc)) execution = payloadDoc.execution ?? null;
-      }
-
-      let workflow = await readArtifact(failure.workflowObjectKey);
-      if (workflow === null) {
-        const payloadDoc = await loadPayloadDocument();
-        if (isRecord(payloadDoc)) workflow = payloadDoc.workflow ?? null;
-      }
-      if (workflow === null) workflow = embeddedWorkflow(execution);
-
-      let timeline: TimelineNode[] | null = Array.isArray(failure.timeline)
-        ? failure.timeline
-        : null;
-      if (timeline === null) {
-        const payloadDoc = await loadPayloadDocument();
-        if (isRecord(payloadDoc) && Array.isArray(payloadDoc.timeline)) {
-          timeline = payloadDoc.timeline as TimelineNode[];
-        }
-      }
-
+      const artifacts = await loadArtifacts(failure, readArtifact);
       const result = evaluateDiagnosisRules({
         failureId: input.failureId,
         payload: failure.payload,
         errorMessage: failure.errorMessage,
-        timeline,
-        execution,
-        workflow,
+        timeline: artifacts.timeline,
+        execution: artifacts.execution,
+        workflow: artifacts.workflow,
       });
 
-      const recorded = await repository.recordRuleDiagnosis({
+      let persistenceInput: DiagnosisPersistenceInput = {
         tenantId: input.tenantId,
         failureId: input.failureId,
         result,
-      });
+      };
+
+      if (!result.conclusive && advisor !== undefined) {
+        const payloadDocument = await artifacts.loadPayloadDocument();
+        let advice: DiagnosisAdvisorOutcome;
+        try {
+          advice = await advisor.advise({
+            tenantId: input.tenantId,
+            failureId: input.failureId,
+            failure,
+            payload: failure.payload,
+            payloadDocument,
+            timeline: artifacts.timeline,
+            execution: artifacts.execution,
+            workflow: artifacts.workflow,
+            result,
+          });
+        } catch {
+          advice = { status: "unavailable" };
+        }
+        if (advice.status === "rejected") {
+          return {
+            status: "inconclusive",
+            failureId: input.failureId,
+            diagnosisId: null,
+            result,
+          };
+        }
+        if (advice.status === "accepted") {
+          const acceptedResult = normalizeAcceptedResult(advice.result);
+          persistenceInput = {
+            tenantId: input.tenantId,
+            failureId: input.failureId,
+            result: acceptedResult,
+            model: advice.model ?? null,
+            mode: advice.mode ?? null,
+            affectedNodes: advice.affectedNodes ?? [],
+            recommendedFix: advice.recommendedFix ?? null,
+            complex: advice.complex ?? false,
+          };
+        }
+      }
+
+      const recorded = await repository.recordRuleDiagnosis(persistenceInput);
       if (recorded.status === "not_found") return { status: "not_found" };
       if (recorded.status === "already_diagnosed") {
         return { status: "already_diagnosed", failureId: input.failureId };
@@ -235,14 +349,14 @@ export function createDiagnosisService(
           status: "diagnosed",
           failureId: input.failureId,
           diagnosisId: recorded.diagnosisId,
-          result,
+          result: persistenceInput.result,
         };
       }
       return {
         status: "inconclusive",
         failureId: input.failureId,
         diagnosisId: recorded.diagnosisId,
-        result,
+        result: persistenceInput.result,
       };
     },
   };

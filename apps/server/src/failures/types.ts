@@ -3,8 +3,11 @@
  * repository records and port, and service outcomes. Framework- and SQL-free
  * so routes, use cases, and repositories share one contract.
  */
+import type { LlmTraceRecord } from "../llm/trace.js";
 import type { EvidencePointer } from "../pipeline/evidence.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+
+export type LlmTrace = LlmTraceRecord;
 
 export type FailureStatus =
   | "received"
@@ -65,6 +68,11 @@ export interface FailureDiagnosis {
   rootCause?: string | null;
   ruleHits?: string[];
   evidence?: EvidencePointer[];
+  model?: string | null;
+  mode?: string | null;
+  affectedNodes?: string[];
+  recommendedFix?: string | null;
+  complex?: boolean;
 }
 
 export interface FailurePatch {
@@ -106,6 +114,7 @@ export interface FailureDetailData extends FailureRecord {
   patches: FailurePatch[];
   replays: FailureReplay[];
   auditEvents: FailureAuditEvent[];
+  traces?: LlmTrace[];
 }
 
 export interface FailureListFilters {
@@ -155,6 +164,7 @@ export interface FailureDetailEntry {
   patches: FailurePatch[];
   replays: FailureReplay[];
   auditEvents: FailureAuditEvent[];
+  traces: LlmTrace[];
 }
 
 export type FailureListOutcome =
