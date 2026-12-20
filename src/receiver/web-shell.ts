@@ -1,12 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
-import { CONTENT_SECURITY_POLICY_HEADER } from "../../packages/shared/src/security.js";
+import {
+  API_CONTENT_SECURITY_POLICY,
+  CONTENT_SECURITY_POLICY_HEADER,
+} from "../../packages/shared/src/security.js";
 import {
   hasSessionCookie,
   hasSessionHintCookie,
   sessionHintSetCookie,
 } from "../../packages/shared/src/session.js";
+import { resolveFailureDetailShell } from "../../packages/shared/src/static-routes.js";
 import { contentSecurityPolicyForHtml } from "./security-headers.js";
 
 /**
@@ -71,6 +76,39 @@ export function registerWebShell(app: Hono, roots: readonly string[] = resolveWe
           ),
         );
       }
+    }
+    await next();
+  });
+  // Dynamic failure detail paths map to the exported placeholder shell
+  // (issue #105); resolve before the static loop so any single-segment id and
+  // its RSC payload share the same hashed-CSP response contract.
+  app.use("*", async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    if (method !== "GET" && method !== "HEAD") {
+      await next();
+      return;
+    }
+    const shell = resolveFailureDetailShell(c.req.path);
+    if (shell === null) {
+      await next();
+      return;
+    }
+    for (const root of roots) {
+      const file = join(root, shell.shellPath);
+      if (!existsSync(file)) continue;
+      const text = readFileSync(file, "utf8");
+      if (shell.kind === "rsc") {
+        c.header("Content-Type", "text/plain; charset=utf-8");
+        c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
+      } else {
+        c.header("Content-Type", "text/html; charset=utf-8");
+        c.header(
+          CONTENT_SECURITY_POLICY_HEADER,
+          contentSecurityPolicyForHtml(text, c.req.path),
+        );
+      }
+      if (method === "HEAD") return c.body(null, 200);
+      return c.body(text, 200);
     }
     await next();
   });

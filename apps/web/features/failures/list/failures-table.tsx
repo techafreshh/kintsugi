@@ -19,26 +19,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { emptyValue, formatTimestamp } from "../format";
 import { failureDetailPath } from "./paths";
 import { statusBadgeVariant, statusLabel } from "./status";
 import type { FailureListItem } from "./types";
-
-const TIMESTAMP_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
-
-function formatTimestamp(value: string | null): string {
-  if (value === null) return "—";
-  const ms = Date.parse(value);
-  if (!Number.isFinite(ms)) return value;
-  return `${TIMESTAMP_FORMATTER.format(new Date(ms))} UTC`;
-}
-
-function emptyValue(value: string | null): string {
-  return value === null || value.trim() === "" ? "—" : value;
-}
 
 /**
  * Failure queue table. The coss Table wrapper owns horizontal scrolling so
