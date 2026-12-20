@@ -54,6 +54,20 @@ export function assertionResultLabel(passed: boolean): string {
   return passed ? "passed" : "failed";
 }
 
+/** Only terminal replay outcomes have evaluated assertion results. */
+export function isTerminalReplayOutcome(outcome: string): boolean {
+  const label = outcomeLabel(outcome);
+  return label === "passed" || label === "failed" || label === "error";
+}
+
+/** Terminal replays store `status === outcome`; suppress the duplicate badge. */
+export function showReplayStatusBadge(
+  status: string,
+  outcome: string,
+): boolean {
+  return outcomeLabel(status) !== outcomeLabel(outcome);
+}
+
 /** Timeline node states map onto the shared semantic status palette. */
 export function timelineStatusBadgeVariant(status: string): StatusBadgeVariant {
   const key = status.trim().toLowerCase().replace(/[\s-]+/g, "_");

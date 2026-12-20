@@ -18,7 +18,9 @@ export interface FailureDetailShell {
 }
 
 const HTML_SUFFIX = "/index.html";
-const RSC_SUFFIX = "/index.txt";
+const INDEX_RSC_SUFFIX = "/index.txt";
+const RSC_EXTENSION = ".txt";
+const NEXT_PAYLOAD_PREFIX = "__next.";
 
 /** True when a decoded URL segment is safe as a single failure id. */
 function isSafeIdSegment(value: string): boolean {
@@ -26,11 +28,53 @@ function isSafeIdSegment(value: string): boolean {
   return !value.includes("/") && !value.includes("\\") && !value.includes("\0");
 }
 
+function decodeIdSegment(rawId: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawId);
+  } catch {
+    return null;
+  }
+  if (!isSafeIdSegment(decoded)) return null;
+  // List-route metadata files and reserved index files are never failure ids.
+  if (
+    decoded === "index.html" ||
+    decoded === "index.txt" ||
+    decoded.startsWith(NEXT_PAYLOAD_PREFIX)
+  ) {
+    return null;
+  }
+  return decoded;
+}
+
+/** Next's exported RSC metadata files (`__next._tree.txt`, `__next.!*.__PAGE__.txt`). */
+function parseNextPayloadFile(raw: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (!decoded.startsWith(NEXT_PAYLOAD_PREFIX) || !decoded.endsWith(RSC_EXTENSION)) {
+    return null;
+  }
+  if (decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0")) {
+    return null;
+  }
+  if (decoded === "." || decoded === "..") return null;
+  return decoded;
+}
+
+function detailShellPath(file: string): string {
+  return `app/failures/${FAILURE_DETAIL_SHELL_ID}/${file}`;
+}
+
 /**
  * Resolve `/app/failures/<id>` (with optional trailing slash, `/index.html`,
- * or `/index.txt`) to the exported failure detail shell. Returns null for the
- * list route, deeper paths, reserved index files, traversal attempts, and
- * every other route.
+ * `/index.txt`) plus the RSC payload forms the exported Next client requests
+ * (`<id>.txt`, `<id>/__next._tree.txt`, `<id>/__next.!*.__PAGE__.txt`) to the
+ * exported failure detail shell. Returns null for the list route, deeper
+ * paths, reserved files, traversal attempts, and every other route.
  */
 export function resolveFailureDetailShell(
   pathname: string,
@@ -39,31 +83,40 @@ export function resolveFailureDetailShell(
   if (!pathname.startsWith(FAILURE_DETAIL_ROUTE_PREFIX)) return null;
   const rest = pathname.slice(FAILURE_DETAIL_ROUTE_PREFIX.length);
   if (rest === "") return null;
+  if (
+    rest === "index.html" ||
+    rest === "index.txt" ||
+    rest.startsWith(NEXT_PAYLOAD_PREFIX)
+  ) {
+    return null;
+  }
 
   let kind: FailureDetailShellKind = "html";
+  let shellFile = "index.html";
   let rawId = rest;
-  if (rest.endsWith(RSC_SUFFIX)) {
+
+  if (rest.endsWith(INDEX_RSC_SUFFIX)) {
     kind = "rsc";
-    rawId = rest.slice(0, -RSC_SUFFIX.length);
+    shellFile = "index.txt";
+    rawId = rest.slice(0, -INDEX_RSC_SUFFIX.length);
   } else if (rest.endsWith(HTML_SUFFIX)) {
     rawId = rest.slice(0, -HTML_SUFFIX.length);
   } else if (rest.endsWith("/")) {
     rawId = rest.slice(0, -1);
+  } else if (rest.includes("/")) {
+    const slash = rest.indexOf("/");
+    const rawCandidateId = rest.slice(0, slash);
+    const payloadFile = parseNextPayloadFile(rest.slice(slash + 1));
+    if (payloadFile === null || rawCandidateId === "") return null;
+    if (decodeIdSegment(rawCandidateId) === null) return null;
+    return { kind: "rsc", shellPath: detailShellPath(payloadFile) };
+  } else if (rest.endsWith(RSC_EXTENSION)) {
+    kind = "rsc";
+    shellFile = "index.txt";
+    rawId = rest.slice(0, -RSC_EXTENSION.length);
   }
-  // `/app/failures/index.html` and `/index.txt` belong to the list route.
-  if (rawId === "index.html" || rawId === "index.txt") return null;
+
   if (rawId === "" || rawId.includes("/")) return null;
-
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawId);
-  } catch {
-    return null;
-  }
-  if (!isSafeIdSegment(decoded)) return null;
-
-  return {
-    kind,
-    shellPath: `app/failures/${FAILURE_DETAIL_SHELL_ID}/${kind === "rsc" ? "index.txt" : "index.html"}`,
-  };
+  if (decodeIdSegment(rawId) === null) return null;
+  return { kind, shellPath: detailShellPath(shellFile) };
 }

@@ -24,8 +24,10 @@ import {
   assertionBadgeVariant,
   assertionResultLabel,
   formatDuration,
+  isTerminalReplayOutcome,
   outcomeBadgeVariant,
   outcomeLabel,
+  showReplayStatusBadge,
 } from "./format";
 import type { FailureDetailReplay } from "./types";
 
@@ -84,13 +86,15 @@ export function ReplayCard({
                   >
                     {outcomeLabel(replay.outcome)}
                   </Badge>
-                  <Badge
-                    variant={statusBadgeVariant(replay.status)}
-                    size="sm"
-                    className="font-mono"
-                  >
-                    {statusLabel(replay.status)}
-                  </Badge>
+                  {showReplayStatusBadge(replay.status, replay.outcome) ? (
+                    <Badge
+                      variant={statusBadgeVariant(replay.status)}
+                      size="sm"
+                      className="font-mono"
+                    >
+                      {statusLabel(replay.status)}
+                    </Badge>
+                  ) : null}
                   <Badge
                     variant="outline"
                     size="sm"
@@ -152,6 +156,11 @@ export function ReplayCard({
                       {replay.assertions.length}
                     </Badge>
                   </div>
+                  {!isTerminalReplayOutcome(replay.outcome) ? (
+                    <p className="text-pretty text-xs text-muted-foreground">
+                      Assertions stay pending until this replay finishes.
+                    </p>
+                  ) : null}
                   {replay.assertions.length === 0 ? (
                     <p className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-3 text-pretty text-xs text-muted-foreground">
                       No assertions were recorded for this replay.
@@ -182,18 +191,30 @@ export function ReplayCard({
                                 {assertion.type}
                               </TableCell>
                               <TableCell className="whitespace-normal align-top">
-                                <Badge
-                                  variant={assertionBadgeVariant(
-                                    assertion.passed,
-                                  )}
-                                  size="sm"
-                                  className="font-mono"
-                                >
-                                  {assertionResultLabel(assertion.passed)}
-                                </Badge>
+                                {isTerminalReplayOutcome(replay.outcome) ? (
+                                  <Badge
+                                    variant={assertionBadgeVariant(
+                                      assertion.passed,
+                                    )}
+                                    size="sm"
+                                    className="font-mono"
+                                  >
+                                    {assertionResultLabel(assertion.passed)}
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    variant="secondary"
+                                    size="sm"
+                                    className="font-mono"
+                                  >
+                                    pending
+                                  </Badge>
+                                )}
                               </TableCell>
                               <TableCell className="whitespace-normal break-words align-top text-xs text-muted-foreground">
-                                {assertion.message ?? "—"}
+                                {isTerminalReplayOutcome(replay.outcome)
+                                  ? (assertion.message ?? "—")
+                                  : "—"}
                               </TableCell>
                             </TableRow>
                           ))}

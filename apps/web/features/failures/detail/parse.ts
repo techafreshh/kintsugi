@@ -209,12 +209,27 @@ function parseAssertion(
   };
 }
 
+const NON_TERMINAL_REPLAY_STATUSES = new Set([
+  "queued",
+  "pending",
+  "running",
+  "in_progress",
+]);
+
 function deriveReplayOutcome(
   record: UnknownRecord,
   inner: UnknownRecord,
   assertions: readonly FailureDetailAssertion[],
   fallbackStatus: string,
 ): string {
+  const status =
+    normalizeOutcomeToken(firstRaw(record, ["status"])) ??
+    normalizeOutcomeToken(fallbackStatus);
+  // Queued replays carry unevaluated default assertions (`passed: false`);
+  // report the in-flight status instead of misreading them as failures.
+  if (status !== null && NON_TERMINAL_REPLAY_STATUSES.has(status)) {
+    return status;
+  }
   const explicit =
     normalizeOutcomeToken(firstRaw(record, ["outcome"])) ??
     normalizeOutcomeToken(firstRaw(inner, ["outcome"]));
@@ -224,9 +239,6 @@ function deriveReplayOutcome(
       ? "passed"
       : "failed";
   }
-  const status =
-    normalizeOutcomeToken(firstRaw(record, ["status"])) ??
-    normalizeOutcomeToken(fallbackStatus);
   if (status === "passed" || status === "failed" || status === "error") {
     return status;
   }

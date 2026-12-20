@@ -17,10 +17,12 @@ export {
   formatJsonValue,
   formatPatchOpDetail,
   formatPatchOpTarget,
+  isTerminalReplayOutcome,
   outcomeBadgeVariant,
   outcomeLabel,
   riskBadgeVariant,
   riskLabel,
+  showReplayStatusBadge,
   timelineStatusBadgeVariant,
 } from "./format";
 export type {
