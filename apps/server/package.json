@@ -7,6 +7,8 @@
   "types": "dist/main.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "demo:seed": "node dist/demo/seed-cli.js",
+    "seed:demo": "node dist/demo/seed-cli.js",
     "start": "node dist/main.js"
   },
   "dependencies": {
