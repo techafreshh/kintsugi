@@ -10,6 +10,10 @@ export default defineConfig({
     alias: [
       { find: /^@kintsugi\/shared$/, replacement: sharedEntry },
       { find: /^@kintsugi\/core$/, replacement: coreEntry },
+      {
+        find: /^@\/(.*)$/,
+        replacement: fileURLToPath(new URL("./apps/web/$1", import.meta.url)),
+      },
     ],
   },
   test: {
