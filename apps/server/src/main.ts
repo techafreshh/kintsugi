@@ -18,6 +18,7 @@ import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
+import { createReplayRepository } from "./db/replay-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
@@ -28,6 +29,10 @@ import { createJsonArtifactReader } from "./pipeline/diagnose.js";
 import { createLlmDiagnosisService } from "./pipeline/diagnose-llm.js";
 import { createPatchPlanService } from "./pipeline/patch-plan.js";
 import { createJobQueue } from "./queue/index.js";
+import {
+  createReplayEnqueuer,
+  createReplayService,
+} from "./replay/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
 function errorMessage(error: unknown): string {
@@ -72,6 +77,13 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     repository: createPatchPlanRepository(pool),
     artifactReader: createJsonArtifactReader(artifacts),
   });
+  const replay = createReplayService({
+    repository: createReplayRepository(pool),
+    artifacts: {
+      store: (input) => artifacts.store(input),
+    },
+    enqueue: createReplayEnqueuer(queue),
+  });
   const app = createApp({
     auth,
     artifacts,
@@ -80,6 +92,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     failures,
     diagnosis,
     patchPlanning,
+    replay,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

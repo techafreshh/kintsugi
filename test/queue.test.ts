@@ -13,6 +13,7 @@ import { createAdminPool } from "../apps/server/src/db/pool.js";
 import {
   CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
+  REPLAY_QUEUE,
   SKELETON_QUEUE,
   buildIdempotencyKey,
   createQueueDefinitions,
@@ -20,6 +21,7 @@ import {
   resolveIdempotencyKey,
 } from "../apps/server/src/queue/contracts.js";
 import { createQueueStore, type QueueStore } from "../apps/server/src/queue/store.js";
+import { createReplayEnqueuer } from "../apps/server/src/replay/index.js";
 import { createDeadLetterHandler } from "../apps/server/src/worker/handlers/dead-letter.js";
 import { createSkeletonHandler } from "../apps/server/src/worker/handlers/skeleton.js";
 import type { MetadataJob } from "../apps/server/src/worker/handlers/types.js";
@@ -127,7 +129,7 @@ describe("queue contracts", () => {
     ).toEqual({ retryLimit: 2, retryDelaySeconds: 1, retryBackoff: true });
   });
 
-  it("defines the dead-letter queue first and wires skeleton and capture retry settings", () => {
+  it("defines the dead-letter queue first and wires skeleton, capture, and replay retry settings", () => {
     const definitions = createQueueDefinitions({
       retryLimit: 3,
       retryDelaySeconds: 4,
@@ -137,6 +139,7 @@ describe("queue contracts", () => {
       DEAD_LETTER_QUEUE,
       SKELETON_QUEUE,
       CAPTURE_QUEUE,
+      REPLAY_QUEUE,
     ]);
     expect(definitions[1]).toMatchObject({
       policy: "exclusive",
@@ -146,6 +149,13 @@ describe("queue contracts", () => {
       retryBackoff: false,
     });
     expect(definitions[2]).toMatchObject({
+      policy: "standard",
+      deadLetter: DEAD_LETTER_QUEUE,
+      retryLimit: 3,
+      retryDelay: 4,
+      retryBackoff: false,
+    });
+    expect(definitions[3]).toMatchObject({
       policy: "standard",
       deadLetter: DEAD_LETTER_QUEUE,
       retryLimit: 3,
@@ -331,15 +341,15 @@ describeLive("durable queue against live Postgres", () => {
     }
   }, 30_000);
 
-  it("creates skeleton, capture, and dead-letter queues with configured retry settings", async () => {
+  it("creates skeleton, capture, replay, and dead-letter queues with configured retry settings", async () => {
     const result = await adminPool!.query(
       `SELECT name, policy, retry_limit, retry_delay, retry_backoff, dead_letter
        FROM pgboss.queue
        WHERE name = ANY($1::text[])
        ORDER BY name`,
-      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE, CAPTURE_QUEUE]],
+      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE, CAPTURE_QUEUE, REPLAY_QUEUE]],
     );
-    expect(result.rows).toHaveLength(3);
+    expect(result.rows).toHaveLength(4);
     const skeleton = result.rows.find((row) => row.name === SKELETON_QUEUE);
     expect(skeleton).toMatchObject({
       policy: "exclusive",
@@ -350,6 +360,14 @@ describeLive("durable queue against live Postgres", () => {
     });
     const capture = result.rows.find((row) => row.name === CAPTURE_QUEUE);
     expect(capture).toMatchObject({
+      policy: "standard",
+      retry_limit: 1,
+      retry_delay: 0,
+      retry_backoff: false,
+      dead_letter: DEAD_LETTER_QUEUE,
+    });
+    const replay = result.rows.find((row) => row.name === REPLAY_QUEUE);
+    expect(replay).toMatchObject({
       policy: "standard",
       retry_limit: 1,
       retry_delay: 0,
@@ -447,6 +465,34 @@ describeLive("durable queue against live Postgres", () => {
         [SKELETON_QUEUE, key],
       ),
     ).toBe(1);
+  }, 30_000);
+
+  it("enqueues distinct durable replay jobs for two replays of the same failure", async () => {
+    const enqueuer = createReplayEnqueuer(worker!.queue);
+    const failureId = randomUUID();
+    const tenantId = randomUUID();
+    const patchId = randomUUID();
+    const firstReplay = randomUUID();
+    const secondReplay = randomUUID();
+    const base = { tenantId, patchId, failureId };
+    await enqueuer.enqueue({ ...base, replayId: firstReplay, runnerType: "runner" });
+    await enqueuer.enqueue({ ...base, replayId: secondReplay, runnerType: "test-run" });
+
+    const keys = [
+      `${failureId}:replay:${firstReplay}`,
+      `${failureId}:replay:${secondReplay}`,
+    ];
+    const result = await adminPool!.query(
+      `SELECT singleton_key FROM pgboss.job
+       WHERE name = $1 AND singleton_key = ANY($2::text[])
+       ORDER BY singleton_key`,
+      [REPLAY_QUEUE, keys],
+    );
+    expect(result.rows.map((row) => row.singleton_key)).toEqual([...keys].sort());
+
+    await expect(
+      enqueuer.enqueue({ ...base, replayId: firstReplay, runnerType: "runner" }),
+    ).rejects.toThrow(/not enqueued/);
   }, 30_000);
 
   it("retries a failing job with failTimes and completes after the configured retry", async () => {

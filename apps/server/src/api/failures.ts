@@ -8,12 +8,12 @@ import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
 import type { DiagnosisService } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import { serializeReplay } from "./replay-view.js";
 import type {
   FailureDetailEntry,
   FailureDiagnosis,
   FailureListEntry,
   FailurePatch,
-  FailureReplay,
   FailureAuditEvent,
   FailureMutationOutcome,
   FailureRecord,
@@ -136,18 +136,6 @@ export function serializePatch(patch: FailurePatch): Record<string, unknown> {
     affected_nodes: rich.affected_nodes ?? rich.affectedNodes ?? [],
     created_at: patch.createdAt,
     updated_at: patch.updatedAt,
-  };
-}
-
-function serializeReplay(replay: FailureReplay): Record<string, unknown> {
-  return {
-    id: replay.id,
-    tenant_id: replay.tenantId,
-    failure_id: replay.failureId,
-    patch_id: replay.patchId,
-    status: replay.status,
-    result: replay.result,
-    created_at: replay.createdAt,
   };
 }
 

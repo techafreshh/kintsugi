@@ -2,11 +2,13 @@
 import {
   CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
+  REPLAY_QUEUE,
   SKELETON_QUEUE,
 } from "../../queue/contracts.js";
 import type { QueueStore } from "../../queue/store.js";
 import { createCaptureJobHandler } from "./capture.js";
 import { createDeadLetterHandler } from "./dead-letter.js";
+import { createReplayJobHandler } from "./replay.js";
 import { createSkeletonHandler } from "./skeleton.js";
 import type { Consumer, ConsumerHandler, ConsumerOptions } from "./types.js";
 
@@ -18,6 +20,7 @@ const CONSUMER_OPTIONS: ConsumerOptions = {
 
 export interface ConsumerDependencies {
   capture?: ConsumerHandler;
+  replay?: ConsumerHandler;
 }
 
 export function createConsumers(
@@ -43,12 +46,20 @@ export function createConsumers(
       handler: deps.capture,
     });
   }
+  if (deps.replay !== undefined) {
+    consumers.push({
+      queue: REPLAY_QUEUE,
+      options: { ...CONSUMER_OPTIONS },
+      handler: deps.replay,
+    });
+  }
   return consumers;
 }
 
 export {
   createCaptureJobHandler,
   createDeadLetterHandler,
+  createReplayJobHandler,
   createSkeletonHandler,
 };
 export type {

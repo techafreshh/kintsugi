@@ -94,6 +94,15 @@ export interface FailureReplay {
   failureId: string | null;
   patchId: string | null;
   status: string;
+  runnerType?: string | null;
+  assertions?: unknown[];
+  outcome?: string | null;
+  mockedCalls?: number;
+  violations?: number;
+  logsObjectKey?: string | null;
+  durationMs?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
   result: unknown;
   createdAt: string;
 }
