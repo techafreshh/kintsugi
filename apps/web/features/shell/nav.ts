@@ -47,5 +47,13 @@ export function isActiveNavPath(
       path.startsWith("/app/audit/")
     );
   }
+  if (href === "/reports") {
+    return (
+      path === "/reports" ||
+      path.startsWith("/reports/") ||
+      path === "/app/reports" ||
+      path.startsWith("/app/reports/")
+    );
+  }
   return path === href || path.startsWith(`${href}/`);
 }

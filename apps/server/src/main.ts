@@ -25,6 +25,7 @@ import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
 import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
+import { createReportsRepository } from "./db/report-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
 import { findTenantBySlug } from "./db/tenant.js";
@@ -42,6 +43,7 @@ import {
   createReplayEnqueuer,
   createReplayService,
 } from "./replay/index.js";
+import { createReportsService } from "./reports/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 import {
   createVerifyProdEnqueuer,
@@ -132,6 +134,9 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   const audit = createAuditService({
     repository: createAuditRepository(pool),
   });
+  const reports = createReportsService({
+    repository: createReportsRepository(pool),
+  });
   const app = createApp({
     auth,
     artifacts,
@@ -146,6 +151,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     verifyProd,
     audit,
     demo,
+    reports,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {
