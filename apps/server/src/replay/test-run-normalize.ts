@@ -19,16 +19,41 @@ export const PENDING_STATUSES = new Set([
   "started",
   "processing",
 ]);
-const ERROR_STATUSES = new Set([
+const ERROR_OUTCOME_ALIASES = new Set([
   "error",
   "errored",
+  "exception",
   "cancelled",
   "canceled",
-  "failed",
-  "failure",
+  "abort",
   "aborted",
+  "crash",
+  "crashed",
+  "timeout",
+  "timed-out",
+  "timedout",
 ]);
-const FAILED_STATUSES = new Set(["warning", "partial", "incomplete"]);
+const FAILED_OUTCOME_ALIASES = new Set([
+  "failed",
+  "fail",
+  "failure",
+  "warning",
+  "partial",
+  "incomplete",
+  "unsuccessful",
+  "not-passed",
+  "notpassed",
+]);
+const PASSED_OUTCOME_ALIASES = new Set([
+  "passed",
+  "pass",
+  "success",
+  "succeeded",
+  "successful",
+  "ok",
+  "completed",
+  "complete",
+]);
 
 export function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -139,10 +164,13 @@ export function isTerminalTestRun(value: unknown): boolean {
   const status = testRunStatus(record);
   if (status !== "") return !PENDING_STATUSES.has(status);
   const assertions = record.assertions;
+  const rawResult = Object.hasOwn(record, "result") ? record.result : undefined;
+  const resultTerminal =
+    typeof rawResult === "boolean" || hasMeaningful(rawResult);
   if (
     hasMeaningful(firstDefined(record, ["outcome"])) ||
     hasMeaningful(firstDefined(record, ["finalResult", "final_result"])) ||
-    hasMeaningful(firstDefined(record, ["result"])) ||
+    resultTerminal ||
     record.passed !== undefined ||
     record.ok !== undefined ||
     record.success !== undefined ||
@@ -158,11 +186,153 @@ export function isTerminalTestRun(value: unknown): boolean {
   );
 }
 
-function identifyTerminalOutcome(record: UnknownRecord): boolean | null {
-  const raw = firstDefined(record, ["passed", "ok", "success"]);
-  if (typeof raw === "boolean") return raw;
-  if (typeof raw === "number") return raw !== 0;
+function booleanFlag(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase();
+  if (
+    ["true", "1", "yes", "pass", "passed", "ok", "success", "succeeded", "completed"].includes(
+      key,
+    )
+  ) {
+    return true;
+  }
+  if (
+    ["false", "0", "no", "fail", "failed", "failure", "error", "errored", "cancelled", "canceled"].includes(
+      key,
+    )
+  ) {
+    return false;
+  }
   return null;
+}
+
+function identifyTerminalOutcome(record: UnknownRecord): boolean | null {
+  for (const key of ["passed", "ok", "success"]) {
+    if (!Object.hasOwn(record, key) || record[key] === undefined) continue;
+    const parsed = booleanFlag(record[key]);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function classifyOutcomeAlias(value: unknown): "error" | "failed" | "passed" | null {
+  const key = keyOf(value);
+  if (key === "") return null;
+  if (ERROR_OUTCOME_ALIASES.has(key)) return "error";
+  if (FAILED_OUTCOME_ALIASES.has(key)) return "failed";
+  if (PASSED_OUTCOME_ALIASES.has(key)) return "passed";
+  return null;
+}
+
+/** Parses an embedded `result` object (raw or JSON string) for nested signals. */
+export function nestedResultRecord(record: UnknownRecord): UnknownRecord | null {
+  if (!Object.hasOwn(record, "result")) return null;
+  const parsed = parseMaybeJson(record.result);
+  return isRecord(parsed) ? unwrapRecord(parsed) : null;
+}
+
+function rawAssertionsFailed(record: UnknownRecord): boolean {
+  const assertions = record.assertions;
+  if (!Array.isArray(assertions)) return false;
+  return assertions.some((entry) => {
+    if (!isRecord(entry)) return false;
+    if (identifyTerminalOutcome(entry) === false) return true;
+    const status = classifyOutcomeAlias(entry.status);
+    return status === "error" || status === "failed";
+  });
+}
+
+interface OutcomeSignals {
+  error: boolean;
+  failed: boolean;
+  passed: boolean;
+}
+
+function resultSignals(value: unknown, depth: number): OutcomeSignals {
+  const signals: OutcomeSignals = { error: false, failed: false, passed: false };
+  if (depth > 4 || value === undefined || value === null) return signals;
+  const parsed = parseMaybeJson(value);
+  if (typeof parsed === "boolean") {
+    if (parsed) signals.passed = true;
+    else signals.failed = true;
+    return signals;
+  }
+  if (typeof parsed === "number") {
+    if (parsed === 0) signals.failed = true;
+    else signals.passed = true;
+    return signals;
+  }
+  if (typeof parsed === "string") {
+    const flag = booleanFlag(parsed);
+    if (flag !== null) {
+      if (flag) signals.passed = true;
+      else signals.failed = true;
+      return signals;
+    }
+    const alias = classifyOutcomeAlias(parsed);
+    if (alias === "error") signals.error = true;
+    else if (alias === "failed") signals.failed = true;
+    else if (alias === "passed") signals.passed = true;
+    else if (parsed.trim() !== "") signals.failed = true;
+    return signals;
+  }
+  if (isRecord(parsed)) {
+    return recordSignals(unwrapRecord(parsed), depth + 1);
+  }
+  if (Array.isArray(parsed)) {
+    for (const entry of parsed) {
+      const nested = isRecord(entry)
+        ? recordSignals(unwrapRecord(entry), depth + 1)
+        : resultSignals(entry, depth + 1);
+      signals.error ||= nested.error;
+      signals.failed ||= nested.failed;
+      signals.passed ||= nested.passed;
+    }
+  }
+  return signals;
+}
+
+function recordSignals(record: UnknownRecord, depth = 0): OutcomeSignals {
+  const signals: OutcomeSignals = { error: false, failed: false, passed: false };
+  if (depth > 4) return signals;
+  const explicitError = firstDefined(record, [
+    "error",
+    "error_message",
+    "errorMessage",
+  ]);
+  const errorCode = firstText(record, ["errorCode", "error_code"]);
+  const errorDetails = firstDefined(record, ["errorDetails", "error_details"]);
+  if (
+    hasMeaningful(explicitError) ||
+    errorCode !== null ||
+    hasMeaningful(errorDetails)
+  ) {
+    signals.error = true;
+  }
+  for (const value of [
+    firstDefined(record, ["status", "state", "phase"]),
+    firstDefined(record, ["outcome"]),
+    firstDefined(record, ["finalResult", "final_result"]),
+  ]) {
+    const classification = classifyOutcomeAlias(value);
+    if (classification === "error") signals.error = true;
+    else if (classification === "failed") signals.failed = true;
+    else if (classification === "passed") signals.passed = true;
+  }
+  if (Object.hasOwn(record, "result")) {
+    const nested = resultSignals(record.result, depth + 1);
+    signals.error ||= nested.error;
+    signals.failed ||= nested.failed;
+    signals.passed ||= nested.passed;
+  }
+  const terminal = identifyTerminalOutcome(record);
+  if (terminal === false) signals.failed = true;
+  else if (terminal === true) signals.passed = true;
+  if (failedCaseCount(record) > 0) signals.failed = true;
+  if (rawAssertionsFailed(record)) signals.failed = true;
+  return signals;
 }
 
 function failedCaseCount(record: UnknownRecord): number {
@@ -224,38 +394,11 @@ export function deriveTestRunOutcome(
   record: UnknownRecord,
   explicitAssertions: ReplayAssertion[],
 ): "passed" | "failed" | "error" {
-  const status = testRunStatus(record);
-  const explicitOutcome = keyOf(firstDefined(record, ["outcome"]));
-  const finalResult = keyOf(firstDefined(record, ["finalResult", "final_result"]));
-  const errorCode = firstText(record, ["errorCode", "error_code"]);
-  const errorDetails = firstDefined(record, ["errorDetails", "error_details"]);
-  const explicitError = firstDefined(record, ["error", "error_message", "errorMessage"]);
-
+  const signals = recordSignals(record);
+  if (signals.error) return "error";
   if (
-    hasMeaningful(explicitError) ||
-    errorCode !== null ||
-    hasMeaningful(errorDetails) ||
-    ERROR_STATUSES.has(status) ||
-    explicitOutcome === "error" ||
-    explicitOutcome === "errored" ||
-    explicitOutcome === "exception" ||
-    finalResult === "error" ||
-    finalResult === "errored"
-  ) {
-    return "error";
-  }
-  if (
-    explicitOutcome === "failed" ||
-    explicitOutcome === "fail" ||
-    explicitOutcome === "failure" ||
-    explicitOutcome === "warning" ||
-    finalResult === "failed" ||
-    finalResult === "failure" ||
-    finalResult === "warning" ||
-    FAILED_STATUSES.has(status) ||
-    failedCaseCount(record) > 0 ||
-    explicitAssertions.some((assertion) => !assertion.passed) ||
-    identifyTerminalOutcome(record) === false
+    signals.failed ||
+    explicitAssertions.some((assertion) => !assertion.passed)
   ) {
     return "failed";
   }

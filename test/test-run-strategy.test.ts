@@ -8,6 +8,7 @@ import {
   createReplayService,
   createTestRunStrategy,
   hasEvaluationTrigger,
+  mapTestRunReport,
   parseReplayJobData,
   type ReplayArtifactWriter,
   type ReplayEnqueuer,
@@ -552,6 +553,136 @@ describe("test-run strategy", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+});
+
+describe("test-run negative signals and artifact resolution", () => {
+  async function executeResponse(response: unknown) {
+    const { client, creates } = spyClient({
+      createTestRun: async () => response,
+    });
+    const execution = await createTestRunStrategy({
+      client,
+      now: () => NOW,
+    }).execute(baseInput());
+    return { execution, creates };
+  }
+
+  it("maps cancelled, aborted, partial, and incomplete aliases away from passed", async () => {
+    for (const outcome of ["cancelled", "canceled", "aborted"]) {
+      const { execution } = await executeResponse({
+        id: "run-1",
+        status: "completed",
+        outcome,
+      });
+      expect(execution.outcome).toBe("error");
+      expect(
+        (execution.assertions as Array<Record<string, unknown>>).some(
+          (assertion) => assertion.passed === false,
+        ),
+      ).toBe(true);
+    }
+    for (const outcome of ["partial", "incomplete"]) {
+      const { execution } = await executeResponse({
+        id: "run-1",
+        status: "completed",
+        outcome,
+      });
+      expect(execution.outcome).toBe("failed");
+      expect(
+        (execution.assertions as Array<Record<string, unknown>>).some(
+          (assertion) => assertion.passed === false,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("derives failed/error outcomes from boolean string and nested result fields", async () => {
+    const failedResult = await executeResponse({
+      id: "run-1",
+      status: "completed",
+      result: "failed",
+    });
+    expect(failedResult.execution.outcome).toBe("failed");
+
+    const falseResult = await executeResponse({
+      id: "run-1",
+      result: false,
+    });
+    expect(falseResult.execution.outcome).toBe("failed");
+
+    const nested = await executeResponse({
+      id: "run-1",
+      status: "completed",
+      result: {
+        outcome: "failed",
+        assertions: [{ name: "output_shape", passed: false }],
+      },
+    });
+    expect(nested.execution.outcome).toBe("failed");
+    expect(
+      (nested.execution.assertions as Array<Record<string, unknown>>).find(
+        (assertion) => assertion.name === "output_shape",
+      )?.passed,
+    ).toBe(false);
+
+    for (const flag of ["passed", "ok", "success"] as const) {
+      const mapped = mapTestRunReport(
+        { [flag]: "false" },
+        { startedAt: STARTED_AT },
+        () => NOW,
+      );
+      expect(mapped.outcome).toBe("failed");
+    }
+  });
+
+  it("resolves triggerless and trigger workflows from artifacts during execution", async () => {
+    const { client, creates } = spyClient();
+    const triggerlessReader = {
+      read: async (key: string) =>
+        key === "tenant/t/workflow"
+          ? { workflow: workflowWithoutTrigger() }
+          : null,
+    };
+    const blocked = await createTestRunStrategy({
+      client,
+      artifactReader: triggerlessReader,
+      now: () => NOW,
+    }).execute(
+      baseInput({
+        patch: { ops: [] },
+        patchContext: undefined,
+        workflowObjectKey: "tenant/t/workflow",
+      }),
+    );
+    expect(blocked).toMatchObject({
+      outcome: "error",
+      status: 409,
+      errorCode: "evaluation_trigger_missing",
+    });
+    expect(creates).toHaveLength(0);
+
+    const { client: okClient, creates: okCreates } = spyClient();
+    const triggerReader = {
+      read: async (key: string) =>
+        key === "tenant/t/workflow"
+          ? { patched_workflow: workflowWithTrigger() }
+          : null,
+    };
+    const allowed = await createTestRunStrategy({
+      client: okClient,
+      artifactReader: triggerReader,
+      now: () => NOW,
+    }).execute(
+      baseInput({
+        patch: undefined,
+        patchContext: undefined,
+        workflowObjectKey: "tenant/t/workflow",
+      }),
+    );
+    expect(allowed.outcome).toBe("passed");
+    expect(okCreates).toHaveLength(1);
+  });
 });
 
 function nextUuid(counter: { value: number }): string {
@@ -857,6 +988,79 @@ describe("test-run service integration", () => {
 });
 
 describe("test-run strategy error isolation", () => {
+  it("resolves enqueue preflight from workflow and payload artifacts", async () => {
+    const repository = new MemoryReplayRepository();
+    const workflowReader = {
+      read: async (key: string) => {
+        if (key === "tenant/t/workflow") return { workflow: workflowWithoutTrigger() };
+        if (key === "tenant/t/trigger") return { patched_workflow: workflowWithTrigger() };
+        if (key === "tenant/t/payload") return { workflow: workflowWithoutTrigger() };
+        return null;
+      },
+    };
+    const payloadPatch = "99999999-9999-4999-8999-999999999996";
+    const triggerPatch = "99999999-9999-4999-8999-999999999997";
+    repository.addContext({
+      id: PATCH_TRIGGERLESS,
+      workflowId: "wf-1",
+      instanceId: "instance-1",
+      patch: { ops: [] },
+      workflowObjectKey: "tenant/t/workflow",
+    });
+    repository.addContext({
+      id: payloadPatch,
+      workflowId: "wf-1",
+      instanceId: "instance-1",
+      patch: { ops: [] },
+      payloadObjectKey: "tenant/t/payload",
+    });
+    repository.addContext({
+      id: triggerPatch,
+      workflowId: "wf-1",
+      instanceId: "instance-1",
+      patch: { ops: [] },
+      workflowObjectKey: "tenant/t/trigger",
+    });
+    const enqueuer = new FakeEnqueuer();
+    const { client, creates } = spyClient();
+    const service = createReplayService({
+      repository,
+      artifactReader: workflowReader,
+      enqueue: enqueuer,
+      strategies: [createTestRunStrategy({ client, now: () => NOW })],
+      now: () => NOW,
+    });
+
+    expect(
+      await service.enqueue({
+        tenantId: TENANT_A,
+        patchId: PATCH_TRIGGERLESS,
+        strategy: "test-run",
+      }),
+    ).toEqual({ status: "evaluation_trigger_missing" });
+    expect(
+      await service.enqueue({
+        tenantId: TENANT_A,
+        patchId: payloadPatch,
+        strategy: "test-run",
+      }),
+    ).toEqual({ status: "evaluation_trigger_missing" });
+    expect(repository.records.size).toBe(0);
+    expect(enqueuer.jobs).toHaveLength(0);
+    expect(creates).toHaveLength(0);
+
+    const queued = await service.enqueue({
+      tenantId: TENANT_A,
+      patchId: triggerPatch,
+      strategy: "test-run",
+    });
+    expect(queued.status).toBe("queued");
+    if (queued.status !== "queued") throw new Error("expected queued");
+    expect(queued.replay.runnerType).toBe("test-run");
+    expect(enqueuer.jobs).toHaveLength(1);
+    expect(enqueuer.jobs[0]?.runnerType).toBe("test-run");
+  });
+
   it("never reports a passed replay for tenant B against tenant A context", async () => {
     const repository = new MemoryReplayRepository();
     repository.addContext({

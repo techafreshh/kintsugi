@@ -17,6 +17,7 @@ import {
   hasMeaningful,
   isRecord,
   maybeNumber,
+  nestedResultRecord,
   normalizeTestRunRecord,
   textValue,
   type UnknownRecord,
@@ -125,8 +126,12 @@ export function mapTestRunReport(
   clock: () => Date | string = () => new Date(),
 ): ReplayStrategyExecution {
   const record = normalizeTestRunRecord(value);
+  const resultRecord = nestedResultRecord(record);
   const explicitAssertions = normalizeReplayAssertions(
-    firstDefined(record, ["assertions"]),
+    firstDefined(record, ["assertions"]) ??
+      (resultRecord === null
+        ? undefined
+        : firstDefined(resultRecord, ["assertions"])),
   );
   const outcome = deriveTestRunOutcome(record, explicitAssertions);
   const assertions = mergeAssertions(outcome, explicitAssertions);
