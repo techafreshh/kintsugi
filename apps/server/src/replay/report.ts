@@ -3,7 +3,7 @@
  * builder accepting camel/snake aliases, and redacted log serialization.
  * Framework-, SQL-, and filesystem-free.
  */
-import { redactJson } from "../security/redact.js";
+import { redactJson, redactText } from "../security/redact.js";
 import {
   evaluateReplayAssertions,
   normalizeReplayAssertions,
@@ -233,10 +233,9 @@ export function buildReplayReport(
   const rawError = errorText(
     firstDefined(record, ["error", "error_message", "errorMessage"]),
   );
+  const redactedError = rawError === null ? null : redactText(rawError);
   const error =
-    rawError === null
-      ? null
-      : String(redactJson(rawError) ?? rawError);
+    redactedError === null || redactedError.trim() === "" ? null : redactedError;
   const report: ReplayReport = {
     runnerType,
     runner_type: runnerType,
