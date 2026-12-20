@@ -152,8 +152,7 @@ export function QuickstartSteps(): React.ReactElement {
                 In the same credentials panel, choose Send test failure. It
                 calls the authenticated test-failure endpoint and creates one
                 synthetic failure for the instance, returning its failure id.
-                Repeating the request is idempotent and reuses the existing test
-                failure instead of duplicating it.
+                Each click creates a new synthetic failure.
               </CardDescription>
             </CardHeader>
           </Card>

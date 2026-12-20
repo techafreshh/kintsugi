@@ -69,9 +69,9 @@ export function LandingPage(): React.ReactElement {
           <AlertDescription>
             <p className="text-pretty">
               Kintsugi Cloud is the hosted control plane for self-repairing n8n
-              workflows. The landing page, public demo, benchmark route, and
-              docs are open without a session; sign in to connect an instance
-              and open the repair inbox.
+              workflows. The landing page, public demo, and docs are open
+              without a session; sign in to connect an instance and open the
+              repair inbox.
             </p>
           </AlertDescription>
         </Alert>
@@ -180,8 +180,8 @@ export function LandingPage(): React.ReactElement {
               Explore Kintsugi Cloud
             </h2>
             <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-              Start with the read-only demo, read the setup guide, compare
-              benchmark results, or sign in to the operator console.
+              Start with the read-only demo, read the setup guide, or sign in
+              to the operator console. WorkflowBench is coming soon.
             </p>
           </header>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -210,8 +210,8 @@ export function LandingPage(): React.ReactElement {
                   Benchmark
                 </CardTitle>
                 <CardDescription className="text-pretty">
-                  WorkflowBench covers reproducible replay benchmarks for
-                  repair quality. Follow the benchmark route for its workspace.
+                  WorkflowBench will cover reproducible replay benchmarks for
+                  repair quality. The benchmark workspace is coming soon.
                 </CardDescription>
               </CardHeader>
               <CardPanel className="pt-0">
@@ -219,7 +219,7 @@ export function LandingPage(): React.ReactElement {
                   href="/bench"
                   className={buttonVariants({ variant: "outline", size: "sm" })}
                 >
-                  Open benchmark
+                  Benchmark (coming soon)
                 </Link>
               </CardPanel>
             </Card>

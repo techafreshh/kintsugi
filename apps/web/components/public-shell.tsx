@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type React from "react";
-import { PublicNav } from "@/features/marketing/public-nav";
+import { PublicNav } from "./public-nav";
 
 /**
  * Shared public chrome (issue #110): skip link, brand header with the public

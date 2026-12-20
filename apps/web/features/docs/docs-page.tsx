@@ -33,7 +33,7 @@ export function DocsPage(): React.ReactElement {
           <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
             Connect an n8n instance to Kintsugi Cloud, route failed executions
             into the repair pipeline, and confirm the connection end to end.
-            Each step links to the matching surface in the operator console.
+            Steps 2 and 5 link to the matching surface in the operator console.
           </p>
         </header>
 

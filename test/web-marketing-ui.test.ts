@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   isPublicNavActive,
   PUBLIC_NAV_ITEMS,
-} from "../apps/web/features/marketing/public-nav-items.js";
+} from "../apps/web/components/public-nav-items.js";
 
 /**
  * Static contracts and standalone static-host checks for the public landing
@@ -20,12 +20,8 @@ function read(path: string): string {
 
 const ROUTE = "apps/web/app/page.tsx";
 const FEATURE_DIR = "apps/web/features/marketing";
-const FEATURE_FILES = [
-  "public-nav-items.ts",
-  "public-nav.tsx",
-  "landing-page.tsx",
-  "index.ts",
-] as const;
+const FEATURE_FILES = ["landing-page.tsx", "index.ts"] as const;
+const NAV_FILES = ["public-nav-items.ts", "public-nav.tsx"] as const;
 
 const tempDirs: string[] = [];
 const children: ChildProcess[] = [];
@@ -93,11 +89,11 @@ describe("public landing route and feature contracts", () => {
     for (const file of FEATURE_FILES) {
       expect(existsSync(`${FEATURE_DIR}/${file}`), file).toBe(true);
     }
+    for (const file of NAV_FILES) {
+      expect(existsSync(`apps/web/components/${file}`), file).toBe(true);
+    }
     const barrel = read(`${FEATURE_DIR}/index.ts`);
     expect(barrel).toContain("LandingPage");
-    expect(barrel).toContain("PublicNav");
-    expect(barrel).toContain("PUBLIC_NAV_ITEMS");
-    expect(barrel).toContain("isPublicNavActive");
   });
 
   it("declares the public navigation labels in exact order with hrefs", () => {
@@ -128,7 +124,7 @@ describe("public landing route and feature contracts", () => {
   });
 
   it("renders the public nav as accessible wrapping chips using next/link", () => {
-    const nav = read(`${FEATURE_DIR}/public-nav.tsx`);
+    const nav = read("apps/web/components/public-nav.tsx");
     expect(nav).toContain('"use client"');
     expect(nav).toContain('from "next/link"');
     expect(nav).toContain("usePathname");
@@ -156,6 +152,7 @@ describe("public landing route and feature contracts", () => {
     expect(shell).not.toMatch(
       /\b(AppShell|AuthGate|AuthProvider|TenantContext|ShellNav)\b/,
     );
+    expect(shell).not.toContain("@/features/");
   });
 
   it("presents Kintsugi Cloud positioning and explicit public links with approved primitives", () => {
