@@ -220,6 +220,7 @@ One image (`kintsugi:latest`), multiple commands:
 - `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
 - `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
 - `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
+- `docker build -t kintsugi-runner:latest runner/` — builds the runner workspace image from the `runner/` Docker build context (equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context.
 
 Compose profiles (`docker-compose.yml`):
 
