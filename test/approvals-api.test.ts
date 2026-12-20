@@ -455,6 +455,66 @@ describe("approval HTTP routes", () => {
     });
   });
 
+  it("keeps terminal and published statuses out of the awaiting-decision queue", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    const awaitingId = "99999999-9999-4999-8999-999999999901";
+    const readyId = "99999999-9999-4999-8999-999999999902";
+    const sentBackId = "99999999-9999-4999-8999-999999999903";
+    const dismissedId = "99999999-9999-4999-8999-999999999904";
+    approvals.contexts.set(
+      awaitingId,
+      makeContext({
+        id: awaitingId,
+        approvalId: null,
+        status: "awaiting_approval",
+      }),
+    );
+    approvals.contexts.set(
+      readyId,
+      makeContext({ id: readyId, approvalId: null, status: "patch_ready" }),
+    );
+    approvals.contexts.set(
+      sentBackId,
+      makeContext({ id: sentBackId, approvalId: null, status: "sent_back" }),
+    );
+    approvals.contexts.set(
+      dismissedId,
+      makeContext({ id: dismissedId, approvalId: null, status: "dismissed" }),
+    );
+    approvals.contexts.set(PATCH_ID, makeContext());
+
+    const response = await app.request("/api/approvals", {
+      headers: ownerHeaders,
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      approvals: Array<{ patch_id: string; status: string }>;
+      queue: Array<{ patch_id: string; status: string }>;
+    };
+    const queueIds = body.queue.map((entry) => entry.patch_id);
+    expect(queueIds).toEqual(expect.arrayContaining([awaitingId, readyId]));
+    expect(queueIds).not.toContain(sentBackId);
+    expect(queueIds).not.toContain(dismissedId);
+    expect(queueIds).not.toContain(PATCH_ID);
+    expect(
+      body.queue.every((entry) =>
+        ["patch_ready", "awaiting_approval", "approved", "patched"].includes(
+          entry.status,
+        ),
+      ),
+    ).toBe(true);
+    const allIds = body.approvals.map((entry) => entry.patch_id);
+    expect(allIds).toEqual(
+      expect.arrayContaining([
+        awaitingId,
+        readyId,
+        sentBackId,
+        dismissedId,
+        PATCH_ID,
+      ]),
+    );
+  });
+
   it("lists the approval queue and resolves patch/approval detail with tenant isolation", async () => {
     const { app, approvals, ownerHeaders, tenantBHeaders } = harness();
     approvals.contexts.set(PATCH_ID, makeContext());
