@@ -207,7 +207,12 @@ export function createLocalBackend(
     ): Promise<BackendExecutionResult> {
       const limits = combinedLimits(config, job, context);
       const startedAt = Date.now();
-      const deadlineAt = startedAt + limits.timeoutMs;
+      const suppliedDeadline = context.deadlineAt;
+      const deadlineAt =
+        typeof suppliedDeadline === "number" && Number.isFinite(suppliedDeadline)
+          ? Math.min(suppliedDeadline, startedAt + limits.timeoutMs)
+          : startedAt + limits.timeoutMs;
+      const executionTimeoutMs = Math.max(1, deadlineAt - Date.now());
       const transformed = transformWorkflow(job.workflow, {
         payload: job.payload,
         rewriteHttpUrls: false,
@@ -245,7 +250,7 @@ export function createLocalBackend(
             timedOut = true;
             stopped = true;
             resolve(null);
-          }, Math.max(1, limits.timeoutMs));
+          }, executionTimeoutMs);
         });
         const execution = executeWorkflowGraph(
           job,

@@ -2,10 +2,10 @@
  * Deterministic local workflow node emulator (issue #99): executes the
  * common n8n node types (triggers, Code, Set/Edit Fields, IF, NoOp/Merge,
  * HTTP Request through the loopback cassette proxy) without host network
- * egress or external process execution.
+ * egress or external program execution.
  */
 import http from "node:http";
-import vm from "node:vm";
+import { evaluateCode, evaluateExpression } from "./expression-eval.js";
 import { KINTSUGI_PAYLOAD_NODE } from "./workflow-transform.js";
 
 type UnknownRecord = Record<string, unknown>;
@@ -69,45 +69,30 @@ function buildNodeState(ctx: LocalNodeContext, currentItems: LocalItem[]): Unkno
   return state;
 }
 
-function expressionSandbox(
+function expressionScope(
   ctx: LocalNodeContext,
   items: LocalItem[],
+  extra: UnknownRecord = {},
 ): UnknownRecord {
   const first = itemJson(items[0] ?? { json: {} });
   return {
     $json: first,
     $node: buildNodeState(ctx, items),
-    $input: {
-      all: () => items,
-      first: () => items[0],
-      last: () => items[items.length - 1],
-      item: items[0],
-    },
-    $items: () => items,
     $now: new Date(),
-    console: { log: () => undefined, warn: () => undefined, error: () => undefined },
-    JSON,
-    Math,
-    Date,
-    Number,
-    String,
-    Boolean,
-    Array,
-    Object,
-    RegExp,
-    encodeURIComponent,
-    decodeURIComponent,
+    ...extra,
   };
 }
 
-function vmTimeout(ctx: LocalNodeContext, maximum: number): number {
-  return Math.max(1, Math.min(maximum, ctx.deadlineAt - Date.now()));
-}
-
-function runExpression(expression: string, ctx: LocalNodeContext, items: LocalItem[]): unknown {
-  const script = new vm.Script(`(${expression})`);
-  return script.runInNewContext(expressionSandbox(ctx, items), {
-    timeout: vmTimeout(ctx, 500),
+function evaluateExpressionInScope(
+  expression: string,
+  ctx: LocalNodeContext,
+  items: LocalItem[],
+  extra: UnknownRecord = {},
+): unknown {
+  return evaluateExpression(expression, {
+    scope: expressionScope(ctx, items, extra),
+    items,
+    deadlineAt: ctx.deadlineAt,
   });
 }
 
@@ -121,36 +106,20 @@ export function evaluateValue(
       const inner = value.slice(1);
       const full = /^\s*\{\{([\s\S]+)\}\}\s*$/.exec(inner);
       if (full !== null) {
-        try {
-          return runExpression((full[1] ?? "").trim(), ctx, items);
-        } catch {
-          return value;
-        }
+        return evaluateExpressionInScope((full[1] ?? "").trim(), ctx, items);
       }
       if (inner.includes("{{") && inner.includes("}}")) {
-        return inner.replace(/\{\{([\s\S]*?)\}\}/g, (match, expr: string) => {
-          try {
-            const evaluated = runExpression(expr.trim(), ctx, items);
-            return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
-          } catch {
-            return match;
-          }
+        return inner.replace(/\{\{([\s\S]*?)\}\}/g, (_match, expr: string) => {
+          const evaluated = evaluateExpressionInScope(expr.trim(), ctx, items);
+          return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
         });
       }
-      try {
-        return runExpression(inner, ctx, items);
-      } catch {
-        return inner;
-      }
+      return evaluateExpressionInScope(inner, ctx, items);
     }
     if (value.includes("{{") && value.includes("}}")) {
-      return value.replace(/\{\{([\s\S]*?)\}\}/g, (match, expr: string) => {
-        try {
-          const evaluated = runExpression(expr.trim(), ctx, items);
-          return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
-        } catch {
-          return match;
-        }
+      return value.replace(/\{\{([\s\S]*?)\}\}/g, (_match, expr: string) => {
+        const evaluated = evaluateExpressionInScope(expr.trim(), ctx, items);
+        return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
       });
     }
     return value;
@@ -283,19 +252,12 @@ async function executeCode(
   const code =
     parameters.jsCode ?? parameters.functionCode ?? parameters.code ?? parameters.value;
   if (typeof code !== "string" || code.trim() === "") return items;
-  const sandbox = expressionSandbox(ctx, items);
-  sandbox.items = items;
-  const script = new vm.Script(
-    `(function(){"use strict";\n${code}\n}).call(undefined)`,
-  );
-  const result = script.runInNewContext(sandbox, { timeout: vmTimeout(ctx, 1_000) }) as unknown;
-  const resolved =
-    result !== null &&
-    typeof result === "object" &&
-    typeof (result as PromiseLike<unknown>).then === "function"
-      ? await (result as Promise<unknown>)
-      : result;
-  return codeItems(resolved, items);
+  const result = evaluateCode(code, {
+    scope: expressionScope(ctx, items, { items }),
+    items,
+    deadlineAt: ctx.deadlineAt,
+  });
+  return codeItems(result, items);
 }
 
 function conditionOperation(condition: UnknownRecord): {

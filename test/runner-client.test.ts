@@ -267,19 +267,35 @@ describe("runner token signing and verification", () => {
       now: NOW,
     });
     expect(token).not.toContain(secretValue);
-    expect(
-      verifyRunnerJobToken(token, { secret: SECRET, job: credentialJob, now: NOW }),
-    ).toMatchObject({ ok: true, detached: true });
-    const runnerVerified = verifyRunnerSideToken(token, {
+    const normalizedJob = normalizeRunnerJob(credentialJob);
+    const serverVerified = verifyRunnerJobToken(token, {
       secret: SECRET,
       job: credentialJob,
       now: NOW,
     });
+    expect(serverVerified).toMatchObject({ ok: true, detached: true });
+    if (serverVerified.ok) {
+      expect(serverVerified.job).toEqual(normalizedJob);
+      expect(JSON.stringify(serverVerified.job)).not.toContain(secretValue);
+      expect(JSON.stringify(serverVerified.job)).not.toContain("real-cred");
+    }
+    const runnerVerified = verifyRunnerSideToken(token, {
+      secret: SECRET,
+      job: normalizedJob,
+      now: NOW,
+    });
     expect(runnerVerified).toMatchObject({ ok: true, detached: true });
+    expect(
+      verifyRunnerSideToken(token, {
+        secret: SECRET,
+        job: credentialJob,
+        now: NOW,
+      }),
+    ).toMatchObject({ ok: false, reason: "digest_mismatch" });
     const decoded = JSON.parse(
       Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
     ) as Record<string, unknown>;
-    expect(decoded.jobDigest).toBe(runnerJobDigest(credentialJob));
+    expect(decoded.jobDigest).toBe(runnerJobDigest(normalizedJob));
   });
 });
 
@@ -389,11 +405,61 @@ describe("runner HTTP client", () => {
       const client = createRunnerClient({
         url: running.url,
         tokenSecret: SECRET,
+        headers: { Authorization: "Bearer stale-token" },
       });
       const report = await client.run(job);
       expect(report.outcome).toBe("passed");
       expect(report.mockedCalls).toBe(1);
       expect(JSON.stringify(report.nodeResults)).toContain("HTTP");
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("dispatches pre-signed detached tokens for raw credential-bearing alias jobs", async () => {
+    const running = await startRunnerServer({
+      config: {
+        port: 0,
+        host: "127.0.0.1",
+        tokenSecret: SECRET,
+        backend: "local",
+        timeoutMs: 5000,
+      },
+    });
+    try {
+      const secretValue = ["REAL", "CREDENTIAL", "VALUE"].join("-");
+      const rawJob = sampleJob({
+        jobId: undefined,
+        job_id: "job-alias",
+        workflow: {
+          nodes: [
+            {
+              name: "HTTP",
+              type: "n8n-nodes-base.httpRequest",
+              credentials: {
+                httpHeaderAuth: { id: "real-cred", name: "real", token: secretValue },
+              },
+              parameters: {
+                url: "https://api.example.test/items",
+                method: "GET",
+                authentication: "genericCredentialType",
+              },
+            },
+          ],
+          connections: {},
+        },
+      });
+      const client = createRunnerClient({
+        url: running.url,
+        tokenSecret: SECRET,
+      });
+      const token = client.signToken(rawJob, { detached: true });
+      expect(token).not.toContain(secretValue);
+      const report = await client.run(rawJob, { token });
+      expect(report.outcome).toBe("passed");
+      expect(report.jobId).toBe("job-alias");
+      expect(report.mockedCalls).toBe(1);
+      expect(JSON.stringify(report)).not.toContain(secretValue);
     } finally {
       await running.close();
     }
@@ -603,5 +669,29 @@ describe("runner-backed replay strategy", () => {
       payload: { from: "artifact", id: 5 },
       failingNode: "Map",
     });
+  });
+
+  it("forwards a direct string failingNode input", async () => {
+    const capturedJobs: Array<Record<string, unknown>> = [];
+    const strategy = createRunnerStrategy({
+      client: {
+        async run(job: Record<string, unknown>) {
+          capturedJobs.push(job);
+          return { outcome: "passed", nodeResults: [] };
+        },
+      },
+    });
+    await strategy.execute({
+      tenantId: TENANT,
+      replayId: "replay-3",
+      patchId: "patch-3",
+      failureId: "failure-3",
+      runnerType: "runner",
+      patch: { patched_workflow: { nodes: [], connections: {} } },
+      assertions: [{ name: "failing_node_succeeds" }],
+      startedAt: "2026-03-04T12:00:00.000Z",
+      failingNode: "Set",
+    });
+    expect(capturedJobs[0]).toMatchObject({ failingNode: "Set" });
   });
 });

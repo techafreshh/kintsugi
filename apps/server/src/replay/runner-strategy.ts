@@ -130,19 +130,37 @@ function hasUsablePayload(value: unknown): boolean {
   return true;
 }
 
+function failingNodeFromRecord(record: UnknownRecord): string | null {
+  for (const key of ["failingNode", "failing_node"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+    if (isRecord(value) && typeof value.name === "string" && value.name.trim() !== "") {
+      return value.name.trim();
+    }
+  }
+  return null;
+}
+
+function directFailingNode(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    const parsed = parseMaybeJson(trimmed);
+    if (isRecord(parsed)) return failingNodeFromRecord(parsed);
+    if (typeof parsed === "string") return parsed.trim() === "" ? null : parsed.trim();
+    return /^[{[]/.test(trimmed) ? null : trimmed;
+  }
+  const parsed = parseMaybeJson(value);
+  if (!isRecord(parsed)) return null;
+  return failingNodeFromRecord(parsed);
+}
+
 function failingNodeFrom(sources: unknown[]): string | null {
   for (const source of sources) {
     const parsed = parseMaybeJson(source);
     if (!isRecord(parsed)) continue;
-    for (const key of ["failingNode", "failing_node"]) {
-      const value = parsed[key];
-      if (typeof value === "string" && value.trim() !== "") {
-        return value.trim();
-      }
-      if (isRecord(value) && typeof value.name === "string" && value.name.trim() !== "") {
-        return value.name.trim();
-      }
-    }
+    const found = failingNodeFromRecord(parsed);
+    if (found !== null) return found;
   }
   return null;
 }
@@ -432,11 +450,12 @@ export function createRunnerStrategy(
         assertions: input.assertions,
       };
       const failingNode =
+        directFailingNode(input.failingNode) ??
         failingNodeFrom([
-          input.failingNode,
           input.failurePayload,
           isRecord(input.patchContext) ? input.patchContext.failurePayload : undefined,
-        ]) ?? null;
+        ]) ??
+        null;
       if (failingNode !== null) job.failingNode = failingNode;
       const limits = input.limits ?? normalized.limits;
       if (limits !== undefined && limits !== null) job.limits = limits;

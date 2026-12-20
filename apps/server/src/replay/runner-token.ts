@@ -5,10 +5,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { RunnerClientError } from "./runner-errors.js";
-import {
-  normalizeRunnerJob,
-  normalizeRunnerJobInput,
-} from "./runner-job-normalize.js";
+import { normalizeRunnerJob } from "./runner-job-normalize.js";
 
 export const RUNNER_TOKEN_ALGORITHM = "HS256";
 export const DEFAULT_RUNNER_TOKEN_TTL_SECONDS = 300;
@@ -269,10 +266,9 @@ export function signRunnerJobToken(
     ]) {
       if (normalizedJob[key] !== undefined) payload[key] = normalizedJob[key];
     }
-    // Digest the exact job document the caller supplies; the runner verifier
-    // hashes the exact body it receives, and the HTTP client sends the
-    // normalized job it signs here.
-    const digest = runnerJobDigest(isRecord(job) ? job : normalizedJob);
+    // Digest the normalized/redacted job document that dispatch transmits;
+    // the standalone runner verifier hashes the exact canonical wire body.
+    const digest = runnerJobDigest(normalizedJob);
     payload.jobDigest = digest;
     payload.job_digest = digest;
     payload.detached = true;
@@ -451,12 +447,15 @@ export function verifyRunnerJobToken(
     if (candidateSource === null) {
       return errorResult("missing_job", "runner job body is required for detached token", 400);
     }
-    const candidates = digestCandidates(candidateSource);
-    if (isRecord(payload.job)) candidates.push(...digestCandidates(payload.job));
+    const normalizedCandidate = normalizeRunnerJob(candidateSource);
+    const candidates = digestCandidates(normalizedCandidate);
+    if (isRecord(payload.job)) {
+      candidates.push(...digestCandidates(normalizeRunnerJob(payload.job)));
+    }
     if (!candidates.includes(digest)) {
       return errorResult("digest_mismatch", "runner job body does not match token digest");
     }
-    job = normalizeRunnerJobInput(candidateSource);
+    job = normalizedCandidate;
   } else {
     job = deriveJobFromClaims(payload, suppliedJob);
   }

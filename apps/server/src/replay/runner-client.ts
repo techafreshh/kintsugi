@@ -206,6 +206,10 @@ export function createRunnerClient(
     });
   }
 
+  /**
+   * Dispatches the normalized/redacted job document. Pre-signed detached
+   * tokens digest that same normalized job, so raw callers verify cleanly.
+   */
   async function run(
     job: unknown,
     options: RunnerJobTokenOptions & { token?: string; path?: string } = {},
@@ -248,10 +252,11 @@ export function createRunnerClient(
       ...(input.headers ?? {}),
       "content-type": "application/json",
     };
+    for (const key of Object.keys(headers)) {
+      if (/^authorization$/i.test(key)) delete headers[key];
+    }
     if (Buffer.byteLength(token, "utf8") <= MAX_EMBEDDED_TOKEN_BYTES) {
       headers.authorization = `Bearer ${token}`;
-    } else {
-      delete headers.authorization;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));

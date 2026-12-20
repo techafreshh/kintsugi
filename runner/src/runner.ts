@@ -145,6 +145,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     limits: RunnerLimits,
     context: RunnerRunContext,
     dockerError: unknown,
+    deadlineAt: number,
   ): Promise<{
     result: BackendExecutionResult;
     fallbackLogs: Record<string, unknown> | null;
@@ -153,7 +154,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       const result = await localBackend.execute(job, {
         limits,
         signal: context.signal,
-        deadlineAt: Date.now() + limits.timeoutMs,
+        deadlineAt,
       });
       return {
         result,
@@ -176,6 +177,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     const limits = resolveJobLimits(config, job.limits);
     const startedAt = nowIso(clock);
     const startedMs = Date.now();
+    const deadlineAt = startedMs + limits.timeoutMs;
     const backend = await selectBackend();
     let result: BackendExecutionResult | null = null;
     let backendName = backend.name;
@@ -183,14 +185,14 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       result = await backendExecutor(backend)(job, {
         limits,
         signal: context.signal,
-        deadlineAt: startedMs + limits.timeoutMs,
+        deadlineAt,
       });
       if (
         requestedKind === "auto" &&
         injectedBackend === null &&
         result.infrastructureError === true
       ) {
-        const fallback = await runLocalFallback(job, limits, context, result.error ?? null);
+        const fallback = await runLocalFallback(job, limits, context, result.error ?? null, deadlineAt);
         if (fallback.fallbackLogs !== null) {
           fallback.result.logs = isRecord(fallback.result.logs)
             ? { ...fallback.result.logs, ...fallback.fallbackLogs }
@@ -203,7 +205,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       const message = error instanceof Error ? error.message : String(error);
       const messageSafe = sanitizeMessage(message);
       if (requestedKind === "auto" && injectedBackend === null) {
-        const fallback = await runLocalFallback(job, limits, context, messageSafe);
+        const fallback = await runLocalFallback(job, limits, context, messageSafe, deadlineAt);
         if (fallback.fallbackLogs !== null) {
           fallback.result.logs = isRecord(fallback.result.logs)
             ? { ...fallback.result.logs, ...fallback.fallbackLogs }
