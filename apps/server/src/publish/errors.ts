@@ -4,7 +4,6 @@
  * errors, and builds first-class human-readable conflict messages.
  */
 import type {
-  PublishClient,
   PublishConflictOutcome,
   PublishOperation,
   PublishUpstreamOutcome,
@@ -235,14 +234,3 @@ export function isConflictStatus(error: unknown): boolean {
   return /review|conflict|changes_requested|approval/i.test(reason);
 }
 
-export function asPublishClient(value: unknown): PublishClient | null {
-  if (!isRecord(value)) return null;
-  if (
-    typeof value.getWorkflow !== "function" ||
-    typeof value.updateWorkflow !== "function" ||
-    typeof value.publishWorkflow !== "function"
-  ) {
-    return null;
-  }
-  return value as unknown as PublishClient;
-}

@@ -279,6 +279,7 @@ class FakePublishClient implements PublishClient {
   publishResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
   publicationStatus: unknown = { status: "published", versionId: "v2" };
   publishError: unknown = null;
+  versionWorkflow: unknown = null;
   liveWorkflow: unknown = {
     id: WORKFLOW_ID,
     name: "Orders",
@@ -323,6 +324,19 @@ class FakePublishClient implements PublishClient {
     this.timeline.push("client:getPublicationStatus");
     this.requests.push({ method: "getPublicationStatus", args: [workflowId] });
     return this.publicationStatus;
+  }
+
+  async getWorkflowVersion(
+    workflowId: string | number,
+    versionId: string | number,
+  ): Promise<unknown> {
+    this.calls.push("getWorkflowVersion");
+    this.timeline.push("client:getWorkflowVersion");
+    this.requests.push({
+      method: "getWorkflowVersion",
+      args: [workflowId, versionId],
+    });
+    return this.versionWorkflow;
   }
 }
 
@@ -695,7 +709,7 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(timeline).toHaveLength(0);
   });
 
-  it("falls back to the PUT-created version when the snapshot version is missing", async () => {
+  it("fetches the unredacted snapshot version body before falling back to PUT", async () => {
     const artifacts = new MemoryArtifacts();
     const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
     artifacts.files.set(snapshotKey, {
@@ -705,7 +719,13 @@ describe("approval rollback, send-back, and dismiss", () => {
         version_id: "v1-gone",
         workflow: {
           name: "Orders",
-          nodes: [{ id: "n1", name: "Set", parameters: { value: "old" } }],
+          nodes: [
+            {
+              id: "n1",
+              name: "Set",
+              parameters: { value: "old", token: "[REDACTED]" },
+            },
+          ],
           connections: {},
         },
       }),
@@ -726,6 +746,19 @@ describe("approval rollback, send-back, and dismiss", () => {
       connections: {},
       settings: {},
     };
+    client.versionWorkflow = {
+      versionId: "v1-gone",
+      workflowId: WORKFLOW_ID,
+      name: "Orders",
+      nodes: [
+        {
+          id: "n1",
+          name: "Set",
+          parameters: { value: "old", token: "real-secret" },
+        },
+      ],
+      connections: {},
+    };
     client.updateResponse = { id: WORKFLOW_ID, versionId: "v3-restored" };
     client.publicationStatus = { status: "published", versionId: "v3-restored" };
     let calls = 0;
@@ -740,7 +773,7 @@ describe("approval rollback, send-back, and dismiss", () => {
       }
       return { id: WORKFLOW_ID, versionId: "v3-restored" };
     };
-    const { service } = harness({
+    const { service, repository } = harness({
       artifacts,
       client,
       context: {
@@ -757,16 +790,172 @@ describe("approval rollback, send-back, and dismiss", () => {
     });
     expect(outcome.status).toBe("rolled_back");
     if (outcome.status !== "rolled_back") return;
-    expect(outcome.publish.restoredVersionId).toBe("v1-gone");
+    // The fallback reports the actually republished version, not the missing
+    // snapshot version.
+    expect(outcome.publish.restoredVersionId).toBe("v3-restored");
     expect(outcome.publish.publishedVersionId).toBe("v3-restored");
+    expect(repository.events).toContain("repo:markRolledBack");
     expect(calls).toBe(2);
+    const fetched = client.requests.find((r) => r.method === "getWorkflowVersion");
+    expect(fetched?.args).toEqual([WORKFLOW_ID, "v1-gone"]);
     const update = client.requests.find((r) => r.method === "updateWorkflow");
     expect(update).toBeDefined();
     expect((update?.args[2] as Record<string, unknown>).publishIfActive).toBe(false);
     const body = update?.args[1] as { nodes: Array<Record<string, unknown>> };
+    // Unredacted version content survives; live credential bindings merge in.
+    expect(body.nodes[0]?.parameters).toEqual({
+      value: "old",
+      token: "real-secret",
+    });
     expect(body.nodes[0]?.credentials).toEqual({
       http: { id: "cred-9", name: "Orders API" },
     });
+    expect(JSON.stringify(body)).not.toContain("[REDACTED]");
+  });
+
+  it("does not rewrite the workflow when snapshot publish fails for a non-version error", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1",
+        workflow: {
+          name: "Orders",
+          nodes: [{ id: "n1", name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.versionWorkflow = {
+      versionId: "v1",
+      nodes: [{ id: "n1", name: "Set", parameters: { value: "old" } }],
+      connections: {},
+    };
+    client.publishWorkflow = async (workflowId, input) => {
+      client.requests.push({ method: "publishWorkflow", args: [workflowId, input] });
+      throw Object.assign(new Error("n8n upstream exploded"), {
+        status: 500,
+        detail: "n8n upstream exploded",
+      });
+    };
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome.status).toBe("upstream_error");
+    if (outcome.status !== "upstream_error") return;
+    expect(outcome.httpStatus).toBe(500);
+    expect(outcome.message).toContain("n8n upstream exploded");
+    expect(client.requests.some((r) => r.method === "getWorkflowVersion")).toBe(false);
+    expect(client.requests.some((r) => r.method === "updateWorkflow")).toBe(false);
+    expect(repository.events).not.toContain("repo:markRolledBack");
+    expect(repository.failures).toHaveLength(1);
+  });
+
+  it("returns snapshot_version_unavailable without PUTting the redacted snapshot", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1-gone",
+        workflow: {
+          name: "Orders",
+          nodes: [
+            { id: "n1", name: "Set", parameters: { token: "[REDACTED]" } },
+          ],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.versionWorkflow = null;
+    client.publishWorkflow = async (workflowId, input) => {
+      client.requests.push({ method: "publishWorkflow", args: [workflowId, input] });
+      throw Object.assign(new Error("version not found"), {
+        status: 404,
+        detail: "version v1-gone not found",
+      });
+    };
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1-gone",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome.status).toBe("upstream_error");
+    if (outcome.status !== "upstream_error") return;
+    expect(outcome.httpStatus).toBe(502);
+    expect(outcome.message).toContain("snapshot_version_unavailable");
+    expect(client.requests.some((r) => r.method === "updateWorkflow")).toBe(false);
+    expect(repository.events).not.toContain("repo:markRolledBack");
+  });
+
+  it("refuses to PUT a stored snapshot workflow when no snapshot version id exists", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        workflow: {
+          name: "Orders",
+          nodes: [
+            { id: "n1", name: "Set", parameters: { token: "[REDACTED]" } },
+          ],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: null,
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome.status).toBe("upstream_error");
+    if (outcome.status !== "upstream_error") return;
+    expect(outcome.httpStatus).toBe(502);
+    expect(outcome.message).toContain("snapshot_version_unavailable");
+    expect(client.requests.some((r) => r.method === "updateWorkflow")).toBe(false);
+    expect(repository.events).not.toContain("repo:markRolledBack");
   });
 
   it("rejects rollback when no snapshot is available and when not published", async () => {

@@ -1,7 +1,6 @@
 /** Public publish domain barrel (issue #101). */
 export { runApprovePublish, runRollbackPublish } from "./sequence.js";
 export {
-  asPublishClient,
   buildConflictMessage,
   isConflictStatus,
   isVersionNotFoundError,

@@ -23,6 +23,10 @@ export interface PublishClient {
     options?: { idempotencyKey?: string },
   ): Promise<unknown>;
   getPublicationStatus?(workflowId: string | number): Promise<unknown>;
+  getWorkflowVersion?(
+    workflowId: string | number,
+    versionId: string | number,
+  ): Promise<unknown>;
 }
 
 export type PublishOperation =
@@ -96,7 +100,6 @@ export interface ApprovePublishInput extends PublishSequenceOptions {
 export interface RollbackPublishInput extends PublishSequenceOptions {
   client: PublishClient;
   workflowId: string;
-  snapshotWorkflow?: Record<string, unknown> | null;
   snapshotVersionId?: string | null;
   liveWorkflow?: unknown;
   idempotencyKey?: string;

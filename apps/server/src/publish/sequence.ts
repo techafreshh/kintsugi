@@ -6,6 +6,7 @@
 import {
   buildConflictMessage,
   isConflictStatus,
+  isVersionNotFoundError,
   publicationStatusConflict,
   publishErrorStatus,
   toPublishConflict,
@@ -24,6 +25,7 @@ import type {
 } from "./types.js";
 import {
   buildWritableWorkflowPayload,
+  extractWorkflowFromDocument,
   extractWorkflowVersionId,
 } from "./workflow.js";
 
@@ -232,6 +234,36 @@ async function publishVersion(
   }
 }
 
+function snapshotVersionUnavailable(message: string): PublishUpstreamOutcome {
+  return {
+    status: "upstream_error",
+    httpStatus: 502,
+    operation: "publish_workflow",
+    message: `snapshot_version_unavailable: ${message}`,
+    reason: "snapshot_version_unavailable",
+    detail: message,
+  };
+}
+
+async function resolveVersionWorkflow(
+  client: PublishClient,
+  workflowId: string,
+  versionId: string,
+): Promise<UnknownRecord | null> {
+  if (typeof client.getWorkflowVersion !== "function") return null;
+  try {
+    const version = await client.getWorkflowVersion(workflowId, versionId);
+    const workflow = extractWorkflowFromDocument(version);
+    if (workflow === null) return null;
+    const sanitized: UnknownRecord = { ...workflow };
+    // Version responses carry a nullable name; let the live workflow fill it.
+    if (sanitized.name === null) delete sanitized.name;
+    return sanitized;
+  } catch {
+    return null;
+  }
+}
+
 export async function runRollbackPublish(
   input: RollbackPublishInput,
 ): Promise<RollbackPublishResult> {
@@ -241,19 +273,15 @@ export async function runRollbackPublish(
     input.snapshotVersionId.trim() !== ""
       ? input.snapshotVersionId.trim()
       : null;
-  const hasSnapshotWorkflow =
-    input.snapshotWorkflow !== undefined && input.snapshotWorkflow !== null;
   const key = (suffix: string): string | undefined =>
     input.idempotencyKey === undefined
       ? undefined
       : `${input.idempotencyKey}:${suffix}`;
-  let published: { ok: true; result: unknown } | { ok: false; error: unknown } | null =
-    null;
+  let published: { ok: true; result: unknown } | null = null;
   let candidate: string | null = null;
 
   // Publishing the stored snapshot version republishes the exact original
-  // workflow (including credentials); only fall back to a PUT when the
-  // version is unavailable in n8n and the snapshot workflow is on hand.
+  // workflow (including credentials) without rewriting node parameters.
   if (snapshotVersionId !== null) {
     const direct = await publishVersion(
       client,
@@ -264,55 +292,64 @@ export async function runRollbackPublish(
     if (direct.ok) {
       published = direct;
       candidate = snapshotVersionId;
-    } else if (isConflictStatus(direct.error) || !hasSnapshotWorkflow) {
+    } else if (!isVersionNotFoundError(direct.error)) {
+      // Conflicts and transient upstream failures must not silently switch
+      // rollback into a workflow rewrite.
       return errorToOutcome(direct.error, "publish_workflow");
     }
   }
 
   if (published === null) {
-    let putVersionId: string | null = null;
-    if (hasSnapshotWorkflow) {
-      const payload = buildWritableWorkflowPayload(
-        input.snapshotWorkflow,
-        input.liveWorkflow,
+    // The stored snapshot artifact is redacted, so it must never be PUT back.
+    // Only a version body fetched unredacted from n8n may be restored via PUT.
+    if (snapshotVersionId === null) {
+      return snapshotVersionUnavailable(
+        "rollback requires a stored snapshot version id; the redacted snapshot artifact cannot be written back",
       );
-      let updated: unknown;
-      try {
-        updated = await client.updateWorkflow(workflowId, payload, {
-          publishIfActive: false,
-          idempotencyKey: key("update"),
-        });
-      } catch (error) {
-        return errorToOutcome(error, "update_workflow");
-      }
-      putVersionId = extractWorkflowVersionId(updated);
-      if (putVersionId === null) {
-        putVersionId = await resolveVersionFromWorkflow(client, workflowId);
-      }
     }
-    const fallbackCandidate =
-      putVersionId ?? (await resolveVersionFromWorkflow(client, workflowId));
-    if (fallbackCandidate === null) {
-      return {
-        status: "upstream_error",
-        httpStatus: null,
-        operation: "publish_workflow",
-        message: "no snapshot version is available to republish",
-        reason: null,
-        detail: null,
-      };
+    const versionWorkflow = await resolveVersionWorkflow(
+      client,
+      workflowId,
+      snapshotVersionId,
+    );
+    if (versionWorkflow === null) {
+      return snapshotVersionUnavailable(
+        `snapshot version ${snapshotVersionId} could not be fetched unredacted from n8n`,
+      );
+    }
+    const payload = buildWritableWorkflowPayload(
+      versionWorkflow,
+      input.liveWorkflow,
+    );
+    let updated: unknown;
+    try {
+      updated = await client.updateWorkflow(workflowId, payload, {
+        publishIfActive: false,
+        idempotencyKey: key("update"),
+      });
+    } catch (error) {
+      return errorToOutcome(error, "update_workflow");
+    }
+    let putVersionId = extractWorkflowVersionId(updated);
+    if (putVersionId === null) {
+      putVersionId = await resolveVersionFromWorkflow(client, workflowId);
+    }
+    if (putVersionId === null) {
+      return snapshotVersionUnavailable(
+        `n8n did not return a versionId while restoring snapshot version ${snapshotVersionId}`,
+      );
     }
     const fallbackPublish = await publishVersion(
       client,
       workflowId,
-      fallbackCandidate,
-      key(snapshotVersionId === null ? "publish" : "publish-fallback"),
+      putVersionId,
+      key("publish-fallback"),
     );
     if (!fallbackPublish.ok) {
       return errorToOutcome(fallbackPublish.error, "publish_workflow");
     }
     published = fallbackPublish;
-    candidate = fallbackCandidate;
+    candidate = putVersionId;
   }
   const publishedVersionId =
     extractWorkflowVersionId(published.result) ?? candidate ?? snapshotVersionId;
@@ -327,7 +364,7 @@ export async function runRollbackPublish(
   return {
     status: "rolled_back",
     workflowId,
-    restoredVersionId: snapshotVersionId ?? candidate,
+    restoredVersionId: candidate,
     publishedVersionId: checked.versionId ?? publishedVersionId,
     rolledBackAt: nowIso(input.now),
     publicationStatus: checked.status,

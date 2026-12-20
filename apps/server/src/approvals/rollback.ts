@@ -1,7 +1,7 @@
 /**
- * Rollback use case (issue #101): loads the stored snapshot (with failure
- * workflow artifact fallback), republishes the snapshot version through the
- * publish sequence, and marks patch/failure/approval rolled_back.
+ * Rollback use case (issue #101): loads the stored snapshot version (with
+ * failure workflow artifact fallback), republishes it through the publish
+ * sequence, and marks patch/failure/approval rolled_back.
  */
 import { runRollbackPublish } from "../publish/index.js";
 import {
@@ -96,7 +96,6 @@ export async function rollbackPatch(
   const publish = await runRollbackPublish({
     client,
     workflowId: context.workflowId,
-    snapshotWorkflow: snapshot.workflow,
     snapshotVersionId,
     liveWorkflow,
     idempotencyKey: `rollback-${context.id}`,
