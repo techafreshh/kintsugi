@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type React from "react";
-import { AppShell } from "@/components/app-shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +18,10 @@ export const viewport: Viewport = {
   themeColor: "#0a0c0f",
 };
 
-/** Thin root layout: owns html/body chrome and composes the app shell. */
+/**
+ * Thin root layout: owns html/body chrome and metadata only. The authenticated
+ * app shell lives in `(app)/layout.tsx`; `/login` renders without the rail.
+ */
 export default function RootLayout({
   children,
 }: {
@@ -28,7 +30,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
-        <AppShell>{children}</AppShell>
+        {children}
       </body>
     </html>
   );

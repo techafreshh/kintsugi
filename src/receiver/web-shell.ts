@@ -2,6 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Hono } from "hono";
 import { CONTENT_SECURITY_POLICY_HEADER } from "../../packages/shared/src/security.js";
+import {
+  hasSessionCookie,
+  hasSessionHintCookie,
+  sessionHintSetCookie,
+} from "../../packages/shared/src/session.js";
 import { contentSecurityPolicyForHtml } from "./security-headers.js";
 
 /**
@@ -31,7 +36,44 @@ export function resolveWebRoots(env: NodeJS.ProcessEnv = process.env): string[] 
  * so `/healthz`, `/error-hook`, and `/repair-events*` keep winning; missing
  * files fall through to the app's JSON notFound handler.
  */
+function isAppPath(path: string): boolean {
+  return path === "/app" || path === "/app/" || path.startsWith("/app/");
+}
+
+function requestIsSecure(url: string, forwardedProto: string | undefined): boolean {
+  const first = forwardedProto?.split(",")[0]?.trim().toLowerCase();
+  if (first === "https") return true;
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function registerWebShell(app: Hono, roots: readonly string[] = resolveWebRoots()): void {
+  // Authenticated app routes: no session and no readable hint means the
+  // visitor has never signed in, so redirect before serving any shell HTML.
+  // A session cookie alone gains the hint so the client can distinguish an
+  // expired session (401 -> inline alert) from a signed-out visitor.
+  app.use("*", async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    if ((method === "GET" || method === "HEAD") && isAppPath(c.req.path)) {
+      const cookie = c.req.header("cookie");
+      if (!hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+        c.header("Cache-Control", "no-store");
+        return c.redirect("/login", 302);
+      }
+      if (hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+        c.header(
+          "Set-Cookie",
+          sessionHintSetCookie(
+            requestIsSecure(c.req.url, c.req.header("x-forwarded-proto")),
+          ),
+        );
+      }
+    }
+    await next();
+  });
   for (const root of roots) {
     if (!existsSync(root)) continue;
     app.use(

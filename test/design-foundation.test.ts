@@ -29,6 +29,7 @@ const agents = read("AGENTS.md");
 const ledger = read("docs/UI_LIBRARY.md");
 const serverMain = read("apps/server/src/main.ts");
 const webLayout = read("apps/web/app/layout.tsx");
+const appLayout = read("apps/web/app/(app)/layout.tsx");
 const webNav = read("apps/web/features/shell/nav.ts");
 const globalsCss = read("apps/web/app/globals.css");
 
@@ -65,6 +66,7 @@ describe("v2 workspace shape", () => {
   it("keeps @kintsugi/core and @kintsugi/shared free of Node/framework/I/O imports", () => {
     for (const file of [
       "packages/shared/src/health.ts",
+      "packages/shared/src/session.ts",
       "packages/core/src/sanitize.ts",
       "packages/core/src/redact.ts",
       "packages/core/src/workflowDiff.ts",
@@ -190,14 +192,14 @@ describe("design foundation docs and UI config", () => {
   it("docs/UI_LIBRARY.md records the installed coss primitives and Tailwind v4", () => {
     expect(ledger).toContain("Tailwind CSS v4");
     expect(ledger).toContain("@coss");
-    for (const component of ["button", "card", "badge", "skeleton", "alert"]) {
+    for (const component of ["button", "card", "badge", "skeleton", "alert", "input"]) {
       expect(ledger).toContain(`\`${component}\``);
     }
     expect(ledger).toContain("@ui-sdk");
   });
 
   it("vendors the approved coss primitives and wires DESIGN tokens in globals.css", () => {
-    for (const primitive of ["button", "card", "badge", "skeleton", "alert"]) {
+    for (const primitive of ["button", "card", "badge", "skeleton", "alert", "input"]) {
       expect(existsSync(`apps/web/components/ui/${primitive}.tsx`), primitive).toBe(true);
     }
     expect(globalsCss).toContain('@import "tailwindcss"');
@@ -221,10 +223,16 @@ describe("design foundation docs and UI config", () => {
 });
 
 describe("web shell, navigation, and states", () => {
-  it("layout is thin and composes AppShell", () => {
-    expect(webLayout).toContain("AppShell");
+  it("root layout is thin html/body chrome while (app) layout composes the shell and auth", () => {
     expect(webLayout).toContain("globals.css");
+    expect(webLayout).not.toContain("AppShell");
     expect(webLayout.split("\n").length).toBeLessThanOrEqual(40);
+    expect(appLayout).toContain("AppShell");
+    expect(appLayout).toContain("AuthProvider");
+    expect(appLayout).toContain("AuthGate");
+    expect(appLayout).toContain("TenantContext");
+    expect(appLayout).not.toMatch(/\bfetch\b|useEffect|\/api\//);
+    expect(appLayout.split("\n").length).toBeLessThanOrEqual(40);
   });
 
   it("declares the six navigation labels in exact order with hrefs", () => {
@@ -266,10 +274,11 @@ describe("web shell, navigation, and states", () => {
     expect(states).toContain("Badge");
   });
 
-  it("every nav destination has a route page", () => {
-    for (const route of ["page", "failures/page", "instances/page", "audit/page", "reports/page", "settings/page"]) {
-      expect(existsSync(`apps/web/app/${route}.tsx`), route).toBe(true);
+  it("every nav destination has a route page under (app), plus /app and /login", () => {
+    for (const route of ["page", "app/page", "failures/page", "instances/page", "audit/page", "reports/page", "settings/page"]) {
+      expect(existsSync(`apps/web/app/(app)/${route}.tsx`), route).toBe(true);
     }
+    expect(existsSync("apps/web/app/login/page.tsx")).toBe(true);
   });
 
   it("serves a non-UI /healthz route handler on the web origin", () => {

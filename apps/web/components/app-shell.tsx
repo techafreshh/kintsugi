@@ -8,7 +8,14 @@ import { ShellNav } from "@/features/shell/shell-nav";
  * wrapping chips above content on narrow screens. Every grid/flex child is
  * `min-w-0` so long content never causes page-level horizontal overflow.
  */
-export function AppShell({ children }: { children: React.ReactNode }): React.ReactElement {
+export function AppShell({
+  children,
+  context,
+}: {
+  children: React.ReactNode;
+  /** Optional header slot (tenant context) owned by the route layout. */
+  context?: React.ReactNode;
+}): React.ReactElement {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[1440px] flex-col md:grid md:grid-cols-[14rem_minmax(0,1fr)]">
       <a
@@ -38,6 +45,9 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
             </span>
           </div>
         </div>
+        {context !== undefined ? (
+          <div className="mt-3 min-w-0 md:mt-0 md:mb-4">{context}</div>
+        ) : null}
         <div className="mt-3 min-w-0 md:mt-0">
           <ShellNav />
         </div>
