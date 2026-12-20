@@ -1,0 +1,37 @@
+/** Public approval domain barrel (issue #101). */
+export { createApprovalService, type ApprovalServiceOptions } from "./service.js";
+export {
+  buildSnapshotDocument,
+  extractSnapshotDocument,
+  snapshotArtifactId,
+  snapshotArtifactKey,
+  type BuildSnapshotInput,
+  type ExtractedSnapshot,
+} from "./snapshot.js";
+export type {
+  ApprovalApproveOutcome,
+  ApprovalArtifactInput,
+  ApprovalArtifactReader,
+  ApprovalArtifactWriter,
+  ApprovalClientResolver,
+  ApprovalClientResolverInput,
+  ApprovalConflictOutcome,
+  ApprovalDismissedInput,
+  ApprovalMutationOutcome,
+  ApprovalPatchContext,
+  ApprovalPublishedInput,
+  ApprovalPublishConflictInput,
+  ApprovalPublishFailureInput,
+  ApprovalRecordOutcome,
+  ApprovalReplaySummary,
+  ApprovalRepository,
+  ApprovalRollbackOutcome,
+  ApprovalRolledBackInput,
+  ApprovalSentBackInput,
+  ApprovalService,
+  ApprovalServiceInput,
+  ApprovalSnapshotInput,
+  ApprovalUpstreamOutcome,
+  ApprovalVerifyEnqueuer,
+  ApprovalVerifyJob,
+} from "./types.js";

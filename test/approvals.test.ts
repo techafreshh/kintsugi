@@ -1,0 +1,631 @@
+import { describe, expect, it } from "vitest";
+import {
+  createApprovalService,
+  snapshotArtifactId,
+  snapshotArtifactKey,
+  type ApprovalArtifactInput,
+  type ApprovalArtifactReader,
+  type ApprovalArtifactWriter,
+  type ApprovalPatchContext,
+  type ApprovalRepository,
+  type ApprovalVerifyJob,
+} from "../apps/server/src/approvals/index.js";
+import type {
+  PublishClient,
+  PublishConflictOutcome,
+} from "../apps/server/src/publish/index.js";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const FAILURE_ID = "44444444-4444-4444-8444-444444444444";
+const PATCH_ID = "99999999-9999-4999-8999-999999999999";
+const APPROVAL_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const INSTANCE_ID = "33333333-3333-4333-8333-333333333333";
+const WORKFLOW_ID = "wf-42";
+const NOW = "2026-03-05T10:00:00.000Z";
+
+function context(overrides: Partial<ApprovalPatchContext> = {}): ApprovalPatchContext {
+  return {
+    id: PATCH_ID,
+    tenantId: TENANT,
+    failureId: FAILURE_ID,
+    instanceId: INSTANCE_ID,
+    workflowId: WORKFLOW_ID,
+    status: "patch_ready",
+    failureStatus: "patched",
+    patch: {
+      patched_workflow: {
+        name: "Orders",
+        nodes: [
+          {
+            name: "Set",
+            parameters: { value: "fixed" },
+            credentials: { http: { apiKey: "secret" } },
+          },
+        ],
+        connections: {},
+      },
+    },
+    riskLevel: "low",
+    failurePayload: { node: "Set" },
+    payloadObjectKey: null,
+    executionObjectKey: null,
+    workflowObjectKey: null,
+    approvalId: null,
+    approvalStatus: null,
+    decidedBy: null,
+    decidedAt: null,
+    latestReplay: {
+      id: "replay-1",
+      status: "passed",
+      outcome: "passed",
+      createdAt: NOW,
+    },
+    snapshotArtifactKey: null,
+    snapshotVersionId: null,
+    publishedVersionId: null,
+    publishedAt: null,
+    rolledBackAt: null,
+    restoredVersionId: null,
+    verifiedAt: null,
+    verifiedExecutionId: null,
+    mttrMs: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+class RecordingRepository implements ApprovalRepository {
+  readonly events: string[] = [];
+  readonly contexts = new Map<string, ApprovalPatchContext>();
+  readonly conflicts: unknown[] = [];
+  readonly failures: unknown[] = [];
+  readonly snapshots: unknown[] = [];
+
+  add(entry: ApprovalPatchContext): void {
+    this.contexts.set(entry.id, entry);
+  }
+
+  async findPatchContext(
+    tenantId: string,
+    patchId: string,
+  ): Promise<ApprovalPatchContext | null> {
+    const found = this.contexts.get(patchId);
+    return found === undefined || found.tenantId !== tenantId ? null : { ...found };
+  }
+
+  async findByApprovalId(
+    tenantId: string,
+    approvalId: string,
+  ): Promise<ApprovalPatchContext | null> {
+    for (const entry of this.contexts.values()) {
+      if (entry.tenantId === tenantId && entry.approvalId === approvalId) {
+        return { ...entry };
+      }
+    }
+    return null;
+  }
+
+  async listQueue(tenantId: string): Promise<ApprovalPatchContext[]> {
+    return [...this.contexts.values()]
+      .filter((entry) => entry.tenantId === tenantId)
+      .map((entry) => ({ ...entry }));
+  }
+
+  async recordSnapshot(
+    input: Parameters<ApprovalRepository["recordSnapshot"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:recordSnapshot");
+    this.snapshots.push(input);
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined || current.tenantId !== input.tenantId) {
+      return { status: "not_found" };
+    }
+    const updated: ApprovalPatchContext = {
+      ...current,
+      approvalId: current.approvalId ?? APPROVAL_ID,
+      approvalStatus: "pending",
+      snapshotArtifactKey: input.snapshotArtifactKey,
+      snapshotVersionId: input.snapshotVersionId,
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+
+  async recordPublishConflict(
+    input: Parameters<ApprovalRepository["recordPublishConflict"]>[0],
+  ): Promise<void> {
+    this.events.push("repo:recordPublishConflict");
+    this.conflicts.push(input);
+  }
+
+  async recordPublishFailure(
+    input: Parameters<ApprovalRepository["recordPublishFailure"]>[0],
+  ): Promise<void> {
+    this.events.push("repo:recordPublishFailure");
+    this.failures.push(input);
+  }
+
+  async markPublished(
+    input: Parameters<ApprovalRepository["markPublished"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:markPublished");
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined) return { status: "not_found" };
+    const updated: ApprovalPatchContext = {
+      ...current,
+      status: "published",
+      failureStatus: "published",
+      approvalStatus: "published",
+      decidedBy: input.actor,
+      decidedAt: input.publishedAt,
+      publishedVersionId: input.publishedVersionId,
+      publishedAt: input.publishedAt,
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+
+  async markRolledBack(
+    input: Parameters<ApprovalRepository["markRolledBack"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:markRolledBack");
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined) return { status: "not_found" };
+    const updated: ApprovalPatchContext = {
+      ...current,
+      status: "rolled_back",
+      failureStatus: "rolled_back",
+      approvalStatus: "rolled_back",
+      restoredVersionId: input.restoredVersionId,
+      publishedVersionId: input.publishedVersionId,
+      rolledBackAt: input.rolledBackAt,
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+
+  async markSentBack(
+    input: Parameters<ApprovalRepository["markSentBack"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:markSentBack");
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined) return { status: "not_found" };
+    const updated: ApprovalPatchContext = {
+      ...current,
+      status: "sent_back",
+      approvalStatus: "sent_back",
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+
+  async markDismissed(
+    input: Parameters<ApprovalRepository["markDismissed"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:markDismissed");
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined) return { status: "not_found" };
+    const updated: ApprovalPatchContext = {
+      ...current,
+      status: "dismissed",
+      failureStatus: "dismissed",
+      approvalStatus: "dismissed",
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+}
+
+class MemoryArtifacts implements ApprovalArtifactWriter, ApprovalArtifactReader {
+  readonly files = new Map<string, { tenantId: string; id: string; data: string }>();
+  readonly events: string[] = [];
+
+  store(input: ApprovalArtifactInput): unknown {
+    this.events.push(`artifact:store:${input.id}`);
+    this.files.set(`tenant/${input.tenantId}/${input.id}`, {
+      tenantId: input.tenantId,
+      id: input.id,
+      data: input.data,
+    });
+    return { key: `tenant/${input.tenantId}/${input.id}` };
+  }
+
+  read(key: string): unknown {
+    const found = this.files.get(key);
+    if (found === undefined) return null;
+    return JSON.parse(found.data) as unknown;
+  }
+}
+
+class FakePublishClient implements PublishClient {
+  readonly calls: string[] = [];
+  readonly requests: Array<{ method: string; args: unknown[] }> = [];
+  updateResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
+  publishResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
+  publicationStatus: unknown = { status: "published", versionId: "v2" };
+  publishError: unknown = null;
+  liveWorkflow: unknown = {
+    id: WORKFLOW_ID,
+    name: "Orders",
+    versionId: "v1",
+    nodes: [{ name: "Set", parameters: { value: "old" } }],
+    connections: {},
+    settings: {},
+  };
+
+  async getWorkflow(workflowId: string | number): Promise<unknown> {
+    this.calls.push("getWorkflow");
+    this.requests.push({ method: "getWorkflow", args: [workflowId] });
+    return this.liveWorkflow;
+  }
+
+  async updateWorkflow(
+    workflowId: string | number,
+    workflow: Record<string, unknown>,
+    options?: { idempotencyKey?: string; publishIfActive?: boolean },
+  ): Promise<unknown> {
+    this.calls.push("updateWorkflow");
+    this.requests.push({ method: "updateWorkflow", args: [workflowId, workflow, options] });
+    return this.updateResponse;
+  }
+
+  async publishWorkflow(
+    workflowId: string | number,
+    input: unknown,
+    options?: { idempotencyKey?: string },
+  ): Promise<unknown> {
+    this.calls.push("publishWorkflow");
+    this.requests.push({ method: "publishWorkflow", args: [workflowId, input, options] });
+    if (this.publishError !== null) throw this.publishError;
+    return this.publishResponse;
+  }
+
+  async getPublicationStatus(workflowId: string | number): Promise<unknown> {
+    this.calls.push("getPublicationStatus");
+    this.requests.push({ method: "getPublicationStatus", args: [workflowId] });
+    return this.publicationStatus;
+  }
+}
+
+class FakeVerifyEnqueuer {
+  readonly jobs: ApprovalVerifyJob[] = [];
+  fail = false;
+
+  async enqueue(job: ApprovalVerifyJob): Promise<unknown> {
+    if (this.fail) throw new Error("queue down");
+    this.jobs.push(job);
+    return job.patchId;
+  }
+}
+
+function harness(options: {
+  context?: Partial<ApprovalPatchContext>;
+  client?: FakePublishClient;
+  artifacts?: MemoryArtifacts;
+  repository?: RecordingRepository;
+} = {}) {
+  const repository = options.repository ?? new RecordingRepository();
+  repository.add(context(options.context));
+  const client = options.client ?? new FakePublishClient();
+  const artifacts = options.artifacts ?? new MemoryArtifacts();
+  const verify = new FakeVerifyEnqueuer();
+  const service = createApprovalService({
+    repository,
+    artifacts,
+    artifactReader: artifacts,
+    resolveClient: () => client,
+    enqueueVerify: verify,
+    now: () => NOW,
+    sleep: async () => undefined,
+  });
+  return { service, repository, client, artifacts, verify };
+}
+
+describe("approval service approve sequence", () => {
+  it("stores the redacted snapshot and audit before any n8n write, then marks published", async () => {
+    const { service, repository, client, artifacts, verify } = harness();
+    const outcome = await service.approve({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      actor: "owner-1",
+    });
+    expect(outcome.status).toBe("published");
+    if (outcome.status !== "published") return;
+    expect(outcome.snapshotArtifactId).toBe(snapshotArtifactId(PATCH_ID));
+    expect(outcome.snapshotArtifactKey).toBe(
+      snapshotArtifactKey(TENANT, PATCH_ID),
+    );
+    expect(outcome.snapshotVersionId).toBe("v1");
+    expect(outcome.publish.publishedVersionId).toBe("v2");
+    expect(outcome.context.status).toBe("published");
+    expect(outcome.context.failureStatus).toBe("published");
+
+    const artifactIndex = artifacts.events.indexOf(
+      `artifact:store:${snapshotArtifactId(PATCH_ID)}`,
+    );
+    const snapshotIndex = repository.events.indexOf("repo:recordSnapshot");
+    const updateIndex = repository.events.indexOf("repo:markPublished");
+    expect(artifactIndex).toBe(0);
+    expect(snapshotIndex).toBe(0);
+    expect(updateIndex).toBe(1);
+    expect(client.calls[0]).toBe("getWorkflow");
+    expect(client.calls.indexOf("updateWorkflow")).toBeGreaterThan(0);
+
+    const stored = artifacts.files.get(
+      snapshotArtifactKey(TENANT, PATCH_ID),
+    );
+    expect(stored).toBeDefined();
+    const doc = JSON.parse(stored!.data) as Record<string, unknown>;
+    expect(doc.version_id).toBe("v1");
+    expect(JSON.stringify(doc)).not.toContain("secret");
+    expect(JSON.stringify(doc)).not.toContain('"credentials"');
+
+    const update = client.requests.find((r) => r.method === "updateWorkflow");
+    expect((update?.args[2] as Record<string, unknown>).publishIfActive).toBe(false);
+    const publish = client.requests.find((r) => r.method === "publishWorkflow");
+    expect((publish?.args[1] as Record<string, unknown>).versionId).toBe("v2");
+    expect(verify.jobs).toHaveLength(1);
+    expect(verify.jobs[0]).toMatchObject({
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedVersionId: "v2",
+      publishedAt: NOW,
+    });
+  });
+
+  it("returns a conflict with the n8n message and reason on 409 and never marks published", async () => {
+    const client = new FakePublishClient();
+    client.publishError = Object.assign(new Error("n8n request failed"), {
+      status: 409,
+      detail: "workflow review pending",
+      reason: "review_pending",
+    });
+    const { service, repository, artifacts } = harness({ client });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("conflict");
+    if (outcome.status !== "conflict") return;
+    expect(outcome.code).toBe("publish_conflict");
+    expect(outcome.message).toContain("workflow review pending");
+    expect(outcome.message).toContain("review_pending");
+    expect(outcome.reason).toBe("review_pending");
+    expect(repository.events).not.toContain("repo:markPublished");
+    expect(repository.conflicts).toHaveLength(1);
+    expect(repository.contexts.get(PATCH_ID)?.status).toBe("patch_ready");
+    expect(artifacts.files.size).toBe(1);
+  });
+
+  it("maps publication-status failed to a 409-class conflict without publishing", async () => {
+    const client = new FakePublishClient();
+    client.publicationStatus = {
+      status: "failed",
+      errorMessage: "trigger activation failed",
+    };
+    const { service, repository } = harness({ client });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("conflict");
+    if (outcome.status !== "conflict") return;
+    expect(outcome.message).toContain("trigger activation failed");
+    expect(repository.events).not.toContain("repo:markPublished");
+  });
+
+  it("rejects failed replays and ineligible statuses before touching n8n", async () => {
+    const failedReplay = harness({
+      context: {
+        latestReplay: {
+          id: "r",
+          status: "failed",
+          outcome: "failed",
+          createdAt: NOW,
+        },
+      },
+    });
+    const replayOutcome = await failedReplay.service.approve({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(replayOutcome).toMatchObject({
+      status: "conflict",
+      code: "replay_not_passed",
+    });
+    expect(failedReplay.client.calls).toHaveLength(0);
+    expect(failedReplay.artifacts.events).toHaveLength(0);
+
+    const published = harness({ context: { status: "published" } });
+    const statusOutcome = await published.service.approve({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(statusOutcome).toMatchObject({
+      status: "conflict",
+      code: "invalid_status",
+    });
+  });
+
+  it("accepts an approval id as the patch identifier", async () => {
+    const { service, repository } = harness({
+      context: { approvalId: APPROVAL_ID, approvalStatus: "pending" },
+    });
+    const outcome = await service.approve({
+      tenantId: TENANT,
+      patchId: APPROVAL_ID,
+    });
+    expect(outcome.status).toBe("published");
+    expect(repository.snapshots).toHaveLength(1);
+  });
+});
+
+describe("approval rollback, send-back, and dismiss", () => {
+  it("republishes the snapshot version and marks rolled_back", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1",
+        workflow: {
+          name: "Orders",
+          nodes: [{ name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.publishResponse = { id: WORKFLOW_ID, versionId: "v1" };
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      actor: "owner-1",
+    });
+    expect(outcome.status).toBe("rolled_back");
+    if (outcome.status !== "rolled_back") return;
+    expect(outcome.publish.restoredVersionId).toBe("v1");
+    expect(outcome.context.status).toBe("rolled_back");
+    expect(outcome.context.failureStatus).toBe("rolled_back");
+    expect(repository.events).toContain("repo:markRolledBack");
+    const publish = client.requests.find((r) => r.method === "publishWorkflow");
+    expect((publish?.args[1] as Record<string, unknown>).versionId).toBe("v1");
+    const update = client.requests.find((r) => r.method === "updateWorkflow");
+    expect((update?.args[2] as Record<string, unknown>).publishIfActive).toBe(false);
+  });
+
+  it("falls back to the PUT-created version when the snapshot version is missing", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1-gone",
+        workflow: { name: "Orders", nodes: [], connections: {} },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.updateResponse = { id: WORKFLOW_ID, versionId: "v3-restored" };
+    client.publicationStatus = { status: "published", versionId: "v3-restored" };
+    let calls = 0;
+    client.publishWorkflow = async (workflowId, input) => {
+      calls += 1;
+      client.requests.push({ method: "publishWorkflow", args: [workflowId, input] });
+      if (calls === 1) {
+        throw Object.assign(new Error("version not found"), {
+          status: 404,
+          detail: "version v1-gone not found",
+        });
+      }
+      return { id: WORKFLOW_ID, versionId: "v3-restored" };
+    };
+    const { service } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1-gone",
+        publishedAt: NOW,
+      },
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome.status).toBe("rolled_back");
+    if (outcome.status !== "rolled_back") return;
+    expect(outcome.publish.restoredVersionId).toBe("v1-gone");
+    expect(outcome.publish.publishedVersionId).toBe("v3-restored");
+    expect(calls).toBe(2);
+  });
+
+  it("rejects rollback when no snapshot is available and when not published", async () => {
+    const missing = harness({
+      context: { status: "published", snapshotArtifactKey: null, snapshotVersionId: null },
+    });
+    const missingOutcome = await missing.service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(missingOutcome).toMatchObject({
+      status: "conflict",
+      code: "snapshot_missing",
+    });
+
+    const pending = harness({ context: { status: "patch_ready" } });
+    const pendingOutcome = await pending.service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(pendingOutcome).toMatchObject({
+      status: "conflict",
+      code: "invalid_status",
+    });
+  });
+
+  it("supports send-back and dismiss for pending patches and blocks terminal send-back", async () => {
+    const pending = harness();
+    const sent = await pending.service.sendBack({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      message: "needs tests",
+    });
+    expect(sent.status).toBe("sent_back");
+    if (sent.status === "sent_back") {
+      expect(sent.context.status).toBe("sent_back");
+    }
+    const dismissed = await pending.service.dismiss({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(dismissed.status).toBe("dismissed");
+    if (dismissed.status === "dismissed") {
+      expect(dismissed.context.status).toBe("dismissed");
+      expect(dismissed.context.failureStatus).toBe("dismissed");
+    }
+
+    const terminal = harness({ context: { status: "published" } });
+    const blocked = await terminal.service.sendBack({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(blocked.status).toBe("conflict");
+    if (blocked.status === "conflict") {
+      expect(blocked.code).toBe("invalid_status");
+      expect(blocked.message).toContain("published");
+    }
+  });
+});
+
+export type { PublishConflictOutcome };

@@ -158,6 +158,9 @@ describe("failure lifecycle state machine", () => {
     expect(normalizeStatus("Awaiting Approval")).toBe("awaiting_approval");
     expect(normalizeStatus("awaitingApproval")).toBe("awaiting_approval");
     expect(normalizeStatus("DISMISSED")).toBe("dismissed");
+    expect(normalizeStatus("published")).toBe("published");
+    expect(normalizeStatus("rolled-back")).toBe("rolled_back");
+    expect(normalizeStatus("rolledBack")).toBe("rolled_back");
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
   });
@@ -177,6 +180,12 @@ describe("failure lifecycle state machine", () => {
       ["verified", "promoted", "promotion"],
       ["awaiting_approval", "promoted", "approval"],
       ["awaiting_approval", "rejected", "approval"],
+      ["patched", "published", "approval"],
+      ["awaiting_approval", "published", "approval"],
+      ["verified", "published", "approval"],
+      ["published", "verified", "verify"],
+      ["published", "rolled_back", "revert"],
+      ["verified", "rolled_back", "revert"],
       ["promoted", "reverted", "revert"],
       ["new", "failed", "pipeline"],
       ["patched", "failed", "pipeline"],

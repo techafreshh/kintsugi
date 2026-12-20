@@ -40,6 +40,16 @@ export interface FailureView {
   payload: unknown;
   patch_refusal_reason: string | null;
   refusal_reason: string | null;
+  snapshot_artifact_key: string | null;
+  snapshot_version_id: string | null;
+  published_version_id: string | null;
+  published_at: string | null;
+  rolled_back_at: string | null;
+  restored_version_id: string | null;
+  verified_at: string | null;
+  verified_execution_id: string | null;
+  mttr_ms: number | null;
+  mttr_seconds: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -67,6 +77,19 @@ export function serializeFailure(record: FailureRecord): FailureView {
     payload: record.payload,
     patch_refusal_reason: record.patchRefusalReason ?? null,
     refusal_reason: record.patchRefusalReason ?? null,
+    snapshot_artifact_key: record.snapshotArtifactKey ?? null,
+    snapshot_version_id: record.snapshotVersionId ?? null,
+    published_version_id: record.publishedVersionId ?? null,
+    published_at: record.publishedAt ?? null,
+    rolled_back_at: record.rolledBackAt ?? null,
+    restored_version_id: record.restoredVersionId ?? null,
+    verified_at: record.verifiedAt ?? null,
+    verified_execution_id: record.verifiedExecutionId ?? null,
+    mttr_ms: record.mttrMs ?? null,
+    mttr_seconds:
+      record.mttrMs === null || record.mttrMs === undefined
+        ? null
+        : Math.round(record.mttrMs / 1000),
     created_at: record.createdAt,
     updated_at: record.updatedAt,
   };
@@ -134,6 +157,19 @@ export function serializePatch(patch: FailurePatch): Record<string, unknown> {
     diff: rich.diff ?? null,
     changed_nodes: rich.changed_nodes ?? rich.changedNodes ?? [],
     affected_nodes: rich.affected_nodes ?? rich.affectedNodes ?? [],
+    snapshot_artifact_key: patch.snapshotArtifactKey ?? null,
+    snapshot_version_id: patch.snapshotVersionId ?? null,
+    published_version_id: patch.publishedVersionId ?? null,
+    published_at: patch.publishedAt ?? null,
+    rolled_back_at: patch.rolledBackAt ?? null,
+    restored_version_id: patch.restoredVersionId ?? null,
+    verified_at: patch.verifiedAt ?? null,
+    verified_execution_id: patch.verifiedExecutionId ?? null,
+    mttr_ms: patch.mttrMs ?? null,
+    mttr_seconds:
+      patch.mttrMs === null || patch.mttrMs === undefined
+        ? null
+        : Math.round(patch.mttrMs / 1000),
     created_at: patch.createdAt,
     updated_at: patch.updatedAt,
   };

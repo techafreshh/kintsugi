@@ -15,6 +15,7 @@ import {
   DEAD_LETTER_QUEUE,
   REPLAY_QUEUE,
   SKELETON_QUEUE,
+  VERIFY_PROD_QUEUE,
   buildIdempotencyKey,
   createQueueDefinitions,
   loadQueueSettings,
@@ -129,7 +130,7 @@ describe("queue contracts", () => {
     ).toEqual({ retryLimit: 2, retryDelaySeconds: 1, retryBackoff: true });
   });
 
-  it("defines the dead-letter queue first and wires skeleton, capture, and replay retry settings", () => {
+  it("defines the dead-letter queue first and wires skeleton, capture, replay, and verify-prod retry settings", () => {
     const definitions = createQueueDefinitions({
       retryLimit: 3,
       retryDelaySeconds: 4,
@@ -140,6 +141,7 @@ describe("queue contracts", () => {
       SKELETON_QUEUE,
       CAPTURE_QUEUE,
       REPLAY_QUEUE,
+      VERIFY_PROD_QUEUE,
     ]);
     expect(definitions[1]).toMatchObject({
       policy: "exclusive",
@@ -156,6 +158,14 @@ describe("queue contracts", () => {
       retryBackoff: false,
     });
     expect(definitions[3]).toMatchObject({
+      policy: "standard",
+      deadLetter: DEAD_LETTER_QUEUE,
+      retryLimit: 3,
+      retryDelay: 4,
+      retryBackoff: false,
+    });
+    expect(definitions[4]).toMatchObject({
+      name: VERIFY_PROD_QUEUE,
       policy: "standard",
       deadLetter: DEAD_LETTER_QUEUE,
       retryLimit: 3,
@@ -341,15 +351,15 @@ describeLive("durable queue against live Postgres", () => {
     }
   }, 30_000);
 
-  it("creates skeleton, capture, replay, and dead-letter queues with configured retry settings", async () => {
+  it("creates skeleton, capture, replay, verify-prod, and dead-letter queues with configured retry settings", async () => {
     const result = await adminPool!.query(
       `SELECT name, policy, retry_limit, retry_delay, retry_backoff, dead_letter
        FROM pgboss.queue
        WHERE name = ANY($1::text[])
        ORDER BY name`,
-      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE, CAPTURE_QUEUE, REPLAY_QUEUE]],
+      [[DEAD_LETTER_QUEUE, SKELETON_QUEUE, CAPTURE_QUEUE, REPLAY_QUEUE, VERIFY_PROD_QUEUE]],
     );
-    expect(result.rows).toHaveLength(4);
+    expect(result.rows).toHaveLength(5);
     const skeleton = result.rows.find((row) => row.name === SKELETON_QUEUE);
     expect(skeleton).toMatchObject({
       policy: "exclusive",
@@ -368,6 +378,14 @@ describeLive("durable queue against live Postgres", () => {
     });
     const replay = result.rows.find((row) => row.name === REPLAY_QUEUE);
     expect(replay).toMatchObject({
+      policy: "standard",
+      retry_limit: 1,
+      retry_delay: 0,
+      retry_backoff: false,
+      dead_letter: DEAD_LETTER_QUEUE,
+    });
+    const verifyProd = result.rows.find((row) => row.name === VERIFY_PROD_QUEUE);
+    expect(verifyProd).toMatchObject({
       policy: "standard",
       retry_limit: 1,
       retry_delay: 0,

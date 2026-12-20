@@ -1,0 +1,652 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { createApp } from "../apps/server/src/app.js";
+import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
+import type {
+  ApprovalApproveOutcome,
+  ApprovalMutationOutcome,
+  ApprovalPatchContext,
+  ApprovalRollbackOutcome,
+  ApprovalService,
+  ApprovalServiceInput,
+} from "../apps/server/src/approvals/index.js";
+import type {
+  AuthContext,
+  AuthService,
+  LoginInput,
+  LoginResult,
+} from "../apps/server/src/auth/service.js";
+import type { InstanceService } from "../apps/server/src/instances/service.js";
+import type {
+  VerifyProdContext,
+  VerifyProdOutcome,
+  VerifyProdService,
+} from "../apps/server/src/verify-prod/index.js";
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const USER_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const FAILURE_ID = "44444444-4444-4444-8444-444444444444";
+const PATCH_ID = "99999999-9999-4999-8999-999999999999";
+const APPROVAL_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const INSTANCE_ID = "33333333-3333-4333-8333-333333333333";
+const TOKEN_OWNER = "approval-owner";
+const TOKEN_MEMBER = "approval-member";
+const TOKEN_B = "approval-tenant-b";
+const NOW = "2026-03-05T10:00:00.000Z";
+
+const artifactsRoot = mkdtempSync(join(tmpdir(), "kintsugi-approvals-api-"));
+afterAll(() => {
+  rmSync(artifactsRoot, { recursive: true, force: true });
+});
+
+class FakeAuthService implements AuthService {
+  async login(_input: LoginInput): Promise<LoginResult | null> {
+    return null;
+  }
+
+  async verifySession(token: string): Promise<AuthContext | null> {
+    if (token === TOKEN_OWNER) {
+      return { tenantId: TENANT_A, userId: USER_A, role: "owner" };
+    }
+    if (token === TOKEN_MEMBER) {
+      return { tenantId: TENANT_A, userId: USER_A, role: "member" };
+    }
+    if (token === TOKEN_B) {
+      return { tenantId: TENANT_B, userId: USER_A, role: "owner" };
+    }
+    return null;
+  }
+
+  async logout(_token: string, _tenantId: string): Promise<void> {}
+}
+
+const instancesStub: InstanceService = {
+  async create() {
+    throw new Error("unused");
+  },
+  async list() {
+    return [];
+  },
+  async get() {
+    return null;
+  },
+  async rotateKey() {
+    return null;
+  },
+  async disconnect() {
+    return null;
+  },
+  async authenticateHook() {
+    return { status: "not_found" as const };
+  },
+};
+
+const captureStub = {
+  maxPayloadBytes: 1024,
+  async capture() {
+    return { status: "not_found" as const };
+  },
+};
+
+function makeContext(
+  overrides: Partial<ApprovalPatchContext> = {},
+): ApprovalPatchContext {
+  return {
+    id: PATCH_ID,
+    tenantId: TENANT_A,
+    failureId: FAILURE_ID,
+    instanceId: INSTANCE_ID,
+    workflowId: "wf-42",
+    status: "published",
+    failureStatus: "published",
+    patch: { patched_workflow: { nodes: [] } },
+    riskLevel: "low",
+    failurePayload: {},
+    payloadObjectKey: null,
+    executionObjectKey: null,
+    workflowObjectKey: null,
+    approvalId: APPROVAL_ID,
+    approvalStatus: "published",
+    decidedBy: USER_A,
+    decidedAt: NOW,
+    latestReplay: {
+      id: "replay-1",
+      status: "passed",
+      outcome: "passed",
+      createdAt: NOW,
+    },
+    snapshotArtifactKey: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+    snapshotVersionId: "v1",
+    publishedVersionId: "v2",
+    publishedAt: NOW,
+    rolledBackAt: null,
+    restoredVersionId: null,
+    verifiedAt: null,
+    verifiedExecutionId: null,
+    mttrMs: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+class FakeApprovalService implements ApprovalService {
+  readonly calls: Array<{ method: string; input: unknown }> = [];
+  readonly contexts = new Map<string, ApprovalPatchContext>();
+  approveOutcome: ApprovalApproveOutcome = { status: "not_found" };
+  rollbackOutcome: ApprovalRollbackOutcome = { status: "not_found" };
+  sendBackOutcome: ApprovalMutationOutcome = { status: "not_found" };
+  dismissOutcome: ApprovalMutationOutcome = { status: "not_found" };
+
+  async approve(input: ApprovalServiceInput): Promise<ApprovalApproveOutcome> {
+    this.calls.push({ method: "approve", input });
+    return this.approveOutcome;
+  }
+
+  async rollback(input: ApprovalServiceInput): Promise<ApprovalRollbackOutcome> {
+    this.calls.push({ method: "rollback", input });
+    return this.rollbackOutcome;
+  }
+
+  async sendBack(
+    input: ApprovalServiceInput & { message?: string | null; reason?: string | null },
+  ): Promise<ApprovalMutationOutcome> {
+    this.calls.push({ method: "sendBack", input });
+    return this.sendBackOutcome;
+  }
+
+  async dismiss(
+    input: ApprovalServiceInput & { reason?: string | null },
+  ): Promise<ApprovalMutationOutcome> {
+    this.calls.push({ method: "dismiss", input });
+    return this.dismissOutcome;
+  }
+
+  async list(tenantId: string): Promise<ApprovalPatchContext[]> {
+    return [...this.contexts.values()].filter((entry) => entry.tenantId === tenantId);
+  }
+
+  async get(
+    tenantId: string,
+    id: string,
+  ): Promise<ApprovalPatchContext | null> {
+    for (const entry of this.contexts.values()) {
+      if (
+        entry.tenantId === tenantId &&
+        (entry.id === id || entry.approvalId === id)
+      ) {
+        return entry;
+      }
+    }
+    return null;
+  }
+}
+
+class FakeVerifyService implements VerifyProdService {
+  readonly calls: Array<{ method: string; input: unknown }> = [];
+  pollOutcome: VerifyProdOutcome = { status: "not_found" };
+  stateOutcome: VerifyProdOutcome = { status: "not_found" };
+
+  async poll(input: {
+    tenantId: string;
+    patchId?: string | null;
+    failureId?: string | null;
+  }): Promise<VerifyProdOutcome> {
+    this.calls.push({ method: "poll", input });
+    return this.pollOutcome;
+  }
+
+  async getState(
+    tenantId: string,
+    patchId: string,
+  ): Promise<VerifyProdOutcome> {
+    this.calls.push({ method: "getState", input: { tenantId, patchId } });
+    return this.stateOutcome;
+  }
+}
+
+function harness() {
+  const approvals = new FakeApprovalService();
+  const verify = new FakeVerifyService();
+  const app = createApp({
+    auth: new FakeAuthService(),
+    artifacts: new ArtifactStore({ root: artifactsRoot }),
+    instances: instancesStub,
+    capture: captureStub,
+    approval: approvals,
+    verifyProd: verify,
+  });
+  return {
+    app,
+    approvals,
+    verify,
+    ownerHeaders: { cookie: `kintsugi_session=${TOKEN_OWNER}` },
+    memberHeaders: { cookie: `kintsugi_session=${TOKEN_MEMBER}` },
+    tenantBHeaders: { cookie: `kintsugi_session=${TOKEN_B}` },
+  };
+}
+
+function publishedOutcome(context: ApprovalPatchContext): ApprovalApproveOutcome {
+  return {
+    status: "published",
+    context,
+    publish: {
+      status: "published",
+      workflowId: "wf-42",
+      versionId: "v2",
+      publishedVersionId: "v2",
+      publishedAt: NOW,
+      publicationStatus: "published",
+    },
+    snapshotArtifactId: `snapshot-${PATCH_ID}`,
+    snapshotArtifactKey: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+    snapshotVersionId: "v1",
+  };
+}
+
+describe("approval HTTP routes", () => {
+  it("returns 401 without a session and 403 for member mutations", async () => {
+    const { app, approvals, ownerHeaders, memberHeaders } = harness();
+    const unauthorized = await app.request(`/api/patches/${PATCH_ID}/approve`, {
+      method: "POST",
+    });
+    expect(unauthorized.status).toBe(401);
+    expect(await unauthorized.json()).toEqual({ error: "unauthorized" });
+
+    const forbidden = await app.request(`/api/patches/${PATCH_ID}/approve`, {
+      method: "POST",
+      headers: memberHeaders,
+    });
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toEqual({ error: "forbidden" });
+    expect(approvals.calls).toHaveLength(0);
+
+    const memberQueue = await app.request("/api/approvals", {
+      headers: memberHeaders,
+    });
+    expect(memberQueue.status).toBe(200);
+    expect(ownerHeaders.cookie).toContain(TOKEN_OWNER);
+  });
+
+  it("approves and returns published snapshot/publish fields on aliases", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    const context = makeContext();
+    approvals.approveOutcome = publishedOutcome(context);
+    const response = await app.request(`/api/patches/${PATCH_ID}/approve`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      ok: true,
+      status: "published",
+      patch_status: "published",
+      failure_status: "published",
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
+      snapshot_artifact_key: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+      snapshot_artifact_id: `snapshot-${PATCH_ID}`,
+      snapshot_version_id: "v1",
+      published_version_id: "v2",
+      published_at: NOW,
+      publication_status: "published",
+      message: "patch published",
+    });
+    expect((body.patch as Record<string, unknown>).status).toBe("published");
+
+    const alias = await app.request(`/api/approvals/${APPROVAL_ID}/approve`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(alias.status).toBe(200);
+    expect(approvals.calls.map((call) => call.method)).toEqual([
+      "approve",
+      "approve",
+    ]);
+  });
+
+  it("returns 409 JSON with the n8n reason on publish conflict and leaves status unpublished", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    approvals.approveOutcome = {
+      status: "conflict",
+      code: "publish_conflict",
+      httpStatus: 409,
+      message: "workflow review pending (reason: review_pending)",
+      reason: "review_pending",
+      detail: "workflow review pending",
+      operation: "publish_workflow",
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      context: makeContext({ status: "patch_ready", failureStatus: "patched" }),
+    };
+    const response = await app.request(`/api/patches/${PATCH_ID}/approve`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      error: "publish_conflict",
+      reason: "review_pending",
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
+      patch_status: "patch_ready",
+      status: "patch_ready",
+    });
+    expect(String(body.message)).toContain("review_pending");
+    expect(String(body.message)).toContain("workflow review pending");
+  });
+
+  it("maps not-found, upstream, rollback, send-back, and dismiss outcomes", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    expect(
+      (
+        await app.request("/api/patches/not-a-uuid/approve", {
+          method: "POST",
+          headers: ownerHeaders,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await app.request(`/api/patches/${PATCH_ID}/approve`, {
+          method: "POST",
+          headers: ownerHeaders,
+        })
+      ).status,
+    ).toBe(404);
+
+    approvals.approveOutcome = {
+      status: "upstream_error",
+      code: "publish_failed",
+      message: "n8n unreachable",
+      httpStatus: 503,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+    };
+    const upstream = await app.request(`/api/patches/${PATCH_ID}/approve`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(upstream.status).toBe(502);
+    expect(await upstream.json()).toMatchObject({
+      error: "publish_failed",
+      message: "n8n unreachable",
+    });
+
+    approvals.rollbackOutcome = {
+      status: "rolled_back",
+      context: makeContext({
+        status: "rolled_back",
+        failureStatus: "rolled_back",
+        restoredVersionId: "v1",
+        publishedVersionId: "v1",
+        rolledBackAt: NOW,
+      }),
+      publish: {
+        status: "rolled_back",
+        workflowId: "wf-42",
+        restoredVersionId: "v1",
+        publishedVersionId: "v1",
+        rolledBackAt: NOW,
+        publicationStatus: "published",
+      },
+      snapshotArtifactKey: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+      snapshotVersionId: "v1",
+    };
+    const rollback = await app.request(`/api/patches/${PATCH_ID}/rollback`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(rollback.status).toBe(200);
+    expect(await rollback.json()).toMatchObject({
+      ok: true,
+      status: "rolled_back",
+      patch_status: "rolled_back",
+      failure_status: "rolled_back",
+      restored_version_id: "v1",
+      published_version_id: "v1",
+      rolled_back_at: NOW,
+    });
+
+    approvals.sendBackOutcome = {
+      status: "sent_back",
+      context: makeContext({ status: "sent_back", approvalStatus: "sent_back" }),
+    };
+    const sentBack = await app.request(
+      `/api/patches/${PATCH_ID}/request-changes`,
+      {
+        method: "POST",
+        headers: { ...ownerHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ message: "add a test" }),
+      },
+    );
+    expect(sentBack.status).toBe(200);
+    expect(await sentBack.json()).toMatchObject({
+      ok: true,
+      status: "sent_back",
+      patch_status: "sent_back",
+    });
+    const sendBackCall = approvals.calls.find((call) => call.method === "sendBack");
+    expect(sendBackCall?.input).toMatchObject({ message: "add a test" });
+
+    approvals.dismissOutcome = {
+      status: "dismissed",
+      context: makeContext({
+        status: "dismissed",
+        failureStatus: "dismissed",
+        approvalStatus: "dismissed",
+      }),
+    };
+    const dismissed = await app.request(`/api/approvals/${APPROVAL_ID}/dismiss`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(dismissed.status).toBe(200);
+    expect(await dismissed.json()).toMatchObject({
+      ok: true,
+      status: "dismissed",
+      patch_status: "dismissed",
+      failure_status: "dismissed",
+    });
+  });
+
+  it("lists the approval queue and resolves patch/approval detail with tenant isolation", async () => {
+    const { app, approvals, ownerHeaders, tenantBHeaders } = harness();
+    approvals.contexts.set(PATCH_ID, makeContext());
+    const list = await app.request("/api/approvals", { headers: ownerHeaders });
+    expect(list.status).toBe(200);
+    const body = (await list.json()) as Record<string, unknown>;
+    expect(body.ok).toBe(true);
+    expect(Array.isArray(body.approvals)).toBe(true);
+    expect(Array.isArray(body.queue)).toBe(true);
+    expect((body.approvals as Array<Record<string, unknown>>)[0]).toMatchObject({
+      id: APPROVAL_ID,
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
+      status: "published",
+      snapshot_artifact_key: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+      replay_outcome: "passed",
+    });
+
+    const byPatch = await app.request(`/api/patches/${PATCH_ID}`, {
+      headers: ownerHeaders,
+    });
+    expect(byPatch.status).toBe(200);
+    expect(await byPatch.json()).toMatchObject({
+      patch_id: PATCH_ID,
+      status: "published",
+    });
+    const byApproval = await app.request(`/api/approvals/${APPROVAL_ID}`, {
+      headers: ownerHeaders,
+    });
+    expect(byApproval.status).toBe(200);
+    const otherTenant = await app.request(`/api/patches/${PATCH_ID}`, {
+      headers: tenantBHeaders,
+    });
+    expect(otherTenant.status).toBe(404);
+    expect(
+      (await app.request(`/api/patches/${PATCH_ID}`, { headers: ownerHeaders }))
+        .status,
+    ).toBe(200);
+  });
+});
+
+function verifyContext(
+  overrides: Partial<VerifyProdContext> = {},
+): VerifyProdContext {
+  return {
+    ...makeContext(),
+    failureExecutionId: "exec-original",
+    failureCreatedAt: "2026-03-05T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("verify-prod HTTP routes", () => {
+  function verifiedOutcome(): VerifyProdOutcome {
+    const context = verifyContext({
+      status: "verified",
+      failureStatus: "verified",
+      verifiedAt: "2026-03-05T10:02:00.000Z",
+      verifiedExecutionId: "exec-new",
+      mttrMs: 3_720_000,
+    });
+    return {
+      status: "verified",
+      context,
+      verifiedAt: "2026-03-05T10:02:00.000Z",
+      verifiedExecutionId: "exec-new",
+      executionId: "exec-new",
+      mttrMs: 3_720_000,
+      mttrSeconds: 3720,
+      alreadyVerified: false,
+      message: "verified",
+    };
+  }
+
+  it("requires auth and returns verified/pending state shapes", async () => {
+    const { app, verify, ownerHeaders } = harness();
+    const unauthorized = await app.request(`/api/patches/${PATCH_ID}/verify`, {
+      method: "POST",
+    });
+    expect(unauthorized.status).toBe(401);
+
+    verify.pollOutcome = verifiedOutcome();
+    const verified = await app.request(`/api/patches/${PATCH_ID}/verify`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toMatchObject({
+      ok: true,
+      status: "verified",
+      patch_status: "verified",
+      failure_status: "verified",
+      verified: true,
+      execution_id: "exec-new",
+      verified_execution_id: "exec-new",
+      mttr_ms: 3_720_000,
+      mttr_seconds: 3720,
+      verified_at: "2026-03-05T10:02:00.000Z",
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
+    });
+
+    verify.pollOutcome = {
+      status: "pending",
+      context: verifyContext({ status: "published", failureStatus: "published" }),
+      expired: false,
+      message: "no successful post-publish execution yet",
+    };
+    const pending = await app.request(`/api/verify-prod/${PATCH_ID}`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(pending.status).toBe(200);
+    expect(await pending.json()).toMatchObject({
+      ok: true,
+      status: "pending",
+      patch_status: "published",
+      verified: false,
+      mttr_ms: null,
+      verified_at: null,
+    });
+
+    const bodyForm = await app.request("/api/verify-prod", {
+      method: "POST",
+      headers: { ...ownerHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ patch_id: PATCH_ID }),
+    });
+    expect(bodyForm.status).toBe(200);
+    expect(verify.calls[verify.calls.length - 1]?.input).toMatchObject({
+      tenantId: TENANT_A,
+      patchId: PATCH_ID,
+    });
+  });
+
+  it("maps not-found, conflict, upstream, and GET verification state", async () => {
+    const { app, verify, ownerHeaders } = harness();
+    verify.pollOutcome = { status: "not_found" };
+    expect(
+      (
+        await app.request(`/api/patches/${PATCH_ID}/verify`, {
+          method: "POST",
+          headers: ownerHeaders,
+        })
+      ).status,
+    ).toBe(404);
+
+    verify.pollOutcome = {
+      status: "conflict",
+      code: "invalid_status",
+      message: "patch is not published",
+      currentStatus: "patch_ready",
+      context: verifyContext({ status: "patch_ready", failureStatus: "patched" }),
+    };
+    const conflict = await app.request(`/api/patches/${PATCH_ID}/verify-poll`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({
+      error: "invalid_status",
+      message: "patch is not published",
+      patch_status: "patch_ready",
+    });
+
+    verify.pollOutcome = {
+      status: "upstream_error",
+      message: "n8n timeout",
+      detail: "timed out",
+      httpStatus: 504,
+    };
+    const upstream = await app.request(`/api/patches/${PATCH_ID}/verify`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(upstream.status).toBe(502);
+    expect(await upstream.json()).toMatchObject({
+      error: "verify_failed",
+      message: "n8n timeout",
+    });
+
+    verify.stateOutcome = verifiedOutcome();
+    const state = await app.request(`/api/patches/${PATCH_ID}/verification`, {
+      headers: ownerHeaders,
+    });
+    expect(state.status).toBe(200);
+    expect(await state.json()).toMatchObject({
+      status: "verified",
+      mttr_ms: 3_720_000,
+    });
+    expect(verify.calls[verify.calls.length - 1]).toMatchObject({
+      method: "getState",
+      input: { tenantId: TENANT_A, patchId: PATCH_ID },
+    });
+  });
+});

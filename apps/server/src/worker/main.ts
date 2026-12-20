@@ -13,8 +13,9 @@ import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
 import { createReplayRepository } from "../db/replay-repository.js";
 import { createInstanceRepository } from "../db/instance-repository.js";
+import { createVerifyProdRepository } from "../db/verify-prod-repository.js";
 import { createPool } from "../db/pool.js";
-import { createInstanceN8nClient } from "../n8n/index.js";
+import { createInstanceClientResolver } from "../n8n/index.js";
 import { createLLMPort } from "../llm/index.js";
 import {
   createCaptureService,
@@ -34,6 +35,7 @@ import {
   DEAD_LETTER_QUEUE,
   REPLAY_QUEUE,
   SKELETON_QUEUE,
+  VERIFY_PROD_QUEUE,
 } from "../queue/contracts.js";
 import {
   createReplayService,
@@ -44,10 +46,12 @@ import {
   type TestRunClientResolver,
 } from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
+import { createVerifyProdService } from "../verify-prod/index.js";
 import {
   createCaptureJobHandler,
   createConsumers,
   createReplayJobHandler,
+  createVerifyProdJobHandler,
 } from "./handlers/index.js";
 
 export interface WorkerHandle {
@@ -84,31 +88,10 @@ export async function startWorker(
   const encryption = loadEncryptionConfig(env);
   const artifacts = new ArtifactStore({ env });
   const captureRepository = createCaptureRepository(appPool);
-  const resolveInstanceClient = async ({
-    tenantId,
-    instanceId,
-  }: {
-    tenantId: string;
-    instanceId: string;
-  }) => {
-    const instance = await instances.findById(tenantId, instanceId);
-    if (
-      instance === null ||
-      instance.apiKeyEncrypted === null ||
-      instance.baseUrl === ""
-    ) {
-      return null;
-    }
-    return createInstanceN8nClient({
-      instance: {
-        id: instance.id,
-        tenantId: instance.tenantId,
-        baseUrl: instance.baseUrl,
-        apiKeyEncrypted: instance.apiKeyEncrypted,
-      },
-      encryption,
-    });
-  };
+  const resolveInstanceClient = createInstanceClientResolver({
+    repository: instances,
+    encryption,
+  });
   const resolveClient: CaptureClientResolver = (input) =>
     resolveInstanceClient(input);
   const artifactReader = createJsonArtifactReader(artifacts);
@@ -159,6 +142,12 @@ export async function startWorker(
     artifactReader,
   });
   const replayHandler = createReplayJobHandler(replayService);
+  const verifyProdService = createVerifyProdService({
+    repository: createVerifyProdRepository(appPool),
+    resolveClient: ({ tenantId, instanceId }) =>
+      resolveInstanceClient({ tenantId, instanceId }),
+  });
+  const verifyProdHandler = createVerifyProdJobHandler(verifyProdService);
 
   let stopPromise: Promise<void> | null = null;
   const stop = (): Promise<void> => {
@@ -178,6 +167,7 @@ export async function startWorker(
     for (const consumer of createConsumers(queue.store, {
       capture: captureHandler,
       replay: replayHandler,
+      verifyProd: verifyProdHandler,
     })) {
       await queue.boss.work(consumer.queue, consumer.options, consumer.handler);
     }
@@ -219,7 +209,7 @@ if (isMainModule()) {
       process.once("SIGINT", () => shutdown("SIGINT"));
       process.once("SIGTERM", () => shutdown("SIGTERM"));
       console.log(
-        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE}, ${REPLAY_QUEUE})`,
+        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE}, ${REPLAY_QUEUE}, ${VERIFY_PROD_QUEUE})`,
       );
     },
     (error: unknown) => {

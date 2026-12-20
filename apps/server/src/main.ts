@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createApprovalService } from "./approvals/index.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import { createAuthService } from "./auth/service.js";
 import {
@@ -13,15 +14,18 @@ import {
   createWebhookCaptureService,
 } from "./capture/index.js";
 import { loadServerConfig } from "./config.js";
+import { createApprovalRepository } from "./db/approval-repository.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
+import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
 import { createPool } from "./db/pool.js";
+import { createInstanceClientResolver } from "./n8n/index.js";
 import { createInstanceService } from "./instances/service.js";
 import { createFailureService } from "./failures/index.js";
 import { createLLMPort } from "./llm/index.js";
@@ -34,6 +38,10 @@ import {
   createReplayService,
 } from "./replay/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
+import {
+  createVerifyProdEnqueuer,
+  createVerifyProdService,
+} from "./verify-prod/index.js";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -45,9 +53,15 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
   const artifacts = new ArtifactStore({ env });
+  const encryption = loadEncryptionConfig(env);
+  const instanceRepository = createInstanceRepository(pool);
   const instances = createInstanceService({
-    repository: createInstanceRepository(pool),
-    encryption: loadEncryptionConfig(env),
+    repository: instanceRepository,
+    encryption,
+  });
+  const resolveInstanceClient = createInstanceClientResolver({
+    repository: instanceRepository,
+    encryption,
   });
   const queue = createJobQueue({
     databaseUrl: config.databaseUrl,
@@ -85,6 +99,19 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     artifactReader: createJsonArtifactReader(artifacts),
     enqueue: createReplayEnqueuer(queue),
   });
+  const approval = createApprovalService({
+    repository: createApprovalRepository(pool),
+    artifacts: {
+      store: (input) => artifacts.store(input),
+    },
+    artifactReader: createJsonArtifactReader(artifacts),
+    resolveClient: resolveInstanceClient,
+    enqueueVerify: createVerifyProdEnqueuer(queue),
+  });
+  const verifyProd = createVerifyProdService({
+    repository: createVerifyProdRepository(pool),
+    resolveClient: resolveInstanceClient,
+  });
   const app = createApp({
     auth,
     artifacts,
@@ -94,6 +121,8 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     diagnosis,
     patchPlanning,
     replay,
+    approval,
+    verifyProd,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

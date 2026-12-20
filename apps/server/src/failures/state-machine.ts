@@ -15,6 +15,8 @@ export const FAILURE_STATUSES: readonly FailureStatus[] = [
   "verifying",
   "verified",
   "awaiting_approval",
+  "published",
+  "rolled_back",
   "promoted",
   "failed",
   "flagged",
@@ -54,6 +56,12 @@ const EXPLICIT_OWNERS: Readonly<Record<string, FailureStage>> = {
   "verified->promoted": "promotion",
   "awaiting_approval->promoted": "approval",
   "awaiting_approval->rejected": "approval",
+  "patched->published": "approval",
+  "awaiting_approval->published": "approval",
+  "verified->published": "approval",
+  "published->verified": "verify",
+  "published->rolled_back": "revert",
+  "verified->rolled_back": "revert",
   "promoted->reverted": "revert",
 };
 
@@ -67,6 +75,8 @@ const ACTIVE_FAILURE_STATUSES = new Set<FailureStatus>([
   "verifying",
   "verified",
   "awaiting_approval",
+  "published",
+  "rolled_back",
   "promoted",
 ]);
 
@@ -79,6 +89,8 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
   if (key === "awaitingapproval" || key === "awaiting_approval") {
     return "awaiting_approval";
   }
+  if (key === "rolledback" || key === "rolled_back") return "rolled_back";
+  if (key === "published") return "published";
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
 }
 

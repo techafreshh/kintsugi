@@ -27,10 +27,15 @@ import { tenantScope } from "../tenant.js";
 const FAILURE_COLUMNS = `id, tenant_id, instance_id, workflow_id, execution_id,
   status, payload, error_message, artifact_key, payload_object_key, timeline,
   timeline_object_key, execution_object_key, workflow_object_key,
-  capture_completed_at, patch_refusal_reason, created_at, updated_at`;
+  capture_completed_at, patch_refusal_reason,
+  snapshot_artifact_key, snapshot_version_id, published_version_id,
+  published_at, rolled_back_at, restored_version_id, verified_at,
+  verified_execution_id, mttr_ms, created_at, updated_at`;
 
 const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, risk_level,
-  patch, created_at, updated_at`;
+  snapshot_artifact_key, snapshot_version_id, published_version_id,
+  published_at, rolled_back_at, restored_version_id, verified_at,
+  verified_execution_id, mttr_ms, patch, created_at, updated_at`;
 
 const AUDIT_COLUMNS = `id, tenant_id, actor, action, payload, created_at`;
 
@@ -118,6 +123,15 @@ function mapFailure(row: Record<string, unknown>): FailureRecord {
     payload: parseJson(row.payload, {}),
     captureCompletedAt: toNullableIso(row.capture_completed_at),
     patchRefusalReason: nullableString(row.patch_refusal_reason),
+    snapshotArtifactKey: nullableString(row.snapshot_artifact_key),
+    snapshotVersionId: nullableString(row.snapshot_version_id),
+    publishedVersionId: nullableString(row.published_version_id),
+    publishedAt: toNullableIso(row.published_at),
+    rolledBackAt: toNullableIso(row.rolled_back_at),
+    restoredVersionId: nullableString(row.restored_version_id),
+    verifiedAt: toNullableIso(row.verified_at),
+    verifiedExecutionId: nullableString(row.verified_execution_id),
+    mttrMs: toNullableNumber(row.mttr_ms),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
@@ -131,6 +145,15 @@ function mapPatch(row: Record<string, unknown>): FailurePatch {
     diagnosisId: nullableString(row.diagnosis_id),
     status: String(row.status ?? "proposed"),
     riskLevel: nullableString(row.risk_level),
+    snapshotArtifactKey: nullableString(row.snapshot_artifact_key),
+    snapshotVersionId: nullableString(row.snapshot_version_id),
+    publishedVersionId: nullableString(row.published_version_id),
+    publishedAt: toNullableIso(row.published_at),
+    rolledBackAt: toNullableIso(row.rolled_back_at),
+    restoredVersionId: nullableString(row.restored_version_id),
+    verifiedAt: toNullableIso(row.verified_at),
+    verifiedExecutionId: nullableString(row.verified_execution_id),
+    mttrMs: toNullableNumber(row.mttr_ms),
     patch: parseJson(row.patch, {}),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),

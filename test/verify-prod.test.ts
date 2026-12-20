@@ -1,0 +1,472 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeMttrMs,
+  createVerifyProdEnqueuer,
+  createVerifyProdJobProcessor,
+  createVerifyProdService,
+  isVerificationWindowExpired,
+  normalizeExecutionList,
+  parseVerifyProdJobData,
+  selectVerificationExecution,
+  type VerifyExecutionsClient,
+  type VerifyProdContext,
+  type VerifyProdRepository,
+  type VerifyRecordOutcome,
+  type VerifyVerifiedInput,
+} from "../apps/server/src/verify-prod/index.js";
+import { VERIFY_PROD_QUEUE, type JobQueue } from "../apps/server/src/queue/index.js";
+import { createVerifyProdJobHandler } from "../apps/server/src/worker/handlers/verify-prod.js";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const FAILURE_ID = "44444444-4444-4444-8444-444444444444";
+const PATCH_ID = "99999999-9999-4999-8999-999999999999";
+const INSTANCE_ID = "33333333-3333-4333-8333-333333333333";
+const WORKFLOW_ID = "wf-42";
+const NOW = "2026-03-05T12:00:00.000Z";
+
+function context(overrides: Partial<VerifyProdContext> = {}): VerifyProdContext {
+  return {
+    id: PATCH_ID,
+    tenantId: TENANT,
+    failureId: FAILURE_ID,
+    instanceId: INSTANCE_ID,
+    workflowId: WORKFLOW_ID,
+    status: "published",
+    failureStatus: "published",
+    patch: {},
+    failurePayload: {},
+    payloadObjectKey: null,
+    executionObjectKey: null,
+    workflowObjectKey: null,
+    snapshotArtifactKey: `tenant/${TENANT}/snapshot-${PATCH_ID}`,
+    snapshotVersionId: "v1",
+    publishedVersionId: "v2",
+    publishedAt: "2026-03-05T10:00:00.000Z",
+    rolledBackAt: null,
+    restoredVersionId: null,
+    verifiedAt: null,
+    verifiedExecutionId: null,
+    mttrMs: null,
+    failureExecutionId: "exec-failed-original",
+    failureCreatedAt: "2026-03-05T09:00:00.000Z",
+    createdAt: "2026-03-05T09:30:00.000Z",
+    updatedAt: "2026-03-05T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+class MemoryVerifyRepository implements VerifyProdRepository {
+  readonly contexts = new Map<string, VerifyProdContext>();
+  readonly marks: VerifyVerifiedInput[] = [];
+
+  add(entry: VerifyProdContext): void {
+    this.contexts.set(entry.id, entry);
+  }
+
+  async findContext(
+    tenantId: string,
+    patchId: string,
+  ): Promise<VerifyProdContext | null> {
+    const found = this.contexts.get(patchId);
+    return found === undefined || found.tenantId !== tenantId ? null : { ...found };
+  }
+
+  async findLatestForFailure(
+    tenantId: string,
+    failureId: string,
+  ): Promise<VerifyProdContext | null> {
+    for (const entry of this.contexts.values()) {
+      if (entry.tenantId === tenantId && entry.failureId === failureId) {
+        return { ...entry };
+      }
+    }
+    return null;
+  }
+
+  async markVerified(input: VerifyVerifiedInput): Promise<VerifyRecordOutcome> {
+    this.marks.push(input);
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined || current.tenantId !== input.tenantId) {
+      return { status: "not_found" };
+    }
+    if (current.status !== "published" && current.status !== "verified") {
+      return { status: "invalid_status", currentStatus: current.status };
+    }
+    const updated: VerifyProdContext = {
+      ...current,
+      status: "verified",
+      failureStatus: "verified",
+      verifiedAt: input.verifiedAt,
+      verifiedExecutionId: input.verifiedExecutionId,
+      mttrMs: input.mttrMs,
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
+}
+
+class FakeExecutionsClient implements VerifyExecutionsClient {
+  readonly calls: unknown[] = [];
+  responses: unknown[] = [];
+  errors: unknown[] = [];
+
+  async listExecutions(options?: unknown): Promise<unknown> {
+    this.calls.push(options);
+    const error = this.errors.shift();
+    if (error !== undefined) throw error;
+    return this.responses.shift() ?? { data: [] };
+  }
+}
+
+function harness(overrides: Partial<VerifyProdContext> = {}) {
+  const repository = new MemoryVerifyRepository();
+  repository.add(context(overrides));
+  const client = new FakeExecutionsClient();
+  const service = createVerifyProdService({
+    repository,
+    resolveClient: () => client,
+    now: () => NOW,
+  });
+  return { service, repository, client };
+}
+
+describe("verify-prod selection and MTTR rules", () => {
+  it("normalizes standard and aliased execution list payloads", () => {
+    expect(
+      normalizeExecutionList({
+        data: [
+          {
+            id: 7,
+            workflowId: "wf-42",
+            status: "SUCCESS",
+            startedAt: "2026-03-05T10:01:00.000Z",
+            stoppedAt: "2026-03-05T10:01:05.000Z",
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "7",
+        workflowId: "wf-42",
+        status: "success",
+        finished: null,
+        startedAt: "2026-03-05T10:01:00.000Z",
+        stoppedAt: "2026-03-05T10:01:05.000Z",
+      },
+    ]);
+    expect(normalizeExecutionList([{ id: "1", status: "error" }])).toHaveLength(1);
+    expect(
+      normalizeExecutionList({ executions: [{ id: "2", status: "success" }] }),
+    ).toHaveLength(1);
+    expect(normalizeExecutionList({ data: [{ status: "success" }] })).toEqual([]);
+  });
+
+  it("selects the earliest successful post-publish execution and ignores the original failure", () => {
+    const executions = normalizeExecutionList({
+      data: [
+        {
+          id: "exec-failed-original",
+          workflowId: "wf-42",
+          status: "success",
+          stoppedAt: "2026-03-05T10:00:10.000Z",
+        },
+        {
+          id: "old-success",
+          workflowId: "wf-42",
+          status: "success",
+          stoppedAt: "2026-03-05T09:00:00.000Z",
+        },
+        {
+          id: "post-late",
+          workflowId: "wf-42",
+          status: "success",
+          stoppedAt: "2026-03-05T10:05:00.000Z",
+        },
+        {
+          id: "post-early",
+          workflowId: "wf-42",
+          status: "success",
+          stoppedAt: "2026-03-05T10:02:00.000Z",
+        },
+        {
+          id: "post-failed",
+          workflowId: "wf-42",
+          status: "error",
+          stoppedAt: "2026-03-05T10:01:00.000Z",
+        },
+        {
+          id: "other-wf",
+          workflowId: "wf-other",
+          status: "success",
+          stoppedAt: "2026-03-05T10:00:30.000Z",
+        },
+      ],
+    });
+    const selected = selectVerificationExecution(executions, {
+      workflowId: "wf-42",
+      publishedAt: "2026-03-05T10:00:00.000Z",
+      failureExecutionId: "exec-failed-original",
+    });
+    expect(selected?.execution.id).toBe("post-early");
+    expect(selected?.verifiedAt).toBe("2026-03-05T10:02:00.000Z");
+
+    const olderOnly = selectVerificationExecution(
+      normalizeExecutionList([
+        { id: "old", status: "success", stoppedAt: "2026-03-05T08:00:00.000Z" },
+      ]),
+      { publishedAt: "2026-03-05T10:00:00.000Z" },
+    );
+    expect(olderOnly?.execution.id).toBe("old");
+  });
+
+  it("computes MTTR from failure creation with fallbacks and clamps at zero", () => {
+    expect(
+      computeMttrMs({
+        failureCreatedAt: "2026-03-05T09:00:00.000Z",
+        verifiedAt: "2026-03-05T10:02:00.000Z",
+      }),
+    ).toBe(3_720_000);
+    expect(
+      computeMttrMs({
+        failureCreatedAt: null,
+        publishedAt: "2026-03-05T10:00:00.000Z",
+        verifiedAt: "2026-03-05T10:02:00.000Z",
+      }),
+    ).toBe(120_000);
+    expect(
+      computeMttrMs({
+        failureCreatedAt: "2026-03-05T11:00:00.000Z",
+        verifiedAt: "2026-03-05T10:02:00.000Z",
+      }),
+    ).toBe(0);
+    expect(computeMttrMs({ verifiedAt: "bogus" })).toBe(0);
+  });
+
+  it("enforces the 24h verification window", () => {
+    expect(
+      isVerificationWindowExpired("2026-03-05T10:00:00.000Z", NOW),
+    ).toBe(false);
+    expect(
+      isVerificationWindowExpired("2026-03-04T11:59:59.000Z", NOW),
+    ).toBe(true);
+    expect(isVerificationWindowExpired(null, NOW)).toBe(false);
+  });
+});
+
+describe("verify-prod service", () => {
+
+  it("marks verified and records MTTR on the first successful post-publish execution", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({
+      data: [
+        {
+          id: "exec-failed-original",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T10:00:05.000Z",
+        },
+        {
+          id: "exec-new",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          startedAt: "2026-03-05T10:01:00.000Z",
+          stoppedAt: "2026-03-05T10:02:00.000Z",
+        },
+      ],
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("verified");
+    if (outcome.status !== "verified") return;
+    expect(outcome.verifiedExecutionId).toBe("exec-new");
+    expect(outcome.executionId).toBe("exec-new");
+    expect(outcome.mttrMs).toBe(3_720_000);
+    expect(outcome.mttrSeconds).toBe(3720);
+    expect(outcome.context.status).toBe("verified");
+    expect(outcome.context.failureStatus).toBe("verified");
+    expect(outcome.verifiedAt).toBe("2026-03-05T10:02:00.000Z");
+    expect(repository.marks).toHaveLength(1);
+    expect(repository.marks[0]).toMatchObject({
+      patchId: PATCH_ID,
+      verifiedExecutionId: "exec-new",
+      mttrMs: 3_720_000,
+    });
+    expect(client.calls[0]).toEqual({ workflowId: WORKFLOW_ID, status: "success" });
+  });
+
+  it("returns pending without changing status when no success exists yet", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({ data: [{ id: "exec-err", status: "error" }] });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("pending");
+    if (outcome.status !== "pending") return;
+    expect(outcome.expired).toBe(false);
+    expect(outcome.context.status).toBe("published");
+    expect(repository.marks).toHaveLength(0);
+  });
+
+  it("returns pending/expired after the 24h window without calling n8n", async () => {
+    const { service, client } = harness({
+      publishedAt: "2026-03-03T10:00:00.000Z",
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("pending");
+    if (outcome.status !== "pending") return;
+    expect(outcome.expired).toBe(true);
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it("falls back to unfiltered listExecutions when filtered queries are rejected", async () => {
+    const { service, repository, client } = harness();
+    client.errors.push(Object.assign(new Error("unsupported filter"), { status: 400 }));
+    client.responses.push({
+      data: [
+        {
+          id: "exec-fallback",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T10:05:00.000Z",
+        },
+      ],
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("verified");
+    expect(client.calls).toEqual([
+      { workflowId: WORKFLOW_ID, status: "success" },
+      undefined,
+    ]);
+    expect(repository.marks[0]?.verifiedExecutionId).toBe("exec-fallback");
+  });
+
+  it("rejects non-published patches and is idempotent once verified", async () => {
+    const notPublished = harness({ status: "patch_ready", failureStatus: "patched" });
+    const conflict = await notPublished.service.poll({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(conflict).toMatchObject({ status: "conflict", code: "invalid_status" });
+    expect(notPublished.client.calls).toHaveLength(0);
+
+    const verified = harness({
+      status: "verified",
+      failureStatus: "verified",
+      verifiedAt: "2026-03-05T10:02:00.000Z",
+      verifiedExecutionId: "exec-new",
+      mttrMs: 3_720_000,
+    });
+    const repeated = await verified.service.poll({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(repeated.status).toBe("verified");
+    if (repeated.status === "verified") {
+      expect(repeated.alreadyVerified).toBe(true);
+      expect(repeated.mttrMs).toBe(3_720_000);
+    }
+    expect(verified.client.calls).toHaveLength(0);
+    expect(verified.repository.marks).toHaveLength(0);
+  });
+
+  it("reads verification state through getState", async () => {
+    const pending = harness();
+    const state = await pending.service.getState(TENANT, PATCH_ID);
+    expect(state.status).toBe("pending");
+    const missing = await pending.service.getState(TENANT, FAILURE_ID);
+    expect(missing.status).toBe("not_found");
+  });
+});
+
+describe("verify-prod durable handler and enqueuer", () => {
+  it("parses camelCase and snake_case job data and rejects incomplete jobs", () => {
+    expect(
+      parseVerifyProdJobData({
+        tenant_id: TENANT,
+        patch_id: PATCH_ID,
+        failure_id: FAILURE_ID,
+        published_version_id: "v2",
+      }),
+    ).toEqual({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedVersionId: "v2",
+      publishedAt: null,
+    });
+    expect(() => parseVerifyProdJobData({ tenantId: TENANT })).toThrow(
+      /patchId or failureId/,
+    );
+    expect(() => parseVerifyProdJobData({ patchId: PATCH_ID })).toThrow(
+      /tenantId/,
+    );
+  });
+
+  it("processes jobs and delegates to the verify service", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({
+      data: [{ id: "exec-new", status: "success", stoppedAt: "2026-03-05T10:02:00.000Z" }],
+    });
+    const process = createVerifyProdJobProcessor(service);
+    const outcome = await process({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+    });
+    expect(outcome.status).toBe("verified");
+    expect(repository.marks).toHaveLength(1);
+
+    const handler = createVerifyProdJobHandler(service);
+    const calls: unknown[] = [];
+    const serviceStub = {
+      async poll(input: unknown) {
+        calls.push(input);
+        return { status: "pending" as const };
+      },
+      async getState() {
+        return { status: "not_found" as const };
+      },
+    };
+    const consumer = createVerifyProdJobHandler(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobHandler>[0],
+    );
+    await consumer([
+      {
+        data: { tenantId: TENANT, patchId: PATCH_ID },
+      } as never,
+    ]);
+    expect(calls).toEqual([
+      { tenantId: TENANT, patchId: PATCH_ID, failureId: null },
+    ]);
+    expect(handler).toBeTypeOf("function");
+  });
+
+  it("enqueues verify-prod jobs with an idempotency key", async () => {
+    const enqueued: Array<Record<string, unknown>> = [];
+    const queue = {
+      async start() {},
+      async enqueue(input: Record<string, unknown>) {
+        enqueued.push(input);
+        return "job-1";
+      },
+    } as unknown as JobQueue;
+    const enqueuer = createVerifyProdEnqueuer(queue);
+    await enqueuer.enqueue({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedVersionId: "v2",
+      publishedAt: NOW,
+    });
+    expect(enqueued).toHaveLength(1);
+    expect(enqueued[0]).toMatchObject({
+      queue: VERIFY_PROD_QUEUE,
+      stage: "verify-prod",
+      attempt: 0,
+      idempotencyKey: `${FAILURE_ID}:verify-prod:v2`,
+      data: {
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+        failureId: FAILURE_ID,
+        publishedVersionId: "v2",
+      },
+    });
+  });
+});
