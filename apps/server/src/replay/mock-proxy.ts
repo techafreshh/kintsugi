@@ -6,8 +6,7 @@
 import {
   Cassette,
   buildCassette,
-  hashBody,
-  normalizeMockRequest,
+  describeMockRequest,
   type CassetteEntry,
   type NormalizedMockRequest,
 } from "./cassettes.js";
@@ -165,52 +164,14 @@ function copyHeaders(value: unknown): Record<string, string> {
   return headers;
 }
 
-function fallbackFields(request: unknown): NormalizedMockRequest {
-  let source: UnknownRecord | null = isRecord(request) ? request : null;
-  if (
-    source !== null &&
-    isRecord(source.request) &&
-    typeof source.method !== "string" &&
-    source.url === undefined
-  ) {
-    source = source.request;
-  }
-  const rawMethod = source?.method ?? source?.httpMethod ?? source?.http_method;
-  const method = typeof rawMethod === "string" ? rawMethod.trim().toUpperCase() : "";
-  const rawUrl = source?.url ?? source?.uri ?? source?.href;
-  const url =
-    typeof rawUrl === "string"
-      ? rawUrl.trim()
-      : rawUrl instanceof URL
-        ? rawUrl.href.trim()
-        : isRecord(rawUrl) && typeof rawUrl.href === "string"
-          ? rawUrl.href.trim()
-          : "";
-  const rawHash = source?.bodyHash ?? source?.body_hash;
-  const body = source?.body ?? source?.requestBody ?? source?.request_body;
-  const bodyHash =
-    typeof rawHash === "string" && rawHash.trim() !== ""
-      ? rawHash.trim()
-      : hashBody(body);
-  return {
-    method,
-    url,
-    bodyHash,
-    body_hash: bodyHash,
-    key: `${method}:${url}:${bodyHash}`,
-    body,
-  };
-}
-
 export function createMockProxy(input?: unknown): MockProxy {
   const cassette = resolveCassette(input);
   const calls: MockProxyCall[] = [];
   const violationRecords: MockProxyViolation[] = [];
 
   function handle(request: unknown): MockProxyResponse {
-    const normalized = normalizeMockRequest(request);
-    const fields = normalized ?? fallbackFields(request);
-    const entry = normalized === null ? null : lookupEntry(cassette, normalized);
+    const { fields, matchable } = describeMockRequest(request);
+    const entry = matchable ? lookupEntry(cassette, fields) : null;
     if (entry !== null) {
       const status = responseStatus(entry.status);
       calls.push({

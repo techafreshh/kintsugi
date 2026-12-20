@@ -335,6 +335,8 @@ describe("replay domain contracts", () => {
       "service.ts",
       "enqueue.ts",
       "cassettes.ts",
+      "cassette-core.ts",
+      "cassette-extract.ts",
       "mock-proxy.ts",
       "index.ts",
     ];
@@ -343,7 +345,7 @@ describe("replay domain contracts", () => {
       expect(text).not.toMatch(/from\s+["'](?:hono|pg|pg-boss)/);
       expect(text).not.toMatch(/CREATE TABLE|SELECT .* FROM/i);
     }
-    for (const file of ["cassettes.ts", "mock-proxy.ts"]) {
+    for (const file of ["cassettes.ts", "cassette-core.ts", "cassette-extract.ts", "mock-proxy.ts"]) {
       const text = readFileSync(`apps/server/src/replay/${file}`, "utf8");
       expect(text).not.toMatch(
         /from\s+["'](?:node:)?(?:http|https|http2|net|tls|dgram|dns)["']/,

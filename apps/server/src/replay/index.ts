@@ -48,6 +48,7 @@ export {
   cassetteKey,
   createCassette,
   createCassetteFromExecution,
+  describeMockRequest,
   hashBody,
   hashRequestBody,
   lookupCassette,
@@ -55,6 +56,7 @@ export {
   normalizeMockRequest,
   type CassetteEntry,
   type MockHttpRequest,
+  type MockRequestDescription,
   type NormalizedMockRequest,
   type RecordedHttpExchange,
 } from "./cassettes.js";

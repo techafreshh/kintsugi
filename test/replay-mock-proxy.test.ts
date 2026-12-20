@@ -69,8 +69,29 @@ describe("cassette building and matching", () => {
       `POST:${INVOICE_URL}:H`,
     );
     expect(cassetteKey("POST", INVOICE_URL, expectedHash)).toBe(
+      `POST:${INVOICE_URL}:${hashBody(expectedHash)}`,
+    );
+    expect(cassetteKey("POST", INVOICE_URL, INVOICE_BODY, expectedHash)).toBe(
       `POST:${INVOICE_URL}:${expectedHash}`,
     );
+    expect(
+      cassetteKey("POST", INVOICE_URL, { method: "POST", url: INVOICE_URL, bodyHash: "H" }),
+    ).toBe(`POST:${INVOICE_URL}:H`);
+  });
+
+  it("hashes object bodies that merely contain a bodyHash field like match does", () => {
+    const bodyWithHashField = { bodyHash: "abc", amount: 1 };
+    const cassette = buildCassette([
+      {
+        request: { method: "POST", url: INVOICE_URL, body: bodyWithHashField },
+        response: { status: 201, body: { ok: true } },
+      },
+    ]);
+    const key = `POST:${INVOICE_URL}:${hashBody(bodyWithHashField)}`;
+    expect(cassetteKey("POST", INVOICE_URL, bodyWithHashField)).toBe(key);
+    expect(cassette.match({ method: "POST", url: INVOICE_URL, body: bodyWithHashField })).not.toBeNull();
+    expect(cassette.lookup("POST", INVOICE_URL, bodyWithHashField)).not.toBeNull();
+    expect(matchCassette(cassette, "POST", INVOICE_URL, bodyWithHashField)).not.toBeNull();
   });
 
   it("builds an indexed cassette from nested, flat, and wrapped exchanges", () => {
@@ -413,11 +434,20 @@ describe("mock HTTP proxy", () => {
     expect(handler.violations).toBe(0);
     expect(handler.logs).toHaveLength(1);
   });
+
+  it("uses shared request field normalization on the proxy path", () => {
+    const proxy = createMockProxy(invoiceCassette());
+    expect(proxy.handle({ verb: "POST", url: INVOICE_URL, body: INVOICE_BODY }).status).toBe(201);
+    expect(
+      proxy.handle({ method: "POST", url: INVOICE_URL, requestBodyHash: INVOICE_HASH }).status,
+    ).toBe(201);
+    expect(proxy.mockedCalls).toBe(2);
+  });
 });
 
 describe("mock proxy module purity", () => {
   it("has no network, framework, or SQL imports and no live fetch calls", () => {
-    for (const file of ["cassettes.ts", "mock-proxy.ts"]) {
+    for (const file of ["cassettes.ts", "cassette-core.ts", "cassette-extract.ts", "mock-proxy.ts"]) {
       const source = readFileSync(`apps/server/src/replay/${file}`, "utf8");
       expect(source).not.toMatch(
         /from\s+["'](?:node:)?(?:http|https|http2|net|tls|dgram|dns)["']/,
