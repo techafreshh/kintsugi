@@ -10,6 +10,7 @@ import {
   type ReplayAssertion,
 } from "./assertions.js";
 import { createReplayReporter } from "./persist.js";
+import { checkTestRunPreflight } from "./test-run-workflow.js";
 import {
   normalizeReplayStrategy,
   resolveReplayStrategyPort,
@@ -222,6 +223,16 @@ export function createReplayService(options: ReplayServiceOptions): ReplayServic
         : { status: "invalid_strategy" };
     }
 
+    if (selection.strategy === "test-run") {
+      const preflight = await checkTestRunPreflight(
+        { patch: context.patch, patchContext: context },
+        artifactReader,
+      );
+      if (preflight.resolved && !preflight.ok) {
+        return { status: "evaluation_trigger_missing" };
+      }
+    }
+
     const startedAt = nowIso(clock);
     const assertions = assertionResult.assertions;
     const replay = await repository.insertQueuedReplay({
@@ -315,6 +326,8 @@ export function createReplayService(options: ReplayServiceOptions): ReplayServic
         patchId: parsed.patchId,
         failureId: existing.failureId ?? parsed.failureId,
         runnerType: strategyName,
+        instanceId: context?.instanceId ?? null,
+        workflowId: context?.workflowId ?? null,
         patch: context?.patch ?? null,
         assertions: existing.assertions,
         startedAt,

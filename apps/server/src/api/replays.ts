@@ -119,6 +119,15 @@ export function registerReplayRoutes(
     if (outcome.status === "approval_required") {
       return c.json({ error: "approval_required" }, 409);
     }
+    if (outcome.status === "evaluation_trigger_missing") {
+      return c.json(
+        {
+          error: "evaluation_trigger_missing",
+          detail: "workflow has no configured evaluation trigger",
+        },
+        409,
+      );
+    }
     if (outcome.status === "invalid_request" || outcome.status === "invalid_strategy") {
       return c.json(
         outcome.status === "invalid_request" && outcome.error !== undefined

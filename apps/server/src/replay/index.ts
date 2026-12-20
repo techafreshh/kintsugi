@@ -111,6 +111,31 @@ export {
   type RunnerStrategyOptions,
 } from "./runner-strategy.js";
 export { createReplayEnqueuer } from "./enqueue.js";
+export {
+  checkTestRunPreflight,
+  hasEvaluationTrigger,
+  resolveTestRunWorkflow,
+  type ResolvedTestRunWorkflow,
+  type TestRunPreflight,
+  type TestRunWorkflowInput,
+} from "./test-run-workflow.js";
+export {
+  deriveTestRunOutcome,
+  isTerminalTestRun,
+  normalizeTestRunRecord,
+} from "./test-run-normalize.js";
+export {
+  mapTestRunReport,
+  testRunErrorExecution,
+  type TestRunErrorDetails,
+} from "./test-run-report.js";
+export {
+  createTestRunStrategy,
+  type TestRunClientResolver,
+  type TestRunClientResolverInput,
+  type TestRunN8nClient,
+  type TestRunStrategyOptions,
+} from "./test-run-strategy.js";
 export { canonicalJson as canonicalRunnerJson } from "./runner-token.js";
 export type {
   ReplayArtifactInput,

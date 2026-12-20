@@ -2,6 +2,7 @@
 export {
   N8nClient,
   type GetExecutionOptions,
+  type ListTestRunsOptions,
   type N8nClientConfig,
   type WorkflowHistoryOptions,
   type WriteOptions,
@@ -27,10 +28,13 @@ export {
 } from "./retry.js";
 export {
   PUBLICATION_STATUSES,
+  TEST_RUN_STATUSES,
   executionSchema,
   publicationStatusSchema,
   publishWorkflowInputSchema,
   publishWorkflowResultSchema,
+  testRunSchema,
+  testRunsListSchema,
   workflowHistorySchema,
   workflowSchema,
   workflowVersionSchema,
@@ -39,6 +43,8 @@ export {
   type PublishWorkflowBody,
   type PublishWorkflowInput,
   type PublishWorkflowResult,
+  type TestRun,
+  type TestRunsList,
   type Workflow,
   type WorkflowHistory,
   type WorkflowHistoryEntry,

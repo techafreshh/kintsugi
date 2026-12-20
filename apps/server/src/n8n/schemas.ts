@@ -146,3 +146,50 @@ export const publishWorkflowResultSchema = z.looseObject({
 export type PublishWorkflowResult = z.infer<
   typeof publishWorkflowResultSchema
 >;
+
+export const TEST_RUN_STATUSES = [
+  "new",
+  "running",
+  "completed",
+  "error",
+  "cancelled",
+] as const;
+
+/**
+ * Tolerant evaluation test-run response: real n8n returns identity/status
+ * fields, while minimal fakes may return only `{id, status}` or a direct
+ * replay report, so every field stays optional and unknown fields survive.
+ */
+export const testRunSchema = z.looseObject({
+  id: idSchema.optional(),
+  workflowId: idSchema.optional(),
+  status: z.string().optional(),
+  state: z.string().optional(),
+  outcome: z.string().optional(),
+  finalResult: z.string().nullable().optional(),
+  result: z.unknown().optional(),
+  passed: z.boolean().optional(),
+  ok: z.boolean().optional(),
+  success: z.boolean().optional(),
+  assertions: z.array(z.unknown()).optional(),
+  metrics: z.unknown().optional(),
+  errorCode: z.string().nullable().optional(),
+  error_code: z.string().nullable().optional(),
+  errorDetails: z.unknown().optional(),
+  error_details: z.unknown().optional(),
+  testCaseCount: z.number().optional(),
+  runAt: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  completedAt: z.string().nullable().optional(),
+});
+
+export type TestRun = z.infer<typeof testRunSchema>;
+
+/** `GET /api/v1/workflows/{id}/test-runs` collection response. */
+export const testRunsListSchema = z.looseObject({
+  data: z.array(testRunSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export type TestRunsList = z.infer<typeof testRunsListSchema>;

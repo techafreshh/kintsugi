@@ -132,6 +132,7 @@ function createDefaultReplayService(artifacts: ArtifactStore): ReplayService {
     artifacts: {
       store: (input) => artifacts.store(input),
     },
+    artifactReader: createJsonArtifactReader(artifacts),
     enqueue: createReplayEnqueuer(queue),
   });
 }

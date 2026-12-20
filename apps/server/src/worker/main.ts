@@ -39,7 +39,9 @@ import {
   createReplayService,
   createRunnerClient,
   createRunnerStrategies,
+  createTestRunStrategy,
   loadRunnerClientConfig,
+  type TestRunClientResolver,
 } from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
 import {
@@ -82,9 +84,12 @@ export async function startWorker(
   const encryption = loadEncryptionConfig(env);
   const artifacts = new ArtifactStore({ env });
   const captureRepository = createCaptureRepository(appPool);
-  const resolveClient: CaptureClientResolver = async ({
+  const resolveInstanceClient = async ({
     tenantId,
     instanceId,
+  }: {
+    tenantId: string;
+    instanceId: string;
   }) => {
     const instance = await instances.findById(tenantId, instanceId);
     if (
@@ -104,6 +109,9 @@ export async function startWorker(
       encryption,
     });
   };
+  const resolveClient: CaptureClientResolver = (input) =>
+    resolveInstanceClient(input);
+  const artifactReader = createJsonArtifactReader(artifacts);
   const captureService = createCaptureService({
     repository: captureRepository,
     artifacts,
@@ -111,23 +119,33 @@ export async function startWorker(
   });
   const diagnosisService = createLlmDiagnosisService({
     repository: createDiagnosisRepository(appPool),
-    artifactReader: createJsonArtifactReader(artifacts),
+    artifactReader,
     llm: createLLMPort(env),
     traces: createLlmTraceRepository(appPool),
   });
   const patchPlanningService = createPatchPlanService({
     repository: createPatchPlanRepository(appPool),
-    artifactReader: createJsonArtifactReader(artifacts),
+    artifactReader,
   });
   const captureHandler = createCaptureJobHandler(
     captureService,
     diagnosisService,
     patchPlanningService,
   );
-  const artifactReader = createJsonArtifactReader(artifacts);
+  const resolveTestRunClient: TestRunClientResolver = async ({
+    tenantId,
+    instanceId,
+  }) => {
+    if (typeof instanceId !== "string" || instanceId.trim() === "") return null;
+    return resolveInstanceClient({ tenantId, instanceId });
+  };
+  const testRunStrategy = createTestRunStrategy({
+    resolveClient: resolveTestRunClient,
+    artifactReader,
+  });
   const runnerConfig = loadRunnerClientConfig(env);
   const runnerStrategies = runnerConfig.url === ""
-    ? undefined
+    ? []
     : createRunnerStrategies({
         client: createRunnerClient({ env }),
         artifactReader,
@@ -137,9 +155,8 @@ export async function startWorker(
     artifacts: {
       store: (input) => artifacts.store(input),
     },
-    ...(runnerStrategies === undefined
-      ? {}
-      : { strategies: runnerStrategies, artifactReader }),
+    strategies: [testRunStrategy, ...runnerStrategies],
+    artifactReader,
   });
   const replayHandler = createReplayJobHandler(replayService);
 

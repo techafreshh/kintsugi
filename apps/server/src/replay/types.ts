@@ -30,6 +30,8 @@ export interface ReplayPatchContext {
   id: string;
   tenantId: string;
   failureId: string | null;
+  instanceId?: string | null;
+  workflowId?: string | null;
   status: string;
   approved: boolean;
   failureStatus: string | null;
@@ -132,6 +134,7 @@ export type ReplayRequestOutcome =
   | { status: "not_found" }
   | { status: "invalid_request"; error?: string }
   | { status: "invalid_strategy" }
+  | { status: "evaluation_trigger_missing" }
   | { status: "invalid_status"; currentStatus: string }
   | { status: "approval_required" }
   | { status: "enqueue_failed" };
