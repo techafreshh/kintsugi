@@ -29,11 +29,27 @@ function firstNonBlank(env: NodeJS.ProcessEnv, keys: readonly string[]): string 
   return "";
 }
 
-/** True when KINTSUGI_MOCK_LLM enables the mock (truthy token or scenario name). */
+const VALID_SCENARIO_TOKENS = new Set([
+  "valid",
+  "schema-drift",
+  "transient-429",
+  "human-broke-it",
+]);
+const INVALID_JSON_TOKENS = new Set([
+  "invalid-json",
+  "malformed-json",
+  "bad-json",
+  "not-json",
+  "parse-error",
+]);
+const MISSING_ROOT_TOKENS = new Set(["missing-root", "missing-root-cause"]);
+
+/** True when KINTSUGI_MOCK_LLM enables the mock (explicit truthy or known scenario). */
 export function isMockLLMEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = trimmed(env.KINTSUGI_MOCK_LLM).toLowerCase();
-  if (raw === "" || OFF_VALUES.has(raw)) return false;
-  return true;
+  if (raw === "") return false;
+  if (TRUTHY_VALUES.has(raw)) return true;
+  return isKnownMockScenarioToken(raw);
 }
 
 function normalizeScenarioToken(raw: string): string {
@@ -42,6 +58,16 @@ function normalizeScenarioToken(raw: string): string {
     .toLowerCase()
     .replace(/[_\s]+/g, "-")
     .replace(/-+/g, "-");
+}
+
+/** True only for explicit recognized scenario names (never arbitrary text). */
+export function isKnownMockScenarioToken(raw: string): boolean {
+  const token = normalizeScenarioToken(raw);
+  return (
+    VALID_SCENARIO_TOKENS.has(token) ||
+    INVALID_JSON_TOKENS.has(token) ||
+    MISSING_ROOT_TOKENS.has(token)
+  );
 }
 
 /** Normalizes scenario aliases; unknown tokens fall back to the valid fixture. */

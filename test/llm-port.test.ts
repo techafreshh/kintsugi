@@ -79,6 +79,32 @@ describe("LLM port selection", () => {
     );
     expect(openrouter.resolveModel()).toBe("model-reason");
   });
+
+  it("treats unrecognized KINTSUGI_MOCK_LLM values as off so configured providers win", () => {
+    for (const value of ["none", "disable", "disabled", "null", "typo", "nope"]) {
+      expect(isMockLLMEnabled(env({ KINTSUGI_MOCK_LLM: value }))).toBe(false);
+      expect(
+        createLLMPort(
+          env({
+            KINTSUGI_MOCK_LLM: value,
+            LLM_PROVIDER: "openrouter",
+            OPENROUTER_API_KEY: "test-key",
+          }),
+        ),
+      ).toBeInstanceOf(OpenRouterLLM);
+    }
+    expect(createLLMPort(env({ KINTSUGI_MOCK_LLM: "none" }))).toBeInstanceOf(OffLLM);
+    for (const value of [
+      "missing-root-cause",
+      "missing_root_cause",
+      "schema-drift",
+      "invalid_json",
+      "human-broke-it",
+    ]) {
+      expect(isMockLLMEnabled(env({ KINTSUGI_MOCK_LLM: value }))).toBe(true);
+      expect(createLLMPort(env({ KINTSUGI_MOCK_LLM: value }))).toBeInstanceOf(MockLLM);
+    }
+  });
 });
 
 describe("mock LLM scenarios and schema", () => {

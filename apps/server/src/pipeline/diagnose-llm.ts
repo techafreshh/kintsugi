@@ -67,17 +67,23 @@ function pointerKey(pointer: EvidencePointer): string {
   return `${pointer.kind}|${pointer.node ?? ""}|${pointer.path}|${pointer.quote}`;
 }
 
-function resolutionKeys(collected: readonly EvidencePointer[]): Set<string> {
-  const keys = new Set<string>();
-  for (const pointer of collected) {
-    const normalized = normalizePointer(pointer);
-    keys.add(pointerKey(normalized));
-    const redacted = redactJson(normalized);
+function resolutionMap(
+  candidates: ReadonlyArray<{
+    prompt: EvidencePointer;
+    collected: EvidencePointer;
+  }>,
+): Map<string, EvidencePointer> {
+  const map = new Map<string, EvidencePointer>();
+  for (const candidate of candidates) {
+    const collected = normalizePointer(candidate.collected);
+    map.set(pointerKey(collected), collected);
+    map.set(pointerKey(normalizePointer(candidate.prompt)), collected);
+    const redacted = redactJson(collected);
     if (typeof redacted === "object" && redacted !== null) {
-      keys.add(pointerKey(normalizePointer(redacted as EvidencePointer)));
+      map.set(pointerKey(normalizePointer(redacted as EvidencePointer)), collected);
     }
   }
-  return keys;
+  return map;
 }
 
 async function safeRecordTrace(
@@ -185,15 +191,17 @@ export function createLlmDiagnosisAdvisor(
       }
       const verdict = parsed.verdict;
 
-      const resolution = resolutionKeys(collected);
+      const resolution = resolutionMap(built.evidence);
       const unresolved: EvidencePointer[] = [];
       const resolvedEvidence: EvidencePointer[] = [];
       for (const candidate of verdict.evidence) {
         const normalized = normalizePointer(candidate);
-        if (!resolution.has(pointerKey(normalized))) {
+        const resolved = resolution.get(pointerKey(normalized));
+        if (resolved === undefined) {
           unresolved.push(normalized);
+        } else {
+          resolvedEvidence.push(resolved);
         }
-        resolvedEvidence.push(normalized);
       }
       if (unresolved.length > 0) {
         const message = `unresolved_evidence: ${unresolved

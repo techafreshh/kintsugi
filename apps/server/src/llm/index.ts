@@ -9,6 +9,7 @@ export {
 export {
   MockLLM,
   extractPromptData,
+  isKnownMockScenarioToken,
   isMockLLMEnabled,
   normalizeMockScenario,
   resolveMockRawOverride,
@@ -32,6 +33,7 @@ export {
   wrapInData,
   type LlmDiagnosisPromptInput,
   type LlmDiagnosisPromptResult,
+  type PromptEvidenceCandidate,
   type PromptFailureContext,
 } from "./prompts.js";
 export {
