@@ -133,17 +133,16 @@ export function rewriteHttpUrl(value: unknown, proxyBase: string): unknown {
   return value;
 }
 
-function rewriteNodeParameters(value: unknown, proxyBase: string): unknown {
-  if (Array.isArray(value)) return value.map((entry) => rewriteNodeParameters(entry, proxyBase));
-  if (!isRecord(value)) return value;
+const REQUEST_URL_PARAMETER_KEYS = new Set(["url", "requesturl", "uri", "endpoint"]);
+
+function rewriteRequestUrlParameters(parameters: UnknownRecord, proxyBase: string): UnknownRecord {
   const copy: UnknownRecord = {};
-  for (const [key, entry] of Object.entries(value)) {
+  for (const [key, entry] of Object.entries(parameters)) {
     const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (normalized === "url" || normalized === "requesturl" || normalized === "uri" || normalized === "endpoint") {
-      copy[key] = typeof entry === "string" ? rewriteHttpUrl(entry, proxyBase) : rewriteNodeParameters(entry, proxyBase);
-    } else {
-      copy[key] = rewriteNodeParameters(entry, proxyBase);
-    }
+    copy[key] =
+      REQUEST_URL_PARAMETER_KEYS.has(normalized) && typeof entry === "string"
+        ? rewriteHttpUrl(entry, proxyBase)
+        : entry;
   }
   return copy;
 }
@@ -159,7 +158,7 @@ export function rewriteWorkflowHttpUrls(
       if (!isRecord(node) || !isHttpNode(node)) return node;
       const rewritten: UnknownRecord = { ...node };
       if (isRecord(node.parameters)) {
-        rewritten.parameters = rewriteNodeParameters(node.parameters, proxyBase);
+        rewritten.parameters = rewriteRequestUrlParameters(node.parameters, proxyBase);
       }
       return rewritten;
     }),
