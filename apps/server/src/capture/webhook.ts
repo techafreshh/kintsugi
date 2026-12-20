@@ -6,11 +6,11 @@
  * SQL-free: persistence, artifacts, and enqueue arrive through ports.
  */
 import { randomUUID } from "node:crypto";
-import { buildArtifactKey } from "../artifacts/keys.js";
 import {
   loadHookCaptureSettings,
   type HookCaptureSettings,
 } from "./config.js";
+import { intakeCapture } from "./intake.js";
 
 export interface CaptureHookInstance {
   id: string;
@@ -279,56 +279,22 @@ export function createWebhookCaptureService(
       const executionId = extractExecutionId(parsed);
       if (executionId === null) return { status: "invalid_request" };
 
-      const failureId = generateId();
-      const artifactKey = buildArtifactKey(instance.tenantId, failureId);
       const workflowId = extractWorkflowId(parsed);
       const errorMessage = extractErrorMessage(parsed);
-      const claim = await repository.claim({
-        failureId,
-        tenantId: instance.tenantId,
-        instanceId: instance.id,
-        executionId,
-        artifactKey,
-        payload: parsed,
-        workflowId,
-        errorMessage,
-      });
-      if (!claim.created) {
-        return { status: "ok", failureId: claim.failureId, created: false };
-      }
-
-      const job: CaptureJob = {
-        failureId: claim.failureId,
-        tenantId: instance.tenantId,
-        instanceId: instance.id,
-        executionId,
-        artifactId: claim.failureId,
-        artifactKey,
-        ...(workflowId === null ? {} : { workflowId }),
-      };
-      try {
-        artifacts.store({
+      const intake = await intakeCapture(
+        { repository, artifacts, enqueue },
+        {
           tenantId: instance.tenantId,
-          id: claim.failureId,
-          data: input.rawBody,
-          contentType: "application/json",
-        });
-        await enqueue.enqueue(job);
-      } catch (error) {
-        try {
-          artifacts.delete(instance.tenantId, claim.failureId);
-        } catch {
-          // Best-effort compensation; keep the original failure.
-        }
-        try {
-          await repository.deleteFailure(instance.tenantId, claim.failureId);
-        } catch {
-          // Best-effort compensation; keep the original failure.
-        }
-        throw error;
-      }
-
-      return { status: "ok", failureId: claim.failureId, created: true };
+          instanceId: instance.id,
+          executionId,
+          rawBody: input.rawBody,
+          payload: parsed,
+          workflowId,
+          errorMessage,
+          generateId,
+        },
+      );
+      return { status: "ok", failureId: intake.failureId, created: intake.created };
     },
   };
 }
