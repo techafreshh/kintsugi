@@ -111,6 +111,8 @@ describe("public docs route and feature contracts", () => {
     expect(quickstart).toContain("Send to Kintsugi");
     expect(quickstart).toContain("x-kintsugi-secret");
     expect(quickstart).toContain("Send test failure");
+    expect(quickstart).toContain("Each click creates a new synthetic failure.");
+    expect(quickstart).not.toContain("idempotent and reuses");
     expect(quickstart).toContain('from "@/components/ui/card"');
     expect(quickstart).toContain('from "@/components/ui/button"');
     expect(quickstart).toContain('from "@/components/ui/badge"');
@@ -127,6 +129,8 @@ describe("public docs route and feature contracts", () => {
     expect(page).toContain("#architecture");
     expect(page).toContain("#environment-variables");
     expect(page).toContain("font-serif");
+    expect(page).toContain("Steps 2 and 5 link to the matching surface");
+    expect(page).not.toContain("Each step links");
     expect(page).toContain("<article");
     expect(page).toContain("min-w-0");
     expect(page).not.toMatch(

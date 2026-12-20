@@ -169,6 +169,9 @@ describe("public landing route and feature contracts", () => {
     expect(landing).toContain('from "@/components/ui/badge"');
     expect(landing).toContain("min-w-0");
     expect(landing).toContain("flex-wrap");
+    expect(landing).toContain("Benchmark (coming soon)");
+    expect(landing).not.toContain("benchmark route");
+    expect(landing).not.toContain("Open benchmark");
     expect(landing).not.toMatch(
       /\b(AppShell|AuthGate|AuthProvider|TenantContext)\b/,
     );
