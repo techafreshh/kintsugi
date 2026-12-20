@@ -41,6 +41,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `badge`, `alert`, `skeleton`, and `scroll-area` primitives for the
     `/app/instances` and `/instances` screens and onboarding wizard; no new
     installs, registry components, or token changes.
+  - issue #108: reused the existing `card`, `table`, `button`, `badge`,
+    `alert`, and `skeleton` primitives for the `/app/audit` and `/audit` audit
+    log screen and server-backed verify-chain action; no new installs,
+    registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
