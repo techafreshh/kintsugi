@@ -3,8 +3,12 @@
  * report fields with legacy `result` fallbacks, reused by replay routes and
  * failure detail responses.
  */
-import { normalizeReplayAssertions } from "../replay/assertions.js";
+import {
+  normalizeReplayAssertions,
+  type ReplayAssertion,
+} from "../replay/assertions.js";
 import { normalizeReplayOutcome } from "../replay/report.js";
+import { redactJson } from "../security/redact.js";
 import type { FailureReplay } from "../failures/types.js";
 import type { ReplayRecord } from "../replay/types.js";
 
@@ -43,7 +47,12 @@ export function serializeReplay(
   const resultRecord: UnknownRecord = isRecord(rawResult) ? rawResult : {};
 
   const assertionsValue = record.assertions ?? resultRecord.assertions;
-  const assertions = normalizeReplayAssertions(assertionsValue);
+  const redactedAssertions = redactJson(
+    normalizeReplayAssertions(assertionsValue),
+  );
+  const assertions: ReplayAssertion[] = Array.isArray(redactedAssertions)
+    ? (redactedAssertions as ReplayAssertion[])
+    : [];
 
   const rawOutcome = record.outcome ?? resultRecord.outcome;
   let outcome = normalizeReplayOutcome(rawOutcome);
@@ -113,7 +122,10 @@ export function serializeReplay(
     duration_ms: durationMs,
     started_at: startedAt,
     completed_at: completedAt,
-    result: rawResult,
+    result:
+      rawResult === undefined || rawResult === null
+        ? rawResult
+        : redactJson(rawResult),
     created_at: stringOrNull(record.createdAt),
   };
 }

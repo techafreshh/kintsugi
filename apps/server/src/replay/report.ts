@@ -3,7 +3,7 @@
  * builder accepting camel/snake aliases, and redacted log serialization.
  * Framework-, SQL-, and filesystem-free.
  */
-import { redactJson } from "../security/redact.js";
+import { redactJson, redactText } from "../security/redact.js";
 import {
   evaluateReplayAssertions,
   normalizeReplayAssertions,
@@ -197,6 +197,13 @@ export function buildReplayReport(
     firstDefined(record, ["assertions"]),
   );
   const outcome = deriveReplayOutcome(record);
+  const redactedAssertions = redactJson(evaluation.assertions);
+  const assertions: ReplayAssertion[] = Array.isArray(redactedAssertions)
+    ? (redactedAssertions as ReplayAssertion[])
+    : [];
+  const failedNames = assertions
+    .filter((assertion) => !assertion.passed)
+    .map((assertion) => assertion.name);
   const now = nowIso(options);
   const runnerType =
     firstText(record, ["runnerType", "runner_type", "strategy"]) ??
@@ -220,14 +227,19 @@ export function buildReplayReport(
     null;
   const logsValue = firstDefined(record, ["logs"]);
   const logs = logsValue === undefined ? undefined : redactJson(logsValue);
-  const error = errorText(firstDefined(record, ["error", "error_message", "errorMessage"]));
+  const rawError = errorText(
+    firstDefined(record, ["error", "error_message", "errorMessage"]),
+  );
+  const redactedError = rawError === null ? null : redactText(rawError);
+  const error =
+    redactedError === null || redactedError.trim() === "" ? null : redactedError;
   const report: ReplayReport = {
     runnerType,
     runner_type: runnerType,
     outcome,
-    assertions: evaluation.assertions,
-    failedAssertions: evaluation.failedNames,
-    failed_assertions: evaluation.failedNames,
+    assertions,
+    failedAssertions: failedNames,
+    failed_assertions: failedNames,
     mockedCalls,
     mocked_calls: mockedCalls,
     violations,
