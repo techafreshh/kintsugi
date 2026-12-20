@@ -131,7 +131,7 @@ export function OneTimeCredentials({
             Copy hook URL
           </Button>
         </div>
-        <code className="block min-w-0 break-all whitespace-pre-wrap rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground">
+        <code translate="no" className="block min-w-0 break-all whitespace-pre-wrap rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground">
           {credentials.hookUrl}
         </code>
       </section>
@@ -152,7 +152,7 @@ export function OneTimeCredentials({
             Copy webhook secret
           </Button>
         </div>
-        <code className="block min-w-0 break-all whitespace-pre-wrap rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground">
+        <code translate="no" className="block min-w-0 break-all whitespace-pre-wrap rounded-md border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground">
           {credentials.webhookSecret}
         </code>
       </section>
@@ -230,7 +230,7 @@ export function OneTimeCredentials({
             <AlertDescription>
               <p className="break-words text-pretty">
                 The API returned failure id{" "}
-                <code className="break-all font-mono text-xs text-foreground">
+                <code translate="no" className="break-all font-mono text-xs text-foreground">
                   {testState.failureId}
                 </code>
                 {testState.created

@@ -17,7 +17,7 @@ export function InstancesLoadingState(): React.ReactElement {
     <Card className="min-w-0" aria-busy="true">
       <CardHeader>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-base">
+          <CardTitle render={<h2 />} className="text-balance text-base">
             Loading instances
           </CardTitle>
           <span className="font-mono text-xs text-muted-foreground">
@@ -58,7 +58,7 @@ export function InstancesEmptyState(): React.ReactElement {
     <Card className="min-w-0">
       <CardHeader>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-base">
+          <CardTitle render={<h2 />} className="text-balance text-base">
             No instances connected
           </CardTitle>
           <Badge variant="secondary" size="sm">

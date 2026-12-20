@@ -201,7 +201,7 @@ function createDefaultTestFailureService(
   pool.on("error", () => undefined);
   const queue = createJobQueue({ databaseUrl });
   return createTestFailureService({
-    resolveInstance: (tenantId, id) => instances.get(tenantId, id),
+    instances,
     repository: createCaptureRepository(pool),
     artifacts,
     enqueue: createCaptureEnqueuer(queue),

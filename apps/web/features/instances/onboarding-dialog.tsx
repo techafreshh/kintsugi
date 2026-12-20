@@ -188,7 +188,7 @@ export function OnboardingDialog({
                     type="text"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="Ops n8n"
+                    placeholder="e.g. Ops n8n…"
                     value={label}
                     onChange={(event) => updateLabel(event.target.value)}
                     disabled={submitting}
@@ -225,7 +225,7 @@ export function OnboardingDialog({
                     inputMode="url"
                     autoComplete="url"
                     spellCheck={false}
-                    placeholder="https://n8n.example.com"
+                    placeholder="https://n8n.example.com…"
                     value={baseUrl}
                     onChange={(event) => updateBaseUrl(event.target.value)}
                     disabled={submitting}

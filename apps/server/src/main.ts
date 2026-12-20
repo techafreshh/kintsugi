@@ -83,7 +83,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     env,
   });
   const testFailure = createTestFailureService({
-    resolveInstance: (tenantId, id) => instances.get(tenantId, id),
+    instances,
     repository: captureRepository,
     artifacts,
     enqueue: createCaptureEnqueuer(queue),

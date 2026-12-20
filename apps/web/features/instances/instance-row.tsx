@@ -129,7 +129,7 @@ export function InstanceRow({
         </div>
         <CardTitle
           render={<h2 />}
-          className="break-words text-base font-semibold"
+          className="text-balance break-words text-base font-semibold"
         >
           {item.label.trim() === "" ? "Unnamed instance" : item.label}
         </CardTitle>
@@ -158,6 +158,7 @@ export function InstanceRow({
                 <Link
                   href={failureDetailPath(lastEvent.failureId)}
                   title={lastEvent.failureId}
+                  aria-label={`View failure ${lastEvent.failureId} (${lastEventStatusLabel(lastEvent)})`}
                   className="min-w-0 break-all rounded-sm underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card"
                 >
                   {lastEventTimestampLabel(lastEvent)}
@@ -187,7 +188,7 @@ export function InstanceRow({
                   <span className="text-xs font-medium text-foreground">
                     New webhook secret (shown once)
                   </span>
-                  <code className="block min-w-0 break-all rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs text-foreground">
+                  <code translate="no" className="block min-w-0 break-all rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs text-foreground">
                     {rotatedSecret}
                   </code>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">

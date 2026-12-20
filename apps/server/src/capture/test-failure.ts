@@ -22,8 +22,16 @@ export type TestFailureInstanceResolver = (
   instanceId: string,
 ) => Promise<TestFailureInstance | null>;
 
+export interface TestFailureInstanceSource {
+  get(
+    tenantId: string,
+    instanceId: string,
+  ): Promise<TestFailureInstance | null>;
+}
+
 export interface TestFailureServiceOptions extends CaptureIntakeDeps {
-  resolveInstance: TestFailureInstanceResolver;
+  resolveInstance?: TestFailureInstanceResolver;
+  instances?: TestFailureInstanceSource;
   generateId?: () => string;
   now?: () => Date;
 }
@@ -61,7 +69,13 @@ export function buildTestFailurePayload(
 export function createTestFailureService(
   options: TestFailureServiceOptions,
 ): TestFailureService {
-  const { resolveInstance, repository, artifacts, enqueue } = options;
+  const { repository, artifacts, enqueue } = options;
+  const instances = options.instances;
+  const resolveInstance: TestFailureInstanceResolver =
+    options.resolveInstance ??
+    (instances === undefined
+      ? () => Promise.resolve(null)
+      : (tenantId, instanceId) => instances.get(tenantId, instanceId));
   const generateId = options.generateId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
 

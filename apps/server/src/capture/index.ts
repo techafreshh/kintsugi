@@ -37,6 +37,7 @@ export {
   TEST_FAILURE_WORKFLOW_ID,
   type TestFailureInstance,
   type TestFailureInstanceResolver,
+  type TestFailureInstanceSource,
   type TestFailureResult,
   type TestFailureService,
   type TestFailureServiceOptions,
