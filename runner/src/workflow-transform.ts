@@ -133,13 +133,20 @@ export function rewriteHttpUrl(value: unknown, proxyBase: string): unknown {
   return value;
 }
 
+const PAYLOAD_PARAMETER_KEYS = new Set([
+  "body", "jsonbody", "requestbody", "bodyparameters",
+  "headerparameters", "headers", "queryparameters", "query",
+]);
+
 function rewriteNodeParameters(value: unknown, proxyBase: string): unknown {
   if (Array.isArray(value)) return value.map((entry) => rewriteNodeParameters(entry, proxyBase));
   if (!isRecord(value)) return value;
   const copy: UnknownRecord = {};
   for (const [key, entry] of Object.entries(value)) {
     const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (normalized === "url" || normalized === "requesturl" || normalized === "uri" || normalized === "endpoint") {
+    if (PAYLOAD_PARAMETER_KEYS.has(normalized)) {
+      copy[key] = entry;
+    } else if (normalized === "url" || normalized === "requesturl" || normalized === "uri" || normalized === "endpoint") {
       copy[key] = typeof entry === "string" ? rewriteHttpUrl(entry, proxyBase) : rewriteNodeParameters(entry, proxyBase);
     } else {
       copy[key] = rewriteNodeParameters(entry, proxyBase);

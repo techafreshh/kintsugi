@@ -371,6 +371,68 @@ describe("runner HTTP server execution", () => {
     }
   });
 
+  it("waits for in-flight jobs and cleanup before close resolves", async () => {
+    let entered: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let cleaned = false;
+    const backend = {
+      name: "delayed",
+      async execute() {
+        entered();
+        await gate;
+        cleaned = true;
+        return {
+          backend: "delayed",
+          nodeResults: [],
+          mockedCalls: 0,
+          violations: 0,
+          calls: [],
+          violationRecords: [],
+          cleanup: { containersRemoved: 1, tempFilesRemoved: true, complete: true },
+        };
+      },
+    };
+    const running = await startRunnerServer({
+      config: localConfig(),
+      backend,
+    });
+    try {
+      const job = jobFixture();
+      const token = signRunnerJobToken(job, { secret: SECRET, ttlSeconds: 300 });
+      const pendingRequest = requestJson(`${running.url}/jobs`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ job }),
+      });
+      await started;
+      let closed = false;
+      const closing = running.close().then(() => {
+        closed = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(closed).toBe(false);
+      expect(cleaned).toBe(false);
+      release();
+      await closing;
+      expect(closed).toBe(true);
+      expect(cleaned).toBe(true);
+      const response = await pendingRequest;
+      expect(response.status).toBe(200);
+    } finally {
+      release();
+      await running.close();
+    }
+  });
+
   it("reports a violation and performs no live egress for unmatched outbound URLs", async () => {
     const originalFetch = globalThis.fetch;
     let fetchCalls = 0;

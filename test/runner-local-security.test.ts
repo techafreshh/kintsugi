@@ -37,6 +37,20 @@ describe("safe expression and Code evaluator", () => {
     expect(result).toEqual([{ json: { v: 2 } }, { json: { v: 3 } }]);
   });
 
+  it("exposes safe static namespace helpers and constants on builtins", () => {
+    expect(evaluateExpression("Date.now()")).toBeGreaterThan(0);
+    expect(evaluateExpression("Date.parse('1970-01-01T00:00:01Z')")).toBe(1000);
+    expect(evaluateExpression("Date.UTC(1970, 0, 1, 0, 0, 1)")).toBe(1000);
+    expect(evaluateExpression("Number.isFinite(2)")).toBe(true);
+    expect(evaluateExpression("Number.isFinite('x')")).toBe(false);
+    expect(evaluateExpression("Number.isInteger(2.5)")).toBe(false);
+    expect(evaluateExpression("Number.isNaN(0 / 0)")).toBe(true);
+    expect(evaluateExpression("Number.parseInt('42')")).toBe(42);
+    expect(evaluateExpression("Number.parseFloat('1.5')")).toBe(1.5);
+    expect(evaluateExpression("Number.MAX_SAFE_INTEGER")).toBe(Number.MAX_SAFE_INTEGER);
+    expect(evaluateExpression("String.fromCharCode(65, 66)")).toBe("AB");
+  });
+
   it("evaluates n8n IF v2 operator objects and conditions.combinator", async () => {
     const ctx = {
       payload: {},

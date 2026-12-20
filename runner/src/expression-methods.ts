@@ -166,7 +166,11 @@ export function getMember(receiver: unknown, key: string): unknown {
     if (key === "all" || key === "first" || key === "last") return boundMethod(receiver, key);
     return undefined;
   }
-  if (receiver instanceof SafeCallable) return undefined;
+  if (receiver instanceof SafeCallable) {
+    return Object.hasOwn(receiver, key)
+      ? (receiver as unknown as UnknownRecord)[key]
+      : undefined;
+  }
   if (receiver instanceof Date) {
     return DATE_METHODS.has(key) ? boundMethod(receiver, key) : undefined;
   }

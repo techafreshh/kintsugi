@@ -181,7 +181,12 @@ function suppliedJobFromBody(parsed: unknown): unknown {
 
 export function createRunnerHttpServer(
   options: RunnerServerOptions = {},
-): { server: Server; runner: Runner; config: RunnerConfig } {
+): {
+  server: Server;
+  runner: Runner;
+  config: RunnerConfig;
+  drain: () => Promise<void>;
+} {
   const env = options.env ?? process.env;
   const config: RunnerConfig = {
     ...loadRunnerConfig(env),
@@ -200,8 +205,9 @@ export function createRunnerHttpServer(
       clock: options.clock,
     });
 
+  const activeRequests = new Set<Promise<void>>();
   const server = createServer((request, response) => {
-    void (async () => {
+    const handled = (async () => {
       try {
         const parsedUrl = new URL(
           request.url ?? "/",
@@ -325,8 +331,18 @@ export function createRunnerHttpServer(
         }
       }
     })();
+    activeRequests.add(handled);
+    const remove = (): void => {
+      activeRequests.delete(handled);
+    };
+    void handled.then(remove, remove);
   });
-  return { server, runner, config };
+  const drain = async (): Promise<void> => {
+    while (activeRequests.size > 0) {
+      await Promise.all([...activeRequests]);
+    }
+  };
+  return { server, runner, config, drain };
 }
 
 export interface RunningRunnerServer {
@@ -341,7 +357,7 @@ export interface RunningRunnerServer {
 export async function startRunnerServer(
   options: RunnerServerOptions & { port?: number; host?: string } = {},
 ): Promise<RunningRunnerServer> {
-  const { server, runner, config } = createRunnerHttpServer(options);
+  const { server, runner, config, drain } = createRunnerHttpServer(options);
   const port = options.port ?? config.port;
   const host = options.host ?? config.host;
   await new Promise<void>((resolve, reject) => {
@@ -361,11 +377,15 @@ export async function startRunnerServer(
     config,
     port: boundPort,
     url: `http://127.0.0.1:${boundPort}`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections?.();
+    close: async () => {
+      const closed = new Promise<void>((resolve) => {
         server.close(() => resolve());
-      }),
+      });
+      server.closeIdleConnections?.();
+      await drain();
+      server.closeIdleConnections?.();
+      await closed;
+    },
   };
 }
 

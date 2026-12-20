@@ -392,7 +392,7 @@ function executeIf(
   return [trueItems, falseItems];
 }
 
-function proxyHeaders(parameters: UnknownRecord, ctx: LocalNodeContext, items: LocalItem[]): Record<string, string> {
+function proxyHeaders(parameters: UnknownRecord): Record<string, string> {
   const headers: Record<string, string> = {};
   const raw = parameters.headerParameters ?? parameters.headers ?? parameters.header;
   const entries = Array.isArray(raw)
@@ -404,19 +404,19 @@ function proxyHeaders(parameters: UnknownRecord, ctx: LocalNodeContext, items: L
         : [];
   for (const entry of entries) {
     if (!isRecord(entry)) continue;
-    const name = evaluateValue(entry.name ?? entry.key, ctx, items);
+    const name = entry.name ?? entry.key;
     if (typeof name !== "string" || name.trim() === "") continue;
-    const value = evaluateValue(entry.value, ctx, items);
+    const value = entry.value;
     if (value !== undefined && value !== null) headers[name] = String(value);
   }
   return headers;
 }
 
-function proxyRequestBody(parameters: UnknownRecord, ctx: LocalNodeContext, items: LocalItem[]): string | undefined {
+function proxyRequestBody(parameters: UnknownRecord): string | undefined {
   if (parameters.sendBody === false || parameters.send_body === false) return undefined;
   for (const key of ["jsonBody", "json_body", "body", "requestBody", "request_body"]) {
     if (Object.hasOwn(parameters, key) && parameters[key] !== undefined) {
-      const evaluated = evaluateValue(parameters[key], ctx, items);
+      const evaluated = parameters[key];
       if (typeof evaluated === "string") return evaluated;
       return JSON.stringify(evaluated);
     }
@@ -430,14 +430,14 @@ function proxyRequestBody(parameters: UnknownRecord, ctx: LocalNodeContext, item
       const record: UnknownRecord = {};
       for (const entry of list) {
         if (!isRecord(entry)) continue;
-        const name = evaluateValue(entry.name ?? entry.key, ctx, items);
+        const name = entry.name ?? entry.key;
         if (typeof name === "string") {
-          record[name] = evaluateValue(entry.value, ctx, items);
+          record[name] = entry.value;
         }
       }
       return Object.keys(record).length > 0 ? JSON.stringify(record) : undefined;
     }
-    return JSON.stringify(evaluateValue(bodyParameters, ctx, items));
+    return JSON.stringify(bodyParameters);
   }
   return undefined;
 }
@@ -538,8 +538,8 @@ async function executeHttp(
     const rawUrl = parameters.url ?? parameters.requestUrl ?? parameters.uri ?? "";
     const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
     if (url === "") throw new Error("HTTP Request node has no URL");
-    const headers = proxyHeaders(parameters, ctx, [item]);
-    const body = proxyRequestBody(parameters, ctx, [item]);
+    const headers = proxyHeaders(parameters);
+    const body = proxyRequestBody(parameters);
     const remaining = Math.max(1, ctx.deadlineAt - Date.now());
     const response = await loopbackRequest(
       ctx.proxy,

@@ -16,6 +16,7 @@ import {
   UNMATCHED_RESPONSE_BODY,
 } from "../runner/src/mock-proxy.js";
 import { createLocalBackend } from "../runner/src/local-backend.js";
+import { executeLocalNode } from "../runner/src/local-nodes.js";
 import { normalizeRunnerJob } from "../runner/src/job.js";
 import { loadRunnerConfig, resolveJobLimits } from "../runner/src/config.js";
 
@@ -166,6 +167,49 @@ describe("workflow transformation", () => {
     const parameters = node?.parameters as Record<string, unknown>;
     expect(parameters.authentication).toBe("none");
     expect(parameters).not.toHaveProperty("nodeCredentialType");
+  });
+
+  it("rewrites request URLs without altering JSON bodies or payload parameters", () => {
+    const jsonBody = {
+      callback: {
+        url: "https://callback.example.test/done",
+        endpoint: "https://payload.example.test/endpoint",
+      },
+      uri: "https://body.example.test/uri",
+    };
+    const bodyParameters = {
+      parameters: [{ name: "url", value: "https://payload-body.example.test" }],
+    };
+    const headerParameters = {
+      parameters: [{ name: "url", value: "https://header.example.test" }],
+    };
+    const transformed = transformWorkflow(
+      {
+        nodes: [
+          {
+            name: "HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            parameters: {
+              url: "https://api.example.test/hook",
+              method: "POST",
+              jsonBody,
+              bodyParameters,
+              headerParameters,
+            },
+          },
+        ],
+        connections: {},
+      },
+      { proxyBase: "http://127.0.0.1:18080" },
+    );
+    const node = (transformed.workflow.nodes as Array<Record<string, unknown>>).find(
+      (entry) => entry.name === "HTTP",
+    );
+    const parameters = node?.parameters as Record<string, unknown>;
+    expect(String(parameters.url)).toContain("http://127.0.0.1:18080/__proxy?url=");
+    expect(parameters.jsonBody).toEqual(jsonBody);
+    expect(parameters.bodyParameters).toEqual(bodyParameters);
+    expect(parameters.headerParameters).toEqual(headerParameters);
   });
 
   it("rewrites static and expression HTTP URLs to the loopback proxy", () => {
@@ -367,6 +411,71 @@ describe("local runner backend execution", () => {
         configurable: true,
         writable: true,
         value: originalFetch,
+      });
+    }
+  });
+
+  it("keeps resolved HTTP header and body values literal without double evaluation", async () => {
+    const seen: Array<{
+      url: string;
+      body: string;
+      headers: http.IncomingHttpHeaders;
+    }> = [];
+    const server = http.createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        seen.push({
+          url: request.url ?? "",
+          body: Buffer.concat(chunks).toString("utf8"),
+          headers: request.headers,
+        });
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end('{"ok":true}');
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      const literal = "{{ 1 + 1 }}";
+      const outcome = await executeLocalNode(
+        {
+          name: "HTTP",
+          type: "n8n-nodes-base.httpRequest",
+          parameters: {
+            url: "https://api.example.test/echo",
+            method: "POST",
+            sendBody: true,
+            jsonBody: "={{ $json.text }}",
+            headerParameters: {
+              parameters: [{ name: "x-echo", value: "={{ $json.text }}" }],
+            },
+          },
+        },
+        [{ json: { text: literal } }],
+        {
+          payload: { text: literal },
+          proxy: { host: "127.0.0.1", port },
+          deadlineAt: Date.now() + 2000,
+          nodeState: new Map(),
+        },
+      );
+      expect(outcome.status).toBe("success");
+      expect(outcome.error).toBeUndefined();
+      expect(seen).toHaveLength(1);
+      const proxied = new URL(seen[0]?.url ?? "", "http://127.0.0.1");
+      expect(proxied.pathname).toBe("/__proxy");
+      expect(proxied.searchParams.get("url")).toBe("https://api.example.test/echo");
+      expect(seen[0]?.body).toBe(literal);
+      expect(seen[0]?.headers["x-echo"]).toBe(literal);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
       });
     }
   });
