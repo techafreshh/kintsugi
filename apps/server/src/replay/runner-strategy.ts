@@ -141,18 +141,26 @@ function failingNodeFromRecord(record: UnknownRecord): string | null {
   return null;
 }
 
+function directFailingNodeFromRecord(record: UnknownRecord): string | null {
+  const explicit = failingNodeFromRecord(record);
+  if (explicit !== null) return explicit;
+  return typeof record.name === "string" && record.name.trim() !== ""
+    ? record.name.trim()
+    : null;
+}
+
 function directFailingNode(value: unknown): string | null {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (trimmed === "") return null;
     const parsed = parseMaybeJson(trimmed);
-    if (isRecord(parsed)) return failingNodeFromRecord(parsed);
+    if (isRecord(parsed)) return directFailingNodeFromRecord(parsed);
     if (typeof parsed === "string") return parsed.trim() === "" ? null : parsed.trim();
     return /^[{[]/.test(trimmed) ? null : trimmed;
   }
   const parsed = parseMaybeJson(value);
   if (!isRecord(parsed)) return null;
-  return failingNodeFromRecord(parsed);
+  return directFailingNodeFromRecord(parsed);
 }
 
 function failingNodeFrom(sources: unknown[]): string | null {

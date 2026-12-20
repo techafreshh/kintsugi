@@ -671,6 +671,30 @@ describe("runner-backed replay strategy", () => {
     });
   });
 
+  it("forwards a direct object-shaped failingNode name", async () => {
+    const capturedJobs: Array<Record<string, unknown>> = [];
+    const strategy = createRunnerStrategy({
+      client: {
+        async run(job: Record<string, unknown>) {
+          capturedJobs.push(job);
+          return { outcome: "passed", nodeResults: [] };
+        },
+      },
+    });
+    await strategy.execute({
+      tenantId: TENANT,
+      replayId: "replay-4",
+      patchId: "patch-4",
+      failureId: "failure-4",
+      runnerType: "runner",
+      patch: { patched_workflow: { nodes: [], connections: {} } },
+      assertions: [{ name: "failing_node_succeeds" }],
+      startedAt: "2026-03-04T12:00:00.000Z",
+      failingNode: { name: "Map" },
+    });
+    expect(capturedJobs[0]).toMatchObject({ failingNode: "Map" });
+  });
+
   it("forwards a direct string failingNode input", async () => {
     const capturedJobs: Array<Record<string, unknown>> = [];
     const strategy = createRunnerStrategy({

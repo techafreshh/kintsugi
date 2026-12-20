@@ -97,7 +97,7 @@ export function buildRunnerReport(input: BuildRunnerReportInput): UnknownRecord 
       : timedOut
         ? "runner_timeout"
         : null;
-  const assertions = evaluateRunnerAssertions({
+  const evaluatedAssertions = evaluateRunnerAssertions({
     assertions: input.assertions,
     nodeResults,
     violations,
@@ -111,6 +111,9 @@ export function buildRunnerReport(input: BuildRunnerReportInput): UnknownRecord 
     limits: input.limits,
     error: rawError,
   });
+  const assertions = redactRunnerValue(
+    evaluatedAssertions,
+  ) as typeof evaluatedAssertions;
   const failedAssertions = assertions
     .filter((assertion) => !assertion.passed)
     .map((assertion) => assertion.name);

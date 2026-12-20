@@ -136,6 +136,29 @@ describe("runner report assertions", () => {
     });
   });
 
+  it("redacts secrets in assertion actual and expected payloads", () => {
+    const report = buildRunnerReport({
+      output: {
+        token: "SUPERSECRET123",
+        note: "Bearer abcdefgh12345678",
+      },
+      assertions: [{ name: "output_shape", expected: null }],
+      durationMs: 5,
+    });
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain("SUPERSECRET123");
+    expect(serialized).not.toContain("Bearer abcdefgh12345678");
+    const assertions = report.assertions as Array<Record<string, unknown>>;
+    expect(assertions[0]).toMatchObject({
+      name: "output_shape",
+      passed: true,
+      actual: {
+        token: "[REDACTED]",
+        note: "Bearer [REDACTED]",
+      },
+    });
+  });
+
   it("preserves report camel/snake aliases and redacts logs", () => {
     const report = buildRunnerReport({
       jobId: "job-1",

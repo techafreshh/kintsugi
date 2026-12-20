@@ -265,8 +265,12 @@ function conditionOperation(condition: UnknownRecord): {
   left: unknown;
   right: unknown;
 } {
+  const operatorValue = condition.operator;
+  const nestedOperator = isRecord(operatorValue)
+    ? operatorValue.operation ?? operatorValue.type
+    : operatorValue;
   const operator = String(
-    condition.operator ??
+    nestedOperator ??
       condition.operation ??
       condition.condition ??
       condition.type ??
@@ -293,6 +297,9 @@ function evaluateCondition(
   items: LocalItem[],
 ): boolean {
   const { operation, left, right } = conditionOperation(condition);
+  if (["regex", "matches", "notregex", "notmatches"].includes(operation)) {
+    throw new Error("regex conditions are not supported in local runner backend");
+  }
   const leftValue = evaluateValue(left, ctx, items);
   const rightValue = evaluateValue(right, ctx, items);
   const leftText = leftValue === null || leftValue === undefined ? "" : String(leftValue);
@@ -313,13 +320,6 @@ function evaluateCondition(
   if (["notcontains", "excludes"].includes(operation)) return !leftText.includes(rightText);
   if (operation === "startswith") return leftText.startsWith(rightText);
   if (operation === "endswith") return leftText.endsWith(rightText);
-  if (["regex", "matches"].includes(operation)) {
-    try {
-      return new RegExp(rightText).test(leftText);
-    } catch {
-      return false;
-    }
-  }
   if (["empty", "isempty"].includes(operation)) {
     return leftValue === "" || leftValue === null || leftValue === undefined ||
       (Array.isArray(leftValue) && leftValue.length === 0);
@@ -358,7 +358,11 @@ function executeIf(
   for (const key of ["boolean", "string", "number", "dateTime", "array", "object"]) {
     if (Array.isArray(conditionsRoot[key])) rawConditions.push(...conditionsRoot[key]);
   }
-  const combinator = String(parameters.combinator ?? "and").toLowerCase();
+  const combinator = String(
+    parameters.combinator ?? conditionsRoot.combinator ?? "and",
+  )
+    .trim()
+    .toLowerCase();
   const trueItems: LocalItem[] = [];
   const falseItems: LocalItem[] = [];
   for (const item of items) {

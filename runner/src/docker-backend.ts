@@ -298,8 +298,9 @@ export function createDockerBackend(
               "/__report',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>{process.stdout.write(d);process.exit(0)})}).on('error',()=>process.exit(1))",
           ),
         ];
+        const remaining = deadlineAt - Date.now();
         const reportResult = await invoke(reportArgs, {
-          timeoutMs: Math.max(1, Math.min(2_000, deadlineAt - Date.now())),
+          timeoutMs: remaining > 0 ? Math.max(1, Math.min(2_000, remaining)) : 2_000,
           signal: context.signal,
         });
         commands.push({

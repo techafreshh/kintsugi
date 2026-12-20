@@ -84,6 +84,7 @@ interface FakeDockerOptions {
   executeCode?: number;
   throwOn?: string;
   timeoutOn?: string;
+  timeoutAfterMs?: number;
   executeOutput?: string;
   reportOutput?: string;
   rmCode?: number;
@@ -101,6 +102,9 @@ function fakeDocker(options: FakeDockerOptions = {}) {
         throw new Error(`boom during ${options.throwOn}`);
       }
       if (options.timeoutOn !== undefined && joined.includes(options.timeoutOn)) {
+        if (options.timeoutAfterMs !== undefined && options.timeoutAfterMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, options.timeoutAfterMs));
+        }
         return {
           code: null,
           stdout: "",
@@ -417,6 +421,35 @@ describe("Docker sandbox backend", () => {
     expect(timeoutResult.error).toBe("timeout");
     expect(timeoutResult.violations).toBe(2);
     expect(timeoutResult.violationRecords).toHaveLength(2);
+  });
+
+  it("keeps proxy metrics when execution exhausts the real job deadline", async () => {
+    const proxyReport = JSON.stringify({
+      mockedCalls: 1,
+      violations: 1,
+      calls: [
+        { method: "GET", url: "https://live.example.test/egress", matched: false },
+      ],
+      violationRecords: [
+        { reason: "unmatched_request", url: "https://live.example.test/egress", status: 599 },
+      ],
+    });
+    const timedOut = fakeDocker({
+      timeoutOn: "n8n execute",
+      timeoutAfterMs: 40,
+      reportOutput: proxyReport,
+    });
+    const result = await createDockerBackend({
+      config: localRunnerConfig({ timeoutMs: 25 }),
+      commandRunner: timedOut.runner,
+    }).execute(normalizeRunnerJob(jobFixture()));
+    expect(result.timedOut).toBe(true);
+    expect(result.violations).toBe(1);
+    expect(result.violationRecords).toHaveLength(1);
+    const reportCommand = timedOut.commands.find((entry) =>
+      entry.args.join(" ").includes("__report"),
+    );
+    expect(reportCommand?.options?.timeoutMs).toBeGreaterThan(1_000);
   });
 
   it("auto falls back to local only when Docker preflight is unavailable", async () => {

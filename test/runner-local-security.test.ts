@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createLocalBackend } from "../runner/src/local-backend.js";
+import { executeLocalNode } from "../runner/src/local-nodes.js";
 import { evaluateCode, evaluateExpression } from "../runner/src/expression-eval.js";
 import { normalizeRunnerJob } from "../runner/src/job.js";
 import { loadRunnerConfig, resolveJobLimits } from "../runner/src/config.js";
@@ -34,6 +35,107 @@ describe("safe expression and Code evaluator", () => {
       { items: [{ json: { v: 1 } }, { json: { v: 2 } }] },
     );
     expect(result).toEqual([{ json: { v: 2 } }, { json: { v: 3 } }]);
+  });
+
+  it("evaluates n8n IF v2 operator objects and conditions.combinator", async () => {
+    const ctx = {
+      payload: {},
+      proxy: { host: "127.0.0.1", port: 1 },
+      deadlineAt: Date.now() + 1000,
+      nodeState: new Map<string, unknown>(),
+    };
+    const item = { json: { value: 0 } };
+    const andNode = {
+      name: "EqualsZero",
+      type: "n8n-nodes-base.if",
+      parameters: {
+        conditions: {
+          combinator: "and",
+          conditions: [
+            {
+              leftValue: "={{ $json.value }}",
+              rightValue: 0,
+              operator: { type: "number", operation: "equals" },
+            },
+          ],
+        },
+      },
+    };
+    const andOutcome = await executeLocalNode(andNode, [item], ctx);
+    expect(andOutcome.status).toBe("success");
+    expect(andOutcome.branches[0]).toEqual([item]);
+    expect(andOutcome.branches[1]).toEqual([]);
+
+    const orNode = {
+      name: "Either",
+      type: "n8n-nodes-base.if",
+      parameters: {
+        conditions: {
+          combinator: "or",
+          conditions: [
+            {
+              leftValue: "={{ $json.value }}",
+              rightValue: 5,
+              operator: { type: "number", operation: "equals" },
+            },
+            {
+              leftValue: "={{ $json.value }}",
+              rightValue: 0,
+              operator: { type: "number", operation: "equals" },
+            },
+          ],
+        },
+      },
+    };
+    const orOutcome = await executeLocalNode(orNode, [item], ctx);
+    expect(orOutcome.status).toBe("success");
+    expect(orOutcome.branches[0]).toEqual([item]);
+    expect(orOutcome.branches[1]).toEqual([]);
+  });
+
+  it("rejects workflow regex conditions and caps string expansion", async () => {
+    expect(() => evaluateExpression("'x'.repeat(20000000)")).toThrow(/limit/i);
+    expect(() => evaluateExpression("'x'.padStart(20000000, 'y')")).toThrow(/limit/i);
+    expect(() => evaluateExpression("'x'.padEnd(20000000, 'y')")).toThrow(/limit/i);
+    expect(evaluateExpression("'x'.repeat(4)")).toBe("xxxx");
+    expect(evaluateExpression("'x'.padStart(4, 'ab')")).toBe("abax");
+
+    const config = { ...loadRunnerConfig({}), timeoutMs: 100 };
+    const backend = createLocalBackend({ config });
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          {
+            name: "RegexCheck",
+            type: "n8n-nodes-base.if",
+            parameters: {
+              conditions: {
+                combinator: "and",
+                conditions: [
+                  {
+                    leftValue: "a".repeat(30),
+                    rightValue: "(a+)+b",
+                    operator: { type: "string", operation: "regex" },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+        connections: {},
+      },
+    });
+    const started = Date.now();
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config, job.limits),
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result.timedOut).toBe(false);
+    const node = result.nodeResults.find(
+      (entry) => (entry as { name?: string }).name === "RegexCheck",
+    ) as Record<string, unknown> | undefined;
+    expect(node?.status).toBe("error");
+    expect(String(node?.error ?? "")).toMatch(/regex/i);
   });
 
   it("rejects hostile payloads without exposing host objects, secrets, or network", async () => {

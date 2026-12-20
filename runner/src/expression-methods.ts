@@ -35,7 +35,39 @@ const DATE_METHODS = new Set([
   "getSeconds", "getMilliseconds", "getUTCFullYear", "getUTCMonth", "getUTCDate",
   "getUTCHours", "getUTCMinutes", "getUTCSeconds",
 ]);
+const MAX_STRING_LENGTH = 1_000_000;
 
+function repeatBounded(receiver: string, countInput: unknown): string {
+  const count = Math.trunc(toNumber(countInput));
+  if (!Number.isFinite(count)) {
+    if (count > 0) fail("string length limit exceeded");
+    return "";
+  }
+  const safeCount = Math.max(0, count);
+  if (receiver.length === 0 || safeCount === 0) return "";
+  if (safeCount > Math.floor(MAX_STRING_LENGTH / receiver.length)) {
+    fail("string length limit exceeded");
+  }
+  return receiver.repeat(safeCount);
+}
+
+function padBounded(
+  receiver: string,
+  targetInput: unknown,
+  fillInput: unknown,
+  start: boolean,
+): string {
+  const target = Math.trunc(toNumber(targetInput));
+  if (!Number.isFinite(target)) {
+    if (target > 0) fail("string length limit exceeded");
+    return receiver;
+  }
+  if (target <= receiver.length) return receiver;
+  if (target > MAX_STRING_LENGTH) fail("string length limit exceeded");
+  const fill = fillInput === undefined ? " " : toStringValue(fillInput);
+  if (fill === "") return receiver;
+  return start ? receiver.padStart(target, fill) : receiver.padEnd(target, fill);
+}
 
 function boundMethod(receiver: unknown, key: string): SafeCallable {
   return new SafeCallable(key, (args, ctx) => invokeMethod(receiver, key, args, ctx));
@@ -221,9 +253,9 @@ function invokeStringMethod(receiver: string, key: string, args: unknown[]): unk
     case "split": return receiver.split(toStringValue(first), args[1] === undefined ? undefined : toNumber(args[1]));
     case "replace": return receiver.replace(toStringValue(first), toStringValue(args[1]));
     case "replaceAll": return receiver.replaceAll(toStringValue(first), toStringValue(args[1]));
-    case "repeat": return receiver.repeat(Math.max(0, Math.trunc(toNumber(first))));
-    case "padStart": return receiver.padStart(Math.trunc(toNumber(first)), args[1] === undefined ? " " : toStringValue(args[1]));
-    case "padEnd": return receiver.padEnd(Math.trunc(toNumber(first)), args[1] === undefined ? " " : toStringValue(args[1]));
+    case "repeat": return repeatBounded(receiver, first);
+    case "padStart": return padBounded(receiver, first, args[1], true);
+    case "padEnd": return padBounded(receiver, first, args[1], false);
     case "charAt": return receiver.charAt(args[0] === undefined ? 0 : toNumber(args[0]));
     case "charCodeAt": return receiver.charCodeAt(args[0] === undefined ? 0 : toNumber(args[0]));
     case "concat": return receiver.concat(...args.map(toStringValue));
