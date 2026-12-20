@@ -145,6 +145,7 @@ describe("design foundation docs and UI config", () => {
     expect(design).toContain("#0a0c0f");
     expect(design).toContain("#e7e9ec");
     expect(design).toContain("ui-monospace");
+    expect(design).toContain("ui-serif");
     expect(design).toContain("--radius: 0.5rem");
     expect(design).toMatch(/4px spacing grid/i);
     expect(design).toMatch(/no brand accent/i);
@@ -205,6 +206,7 @@ describe("design foundation docs and UI config", () => {
     expect(globalsCss).toContain('@import "tailwindcss"');
     expect(globalsCss).toContain("@custom-variant dark");
     expect(globalsCss).toContain("--background: #0a0c0f");
+    expect(globalsCss).toContain("--font-serif");
     expect(globalsCss).toContain("prefers-reduced-motion");
     expect(globalsCss).not.toMatch(/transition:\s*all/);
   });
@@ -242,7 +244,7 @@ describe("web shell, navigation, and states", () => {
       if (match) ordered.push(match[1] as string);
     }
     expect(ordered).toEqual(NAV_LABELS);
-    for (const href of ["/", "/failures", "/instances", "/audit", "/reports", "/settings"]) {
+    for (const href of ["/app", "/failures", "/instances", "/audit", "/reports", "/settings"]) {
       expect(webNav).toContain(`href: "${href}"`);
     }
   });
@@ -274,10 +276,13 @@ describe("web shell, navigation, and states", () => {
     expect(states).toContain("Badge");
   });
 
-  it("every nav destination has a route page under (app), plus /app and /login", () => {
-    for (const route of ["page", "app/page", "failures/page", "instances/page", "audit/page", "reports/page", "settings/page"]) {
+  it("every authenticated nav destination has a route under (app), plus public /, /docs, and /login", () => {
+    for (const route of ["app/page", "failures/page", "instances/page", "audit/page", "reports/page", "settings/page"]) {
       expect(existsSync(`apps/web/app/(app)/${route}.tsx`), route).toBe(true);
     }
+    expect(existsSync("apps/web/app/(app)/page.tsx")).toBe(false);
+    expect(existsSync("apps/web/app/page.tsx")).toBe(true);
+    expect(existsSync("apps/web/app/docs/page.tsx")).toBe(true);
     expect(existsSync("apps/web/app/login/page.tsx")).toBe(true);
   });
 

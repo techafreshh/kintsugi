@@ -6,7 +6,7 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { label: "Overview", href: "/", description: "Failure inbox and repair activity" },
+  { label: "Overview", href: "/app", description: "Failure inbox and repair activity" },
   { label: "Failures", href: "/failures", description: "Open failure queue" },
   { label: "Instances", href: "/instances", description: "Connected n8n instances" },
   { label: "Audit", href: "/audit", description: "Every automated decision" },
@@ -14,14 +14,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Settings", href: "/settings", description: "Workspace configuration" },
 ];
 
-/** `/app` lands on the inbox-first Overview, matching the `/` nav entry. */
+/** `/app` lands on the inbox-first Overview inside the authenticated shell. */
 export function isActiveNavPath(
   href: string,
   pathname: string | null | undefined,
 ): boolean {
   const path = pathname ?? "";
-  if (href === "/") {
-    return path === "/" || path === "/app" || path === "/app/";
+  if (href === "/app") {
+    return path === "/app" || path === "/app/";
   }
   if (href === "/failures") {
     return (

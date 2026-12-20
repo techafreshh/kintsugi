@@ -215,10 +215,11 @@ describe("app shell route architecture", () => {
       "Reports",
       "Settings",
     ]);
-    expect(isActiveNavPath("/", "/")).toBe(true);
-    expect(isActiveNavPath("/", "/app")).toBe(true);
-    expect(isActiveNavPath("/", "/app/")).toBe(true);
-    expect(isActiveNavPath("/", "/failures")).toBe(false);
+    expect(NAV_ITEMS[0]?.href).toBe("/app");
+    expect(isActiveNavPath("/app", "/app")).toBe(true);
+    expect(isActiveNavPath("/app", "/app/")).toBe(true);
+    expect(isActiveNavPath("/app", "/")).toBe(false);
+    expect(isActiveNavPath("/app", "/failures")).toBe(false);
     expect(isActiveNavPath("/failures", "/failures/")).toBe(true);
     expect(isActiveNavPath("/audit", "/audit")).toBe(true);
   });
