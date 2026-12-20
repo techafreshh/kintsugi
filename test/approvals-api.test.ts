@@ -530,11 +530,18 @@ describe("verify-prod HTTP routes", () => {
   }
 
   it("requires auth and returns verified/pending state shapes", async () => {
-    const { app, verify, ownerHeaders } = harness();
+    const { app, verify, ownerHeaders, memberHeaders } = harness();
     const unauthorized = await app.request(`/api/patches/${PATCH_ID}/verify`, {
       method: "POST",
     });
     expect(unauthorized.status).toBe(401);
+    const forbidden = await app.request(`/api/patches/${PATCH_ID}/verify`, {
+      method: "POST",
+      headers: memberHeaders,
+    });
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toEqual({ error: "forbidden" });
+    expect(verify.calls).toHaveLength(0);
 
     verify.pollOutcome = verifiedOutcome();
     const verified = await app.request(`/api/patches/${PATCH_ID}/verify`, {

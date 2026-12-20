@@ -46,7 +46,11 @@ import {
   type TestRunClientResolver,
 } from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
-import { createVerifyProdService } from "../verify-prod/index.js";
+import {
+  createVerifyProdEnqueuer,
+  createVerifyProdService,
+  loadVerifyProdPollIntervalSeconds,
+} from "../verify-prod/index.js";
 import {
   createCaptureJobHandler,
   createConsumers,
@@ -147,7 +151,11 @@ export async function startWorker(
     resolveClient: ({ tenantId, instanceId }) =>
       resolveInstanceClient({ tenantId, instanceId }),
   });
-  const verifyProdHandler = createVerifyProdJobHandler(verifyProdService);
+  const verifyProdEnqueuer = createVerifyProdEnqueuer(queue);
+  const verifyProdHandler = createVerifyProdJobHandler(verifyProdService, {
+    enqueue: (job) => verifyProdEnqueuer.enqueue(job),
+    pollIntervalSeconds: loadVerifyProdPollIntervalSeconds(env),
+  });
 
   let stopPromise: Promise<void> | null = null;
   const stop = (): Promise<void> => {

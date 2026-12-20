@@ -155,13 +155,19 @@ export function selectVerificationExecution(
     execution,
     timestampMs: executionTime(execution),
   }));
-  const atOrAfter =
-    publishedMs === null
-      ? []
-      : withTimes.filter(
-          (entry) => entry.timestampMs !== null && entry.timestampMs >= publishedMs,
-        );
-  const pool = atOrAfter.length > 0 ? atOrAfter : withTimes;
+  let pool = withTimes;
+  if (publishedMs !== null) {
+    const atOrAfter = withTimes.filter(
+      (entry) => entry.timestampMs !== null && entry.timestampMs >= publishedMs,
+    );
+    // Timed pre-publish successes never verify a new publication; only
+    // untimed fixtures may fill in when no timestamped post-publish run exists.
+    pool =
+      atOrAfter.length > 0
+        ? atOrAfter
+        : withTimes.filter((entry) => entry.timestampMs === null);
+  }
+  if (pool.length === 0) return null;
   pool.sort((left, right) => {
     if (left.timestampMs === null && right.timestampMs === null) return 0;
     if (left.timestampMs === null) return 1;

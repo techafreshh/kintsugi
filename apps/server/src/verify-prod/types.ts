@@ -83,6 +83,10 @@ export interface VerifyProdRepository {
     tenantId: string,
     patchId: string,
   ): Promise<VerifyProdContext | null>;
+  findContextByApprovalId?(
+    tenantId: string,
+    approvalId: string,
+  ): Promise<VerifyProdContext | null>;
   findLatestForFailure(
     tenantId: string,
     failureId: string,
@@ -96,6 +100,8 @@ export interface VerifyProdJob {
   failureId: string | null;
   publishedVersionId: string | null;
   publishedAt: string | null;
+  attempt?: number;
+  delaySeconds?: number;
 }
 
 export interface VerifyProdEnqueuer {

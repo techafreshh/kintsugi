@@ -26,6 +26,7 @@ const SEND_BACK_ELIGIBLE = new Set([
   "approved",
   "patched",
 ]);
+const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
 
 export async function markRolledBackOp(
   client: TenantClient,
@@ -45,6 +46,9 @@ export async function markRolledBackOp(
             rolled_back_at = $2::timestamptz,
             restored_version_id = $3,
             published_version_id = $4,
+            verified_at = NULL,
+            verified_execution_id = NULL,
+            mttr_ms = NULL,
             updated_at = now()
       WHERE id = $1`,
     [
@@ -61,6 +65,9 @@ export async function markRolledBackOp(
               rolled_back_at = $2::timestamptz,
               restored_version_id = $3,
               published_version_id = $4,
+              verified_at = NULL,
+              verified_execution_id = NULL,
+              mttr_ms = NULL,
               updated_at = now()
         WHERE id = $1`,
       [
@@ -80,8 +87,13 @@ export async function markRolledBackOp(
     decidedAt: input.rolledBackAt,
   });
   await client.query(
-    `UPDATE approvals SET rolled_back_at = $2::timestamptz WHERE id = $1`,
-    [approvalId, input.rolledBackAt],
+    `UPDATE approvals
+        SET rolled_back_at = $2::timestamptz,
+            published_version_id = $3,
+            verified_at = NULL,
+            mttr_ms = NULL
+      WHERE id = $1`,
+    [approvalId, input.rolledBackAt, input.publishedVersionId],
   );
   await insertAudit(client, {
     tenantId: input.tenantId,
@@ -157,6 +169,9 @@ export async function markDismissedOp(
   const failureBefore = await lockFailure(client, patch.failureId);
   if (patch.status === "dismissed") {
     return okOrMissing(await loadApprovalContext(client, input.patchId));
+  }
+  if (DISMISS_BLOCKED.has(patch.status)) {
+    return { status: "invalid_status", currentStatus: patch.status };
   }
   await client.query(
     `UPDATE patches SET status = 'dismissed', updated_at = now() WHERE id = $1`,

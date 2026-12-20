@@ -19,6 +19,10 @@ function requireAuth(c: Context<AppEnv>): AuthContext | null {
   return auth === undefined || auth === null ? null : auth;
 }
 
+function forbidden(c: Context<AppEnv>) {
+  return c.json({ error: "forbidden" }, 403);
+}
+
 async function readOptionalJsonObject(c: Context<AppEnv>): Promise<OptionalBody> {
   let text: string;
   try {
@@ -160,6 +164,7 @@ export function registerVerifyProdRoutes(
   const handlePatchVerify = async (c: Context<AppEnv>) => {
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    if (auth.role !== "owner") return forbidden(c);
     const id = routeId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
     const outcome = await verifyProd.poll({
@@ -184,6 +189,7 @@ export function registerVerifyProdRoutes(
   const handleFailureVerify = async (c: Context<AppEnv>) => {
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    if (auth.role !== "owner") return forbidden(c);
     const id = routeId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
     const outcome = await verifyProd.poll({
@@ -199,6 +205,7 @@ export function registerVerifyProdRoutes(
   app.post("/api/verify-prod", async (c) => {
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    if (auth.role !== "owner") return forbidden(c);
     const body = await readOptionalJsonObject(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const query = c.req.query();

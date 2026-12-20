@@ -47,6 +47,7 @@ export interface EnqueueInput {
   failureId?: string;
   stage?: string;
   attempt?: number;
+  startAfter?: number | string | Date;
 }
 
 export interface IdempotencyKeyParts {

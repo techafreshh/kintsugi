@@ -25,6 +25,8 @@ import type {
   ApprovalVerifyEnqueuer,
 } from "./types.js";
 
+const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
+
 export interface ApprovalServiceOptions {
   repository: ApprovalRepository;
   artifacts?: ApprovalArtifactWriter;
@@ -109,6 +111,13 @@ export function createApprovalService(
       input.patchId,
     );
     if (context === null) return { status: "not_found" };
+    if (DISMISS_BLOCKED.has(canonicalStatus(context.status))) {
+      return conflict(
+        "invalid_status",
+        `patch ${context.id} cannot be dismissed from status ${context.status}`,
+        { patchId: context.id, failureId: context.failureId, context },
+      );
+    }
     const result = await repository.markDismissed({
       tenantId: input.tenantId,
       patchId: context.id,

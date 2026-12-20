@@ -58,6 +58,7 @@ function context(overrides: Partial<VerifyProdContext> = {}): VerifyProdContext 
 class MemoryVerifyRepository implements VerifyProdRepository {
   readonly contexts = new Map<string, VerifyProdContext>();
   readonly marks: VerifyVerifiedInput[] = [];
+  readonly approvalAliases = new Map<string, string>();
 
   add(entry: VerifyProdContext): void {
     this.contexts.set(entry.id, entry);
@@ -69,6 +70,15 @@ class MemoryVerifyRepository implements VerifyProdRepository {
   ): Promise<VerifyProdContext | null> {
     const found = this.contexts.get(patchId);
     return found === undefined || found.tenantId !== tenantId ? null : { ...found };
+  }
+
+  async findContextByApprovalId(
+    tenantId: string,
+    approvalId: string,
+  ): Promise<VerifyProdContext | null> {
+    const patchId = this.approvalAliases.get(approvalId);
+    if (patchId === undefined) return null;
+    return this.findContext(tenantId, patchId);
   }
 
   async findLatestForFailure(
@@ -216,7 +226,16 @@ describe("verify-prod selection and MTTR rules", () => {
       ]),
       { publishedAt: "2026-03-05T10:00:00.000Z" },
     );
-    expect(olderOnly?.execution.id).toBe("old");
+    expect(olderOnly).toBeNull();
+
+    const untimed = selectVerificationExecution(
+      normalizeExecutionList([
+        { id: "old", status: "success", stoppedAt: "2026-03-05T08:00:00.000Z" },
+        { id: "untimed", status: "success" },
+      ]),
+      { publishedAt: "2026-03-05T10:00:00.000Z" },
+    );
+    expect(untimed?.execution.id).toBe("untimed");
   });
 
   it("computes MTTR from failure creation with fallbacks and clamps at zero", () => {
@@ -304,6 +323,42 @@ describe("verify-prod service", () => {
     expect(repository.marks).toHaveLength(0);
   });
 
+  it("ignores successes that finished before publication", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({
+      data: [
+        {
+          id: "stale-success",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T09:59:59.000Z",
+        },
+      ],
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("pending");
+    expect(repository.marks).toHaveLength(0);
+  });
+
+  it("resolves approval ids to their patch when polling", async () => {
+    const { service, repository, client } = harness();
+    const approvalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    repository.approvalAliases.set(approvalId, PATCH_ID);
+    client.responses.push({
+      data: [
+        {
+          id: "exec-new",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T10:02:00.000Z",
+        },
+      ],
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: approvalId });
+    expect(outcome.status).toBe("verified");
+    expect(repository.marks[0]?.patchId).toBe(PATCH_ID);
+  });
+
   it("returns pending/expired after the 24h window without calling n8n", async () => {
     const { service, client } = harness({
       publishedAt: "2026-03-03T10:00:00.000Z",
@@ -345,6 +400,22 @@ describe("verify-prod service", () => {
     });
     expect(conflict).toMatchObject({ status: "conflict", code: "invalid_status" });
     expect(notPublished.client.calls).toHaveLength(0);
+
+    const rolledBack = harness({
+      status: "rolled_back",
+      failureStatus: "rolled_back",
+      verifiedAt: "2026-03-05T10:02:00.000Z",
+      mttrMs: 3_720_000,
+    });
+    const afterRollback = await rolledBack.service.poll({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(afterRollback).toMatchObject({
+      status: "conflict",
+      code: "invalid_status",
+    });
+    expect(rolledBack.client.calls).toHaveLength(0);
 
     const verified = harness({
       status: "verified",
@@ -438,6 +509,79 @@ describe("verify-prod durable handler and enqueuer", () => {
     expect(handler).toBeTypeOf("function");
   });
 
+  it("reschedules a pending job with bounded backoff and stops once expired", async () => {
+    const scheduled: Array<Record<string, unknown>> = [];
+    const pendingOutcome = {
+      status: "pending" as const,
+      context: context({ publishedAt: "2026-03-05T10:00:00.000Z" }),
+      expired: false,
+      message: "no success yet",
+    };
+    const serviceStub = {
+      async poll() {
+        return pendingOutcome;
+      },
+      async getState() {
+        return { status: "not_found" as const };
+      },
+    };
+    const process = createVerifyProdJobProcessor(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-05T11:00:00.000Z",
+        pollIntervalSeconds: 30,
+      },
+    );
+    const outcome = await process({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+    });
+    expect(outcome.status).toBe("pending");
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toMatchObject({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      attempt: 1,
+      delaySeconds: 30,
+    });
+
+    const nearDeadline = await createVerifyProdJobProcessor(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-06T09:59:45.000Z",
+        pollIntervalSeconds: 30,
+      },
+    )({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      attempt: 4,
+    });
+    expect(nearDeadline.status).toBe("pending");
+    expect(scheduled[1]).toMatchObject({ attempt: 5, delaySeconds: 15 });
+
+    const expired = await createVerifyProdJobProcessor(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-06T10:00:01.000Z",
+        pollIntervalSeconds: 30,
+      },
+    )({ tenantId: TENANT, patchId: PATCH_ID, failureId: FAILURE_ID });
+    expect(expired.status).toBe("pending");
+    expect(scheduled).toHaveLength(2);
+  });
+
   it("enqueues verify-prod jobs with an idempotency key", async () => {
     const enqueued: Array<Record<string, unknown>> = [];
     const queue = {
@@ -467,6 +611,23 @@ describe("verify-prod durable handler and enqueuer", () => {
         failureId: FAILURE_ID,
         publishedVersionId: "v2",
       },
+    });
+    expect(enqueued[0]?.startAfter).toBeUndefined();
+
+    await enqueuer.enqueue({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedVersionId: "v2",
+      publishedAt: NOW,
+      attempt: 2,
+      delaySeconds: 30,
+    });
+    expect(enqueued[1]).toMatchObject({
+      idempotencyKey: `${FAILURE_ID}:verify-prod:v2:2`,
+      attempt: 2,
+      startAfter: "30 seconds",
+      data: { attempt: 2 },
     });
   });
 });

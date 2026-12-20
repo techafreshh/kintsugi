@@ -18,8 +18,12 @@ export {
 export {
   createVerifyProdJobProcessor,
   parseVerifyProdJobData,
+  type VerifyProdJobProcessorOptions,
 } from "./handler.js";
-export { createVerifyProdEnqueuer } from "./enqueue.js";
+export {
+  createVerifyProdEnqueuer,
+  loadVerifyProdPollIntervalSeconds,
+} from "./enqueue.js";
 export type {
   ListExecutionsQuery,
   VerifyClientResolver,

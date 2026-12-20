@@ -141,6 +141,9 @@ export function createJobQueue(options: JobQueueOptions): JobQueue {
         id: jobId,
         singletonKey: idempotencyKey,
         db: createTransactionAdapter(client),
+        ...(input.startAfter === undefined
+          ? {}
+          : { startAfter: input.startAfter }),
       });
       if (sent === null) {
         await client.query("ROLLBACK");

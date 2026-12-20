@@ -319,7 +319,7 @@ export function registerApprovalRoutes(
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const contexts = await approvals.list(auth.tenantId);
-    const items = contexts.map(serializeApprovalContext);
+    const items = contexts.map((context) => serializeApprovalContext(context));
     const queueStatuses = new Set([
       "patch_ready",
       "awaiting_approval",
@@ -329,7 +329,7 @@ export function registerApprovalRoutes(
     ]);
     const queue = contexts
       .filter((context) => queueStatuses.has(context.status))
-      .map(serializeApprovalContext);
+      .map((context) => serializeApprovalContext(context));
     return c.json({ ok: true, approvals: items, queue }, 200);
   });
 
@@ -340,7 +340,12 @@ export function registerApprovalRoutes(
     if (id === null) return c.json({ error: "not_found" }, 404);
     const context = await approvals.get(auth.tenantId, id);
     if (context === null) return c.json({ error: "not_found" }, 404);
-    return c.json(serializeApprovalContext(context), 200);
+    return c.json(
+      serializeApprovalContext(context, {
+        preferPatchId: c.req.path.startsWith("/api/patches/"),
+      }),
+      200,
+    );
   };
 
   app.get("/api/patches/:id", handleGet);

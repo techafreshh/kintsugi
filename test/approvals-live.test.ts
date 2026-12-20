@@ -243,6 +243,21 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(recorded.context.snapshotVersionId).toBe("v1");
     expect(recorded.context.approvalId).not.toBeNull();
     expect(recorded.context.approvalStatus).toBe("pending");
+    const approvalAfterSnapshot = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT snapshot_artifact_key, snapshot_version_id, published_version_id
+           FROM approvals WHERE patch_id = $1`,
+          [PATCH_A],
+        );
+        return result.rows[0];
+      },
+    );
+    expect(approvalAfterSnapshot).toMatchObject({
+      snapshot_artifact_key: snapshotKey,
+      snapshot_version_id: "v1",
+      published_version_id: null,
+    });
 
     const prePublishAudit = await auditRows(tenantA);
     expect(prePublishAudit.map((row) => row.action)).toEqual(["approval_approved"]);
@@ -271,6 +286,29 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(published.context.publishedVersionId).toBe("v2");
     expect(published.context.publishedAt).toBe(PUBLISHED_AT);
     expect(published.context.approvalStatus).toBe("published");
+    const approvalAfterPublish = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT published_version_id, published_at
+           FROM approvals WHERE patch_id = $1`,
+          [PATCH_A],
+        );
+        const row = result.rows[0];
+        return row === undefined
+          ? null
+          : {
+              published_version_id: row.published_version_id,
+              published_at:
+                row.published_at instanceof Date
+                  ? row.published_at.toISOString()
+                  : row.published_at,
+            };
+      },
+    );
+    expect(approvalAfterPublish).toMatchObject({
+      published_version_id: "v2",
+      published_at: PUBLISHED_AT,
+    });
 
     const detailAfterPublish = await applicationPool!
       .connect()
@@ -325,6 +363,44 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(rolled.context.failureStatus).toBe("rolled_back");
     expect(rolled.context.restoredVersionId).toBe("v1");
     expect(rolled.context.approvalStatus).toBe("rolled_back");
+    expect(rolled.context.verifiedAt).toBeNull();
+    expect(rolled.context.verifiedExecutionId).toBeNull();
+    expect(rolled.context.mttrMs).toBeNull();
+    const approvalAfterRollback = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT rolled_back_at, verified_at, mttr_ms
+           FROM approvals WHERE patch_id = $1`,
+          [PATCH_A],
+        );
+        const row = result.rows[0];
+        return row === undefined
+          ? null
+          : {
+              rolled_back_at:
+                row.rolled_back_at instanceof Date
+                  ? row.rolled_back_at.toISOString()
+                  : row.rolled_back_at,
+              verified_at: row.verified_at,
+              mttr_ms: row.mttr_ms,
+            };
+      },
+    );
+    expect(approvalAfterRollback).toMatchObject({
+      rolled_back_at: "2026-03-05T10:20:00.000Z",
+      verified_at: null,
+      mttr_ms: null,
+    });
+
+    const blockedDismiss = await approvals.markDismissed({
+      tenantId: tenantA,
+      patchId: PATCH_A,
+      actor: "owner-1",
+    });
+    expect(blockedDismiss).toMatchObject({
+      status: "invalid_status",
+      currentStatus: "rolled_back",
+    });
 
     const audits = await auditRows(tenantA);
     expect(audits.map((row) => row.action)).toEqual([

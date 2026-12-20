@@ -206,6 +206,13 @@ export async function recordSnapshotOp(
     decidedAt: null,
     resetDecided: true,
   });
+  await client.query(
+    `UPDATE approvals
+        SET snapshot_artifact_key = $2,
+            snapshot_version_id = $3
+      WHERE id = $1`,
+    [approvalId, input.snapshotArtifactKey, input.snapshotVersionId],
+  );
   await insertAudit(client, {
     tenantId: input.tenantId,
     actor: input.actor,
@@ -309,7 +316,7 @@ export async function markPublishedOp(
       [patch.failureId, input.publishedVersionId, input.publishedAt],
     );
   }
-  await upsertApproval(client, {
+  const approvalId = await upsertApproval(client, {
     tenantId: input.tenantId,
     patchId: input.patchId,
     failureId: patch.failureId,
@@ -317,6 +324,19 @@ export async function markPublishedOp(
     actor: input.actor,
     decidedAt: input.publishedAt,
   });
+  await client.query(
+    `UPDATE approvals
+        SET published_version_id = $2,
+            published_at = $3::timestamptz,
+            snapshot_version_id = COALESCE($4, snapshot_version_id)
+      WHERE id = $1`,
+    [
+      approvalId,
+      input.publishedVersionId,
+      input.publishedAt,
+      input.snapshotVersionId,
+    ],
+  );
   await insertAudit(client, {
     tenantId: input.tenantId,
     actor: input.actor,

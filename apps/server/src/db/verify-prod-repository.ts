@@ -44,6 +44,23 @@ export function createVerifyProdRepository(
       );
     },
 
+    async findContextByApprovalId(
+      tenantId: string,
+      approvalId: string,
+    ): Promise<VerifyProdContext | null> {
+      if (!UUID_PATTERN.test(approvalId)) return null;
+      return tenantScope(pool, tenantId).run(async (client) => {
+        const result = await client.query(
+          `${PATCH_CONTEXT_SELECT}
+            WHERE a.id = $1
+            LIMIT 1`,
+          [approvalId],
+        );
+        const row = result.rows[0];
+        return row === undefined ? null : mapVerifyContextRow(row);
+      });
+    },
+
     async findLatestForFailure(
       tenantId: string,
       failureId: string,

@@ -192,6 +192,9 @@ class RecordingRepository implements ApprovalRepository {
       restoredVersionId: input.restoredVersionId,
       publishedVersionId: input.publishedVersionId,
       rolledBackAt: input.rolledBackAt,
+      verifiedAt: null,
+      verifiedExecutionId: null,
+      mttrMs: null,
     };
     this.contexts.set(updated.id, updated);
     return { status: "ok", context: { ...updated } };
@@ -503,6 +506,9 @@ describe("approval rollback, send-back, and dismiss", () => {
         snapshotVersionId: "v1",
         publishedVersionId: "v2",
         publishedAt: NOW,
+        verifiedAt: NOW,
+        verifiedExecutionId: "exec-new",
+        mttrMs: 3_720_000,
       },
     });
     const outcome = await service.rollback({
@@ -515,6 +521,8 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(outcome.publish.restoredVersionId).toBe("v1");
     expect(outcome.context.status).toBe("rolled_back");
     expect(outcome.context.failureStatus).toBe("rolled_back");
+    expect(outcome.context.verifiedAt).toBeNull();
+    expect(outcome.context.mttrMs).toBeNull();
     expect(repository.events).toContain("repo:markRolledBack");
     const publish = client.requests.find((r) => r.method === "publishWorkflow");
     expect((publish?.args[1] as Record<string, unknown>).versionId).toBe("v1");
@@ -624,6 +632,18 @@ describe("approval rollback, send-back, and dismiss", () => {
     if (blocked.status === "conflict") {
       expect(blocked.code).toBe("invalid_status");
       expect(blocked.message).toContain("published");
+    }
+    for (const status of ["published", "verified", "rolled_back"]) {
+      const guarded = harness({ context: { status } });
+      const dismissedBlocked = await guarded.service.dismiss({
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+      });
+      expect(dismissedBlocked.status).toBe("conflict");
+      if (dismissedBlocked.status === "conflict") {
+        expect(dismissedBlocked.code).toBe("invalid_status");
+        expect(dismissedBlocked.message).toContain(status);
+      }
     }
   });
 });

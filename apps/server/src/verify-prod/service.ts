@@ -129,11 +129,23 @@ export function createVerifyProdService(
   const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
 
   function isAlreadyVerified(context: VerifyProdContext): boolean {
+    if (canonicalStatus(context.status) === "rolled_back") return false;
     return (
       canonicalStatus(context.status) === "verified" ||
       canonicalStatus(context.failureStatus) === "verified" ||
       context.verifiedAt !== null
     );
+  }
+
+  async function resolveContextById(
+    tenantId: string,
+    id: string,
+  ): Promise<VerifyProdContext | null> {
+    if (!UUID_PATTERN.test(id)) return null;
+    const direct = await repository.findContext(tenantId, id);
+    if (direct !== null) return direct;
+    if (repository.findContextByApprovalId === undefined) return null;
+    return repository.findContextByApprovalId(tenantId, id);
   }
 
   async function poll(input: {
@@ -142,11 +154,8 @@ export function createVerifyProdService(
     failureId?: string | null;
   }): Promise<VerifyProdOutcome> {
     let context: VerifyProdContext | null = null;
-    if (
-      typeof input.patchId === "string" &&
-      UUID_PATTERN.test(input.patchId)
-    ) {
-      context = await repository.findContext(input.tenantId, input.patchId);
+    if (typeof input.patchId === "string") {
+      context = await resolveContextById(input.tenantId, input.patchId);
     }
     if (
       context === null &&
@@ -278,8 +287,7 @@ export function createVerifyProdService(
     tenantId: string,
     patchId: string,
   ): Promise<VerifyProdOutcome> {
-    if (!UUID_PATTERN.test(patchId)) return { status: "not_found" };
-    const context = await repository.findContext(tenantId, patchId);
+    const context = await resolveContextById(tenantId, patchId);
     if (context === null) return { status: "not_found" };
     if (isAlreadyVerified(context)) {
       return verifiedOutcome(context, {

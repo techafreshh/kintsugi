@@ -18,6 +18,7 @@ function artifactIdFromKey(key: string | null): string | null {
 
 export function serializeApprovalContext(
   context: ApprovalPatchContext,
+  options: { preferPatchId?: boolean } = {},
 ): Record<string, unknown> {
   const serializedPatch = serializePatch({
     id: context.id,
@@ -53,7 +54,10 @@ export function serializeApprovalContext(
     replay === null ? null : (replay.outcome ?? replay.status);
   return {
     ok: true,
-    id: context.approvalId ?? context.id,
+    id:
+      options.preferPatchId === true
+        ? context.id
+        : (context.approvalId ?? context.id),
     approval_id: context.approvalId,
     patch_id: context.id,
     failure_id: context.failureId,
