@@ -6,6 +6,7 @@
  */
 import http from "node:http";
 import { evaluateCode, evaluateExpression } from "./expression-eval.js";
+import { MAX_STRING_LENGTH } from "./expression-runtime.js";
 import { KINTSUGI_PAYLOAD_NODE } from "./workflow-transform.js";
 
 type UnknownRecord = Record<string, unknown>;
@@ -19,6 +20,7 @@ export interface LocalNodeContext {
   proxy: { host: string; port: number };
   deadlineAt: number;
   nodeState: Map<string, unknown>;
+  signal?: AbortSignal;
 }
 
 export interface LocalNodeOutcome {
@@ -93,6 +95,19 @@ function evaluateExpressionInScope(
     scope: expressionScope(ctx, items, extra),
     items,
     deadlineAt: ctx.deadlineAt,
+    ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
+  });
+}
+
+function interpolateTemplate(template: string, ctx: LocalNodeContext, items: LocalItem[]): string {
+  if (template.length > MAX_STRING_LENGTH) throw new Error("string length limit exceeded");
+  let projected = template.length;
+  return template.replace(/\{\{([\s\S]*?)\}\}/g, (match, expr: string) => {
+    const evaluated = evaluateExpressionInScope(expr.trim(), ctx, items);
+    const text = typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated) ?? "undefined";
+    projected += text.length - match.length;
+    if (projected > MAX_STRING_LENGTH) throw new Error("string length limit exceeded");
+    return text;
   });
 }
 
@@ -109,18 +124,12 @@ export function evaluateValue(
         return evaluateExpressionInScope((full[1] ?? "").trim(), ctx, items);
       }
       if (inner.includes("{{") && inner.includes("}}")) {
-        return inner.replace(/\{\{([\s\S]*?)\}\}/g, (_match, expr: string) => {
-          const evaluated = evaluateExpressionInScope(expr.trim(), ctx, items);
-          return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
-        });
+        return interpolateTemplate(inner, ctx, items);
       }
       return evaluateExpressionInScope(inner, ctx, items);
     }
     if (value.includes("{{") && value.includes("}}")) {
-      return value.replace(/\{\{([\s\S]*?)\}\}/g, (_match, expr: string) => {
-        const evaluated = evaluateExpressionInScope(expr.trim(), ctx, items);
-        return typeof evaluated === "string" ? evaluated : JSON.stringify(evaluated);
-      });
+      return interpolateTemplate(value, ctx, items);
     }
     return value;
   }
@@ -256,6 +265,7 @@ async function executeCode(
     scope: expressionScope(ctx, items, { items }),
     items,
     deadlineAt: ctx.deadlineAt,
+    ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
   });
   return codeItems(result, items);
 }
@@ -448,8 +458,13 @@ function loopbackRequest(
   body: string | undefined,
   headers: Record<string, string>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("execution aborted"));
+      return;
+    }
     const path = `/__proxy?url=${encodeURIComponent(originalUrl)}`;
     const requestHeaders: Record<string, string> = { ...headers };
     if (body !== undefined) {
@@ -458,6 +473,18 @@ function loopbackRequest(
         requestHeaders["content-type"] = "application/json";
       }
     }
+    let timer: NodeJS.Timeout | undefined;
+    let settled = false;
+    const cleanup = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finishError = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
     const request = http.request(
       {
         host: proxy.host,
@@ -470,26 +497,29 @@ function loopbackRequest(
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
         response.on("end", () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
           resolve({
             status: response.statusCode ?? 500,
             headers: response.headers,
             text: Buffer.concat(chunks).toString("utf8"),
           });
         });
-        response.on("error", reject);
+        response.on("error", (error) => finishError(error));
       },
     );
-    const timer = setTimeout(() => {
+    const onAbort = (): void => {
+      request.destroy(new Error("execution aborted"));
+    };
+    timer = setTimeout(() => {
       request.destroy(new Error("proxy request timed out"));
     }, Math.max(1, timeoutMs));
     request.on("timeout", () => {
       request.destroy(new Error("proxy request timed out"));
     });
-    request.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    request.on("close", () => clearTimeout(timer));
+    request.on("error", (error) => finishError(error));
+    signal?.addEventListener("abort", onAbort, { once: true });
     if (body !== undefined) request.write(body);
     request.end();
   });
@@ -518,6 +548,7 @@ async function executeHttp(
       body,
       headers,
       remaining,
+      ctx.signal,
     );
     const parsed = parseResponseBody(response.text);
     const neverError =
@@ -546,6 +577,7 @@ export async function executeLocalNode(
   const type = String(node.type ?? "").toLowerCase();
   const parameters = isRecord(node.parameters) ? node.parameters : {};
   try {
+    if (ctx.signal?.aborted === true) throw new Error("execution aborted");
     if (parameters.kintsugiInjectedPayload === true || node.name === KINTSUGI_PAYLOAD_NODE) {
       const data = ctx.payload;
       const item = {

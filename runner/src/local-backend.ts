@@ -242,6 +242,7 @@ export function createLocalBackend(
         proxy: { host: "127.0.0.1", port: proxy.port },
         deadlineAt,
         nodeState: new Map(),
+        ...(context.signal !== undefined ? { signal: context.signal } : {}),
       };
       let timer: NodeJS.Timeout | undefined;
       try {
@@ -257,7 +258,7 @@ export function createLocalBackend(
           nodeMap,
           connections,
           contextNode,
-          () => stopped || Date.now() >= deadlineAt,
+          () => stopped || context.signal?.aborted === true || Date.now() >= deadlineAt,
           nodeResults,
         );
         const completed = await Promise.race([
@@ -276,7 +277,12 @@ export function createLocalBackend(
       }
       const proxyReport = proxy.report();
       const durationMs = Math.max(0, Date.now() - startedAt);
-      const error = timedOut ? "timeout" : graphResult.error;
+      const aborted = context.signal?.aborted === true;
+      const error = timedOut
+        ? "timeout"
+        : aborted
+          ? graphResult.error ?? "execution aborted"
+          : graphResult.error;
       return {
         backend: "local",
         nodeResults: graphResult.nodeResults,
@@ -290,7 +296,7 @@ export function createLocalBackend(
         violations: proxyReport.violations,
         calls: proxyReport.calls,
         violationRecords: proxyReport.violationRecords,
-        error: timedOut ? error : null,
+        error: timedOut || aborted ? error ?? null : null,
         workflowFailed: graphResult.workflowFailed,
         timedOut,
         output: graphResult.output,

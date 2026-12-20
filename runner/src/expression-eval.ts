@@ -10,6 +10,7 @@ import type { ExpressionNode, Statement } from "./expression-lexer.js";
 import {
   cloneData,
   compare,
+  concatBounded,
   DANGEROUS_KEYS,
   DENIED_IDENTIFIERS,
   fail,
@@ -17,6 +18,7 @@ import {
   isRecord,
   looseEqual,
   makeContext,
+  MAX_STRING_LENGTH,
   SafeCallable,
   SafeInput,
   tick,
@@ -59,7 +61,12 @@ function applyBinary(operator: string, left: unknown, right: unknown): unknown {
   switch (operator) {
     case "+":
       if (typeof left === "string" || typeof right === "string") {
-        return toStringValue(left) + toStringValue(right);
+        const first = toStringValue(left);
+        const second = toStringValue(right);
+        if (first.length + second.length > MAX_STRING_LENGTH) {
+          fail("string length limit exceeded");
+        }
+        return first + second;
       }
       return toNumber(left) + toNumber(right);
     case "-": return toNumber(left) - toNumber(right);
@@ -125,14 +132,16 @@ function evalNode(node: ExpressionNode, env: Env, ctx: EvalContext): unknown {
     case "Identifier":
       return resolveIdentifier(env, node.name);
     case "TemplateLiteral": {
-      let output = "";
+      const parts: string[] = [];
       for (let index = 0; index < node.quasis.length; index += 1) {
-        output += node.quasis[index] ?? "";
+        parts.push(node.quasis[index] ?? "");
         if (index < node.expressions.length) {
-          output += toStringValue(evalNode(node.expressions[index] as ExpressionNode, env, ctx));
+          parts.push(
+            toStringValue(evalNode(node.expressions[index] as ExpressionNode, env, ctx)),
+          );
         }
       }
-      return output;
+      return concatBounded(parts);
     }
     case "ArrayExpression": {
       const output: unknown[] = [];

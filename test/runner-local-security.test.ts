@@ -97,8 +97,21 @@ describe("safe expression and Code evaluator", () => {
     expect(() => evaluateExpression("'x'.repeat(20000000)")).toThrow(/limit/i);
     expect(() => evaluateExpression("'x'.padStart(20000000, 'y')")).toThrow(/limit/i);
     expect(() => evaluateExpression("'x'.padEnd(20000000, 'y')")).toThrow(/limit/i);
+    expect(() => evaluateExpression("'x'.repeat(600000) + 'y'.repeat(600000)")).toThrow(/limit/i);
+    expect(() => evaluateExpression("'x'.concat('y'.repeat(1000000))")).toThrow(/limit/i);
+    expect(() => evaluateExpression("'x'.repeat(1000000).replaceAll('x', 'yy')")).toThrow(/limit/i);
+    expect(() =>
+      evaluateExpression("['x'.repeat(500000), 'y'.repeat(500000)].join('z')"),
+    ).toThrow(/limit/i);
+    expect(() =>
+      evaluateExpression("`${'x'.repeat(600000)}${'y'.repeat(600000)}`"),
+    ).toThrow(/limit/i);
+    expect(() => evaluateExpression("Object.entries(JSON.parse)")).toThrow(/expects an object/i);
     expect(evaluateExpression("'x'.repeat(4)")).toBe("xxxx");
     expect(evaluateExpression("'x'.padStart(4, 'ab')")).toBe("abax");
+    expect(evaluateExpression("'ab'.replace('a', 'x')")).toBe("xb");
+    expect(evaluateExpression("'aa'.replaceAll('a', 'b')")).toBe("bb");
+    expect(evaluateExpression("'abc'.replace('b', '[$&]')")).toBe("a[b]c");
 
     const config = { ...loadRunnerConfig({}), timeoutMs: 100 };
     const backend = createLocalBackend({ config });
@@ -263,6 +276,31 @@ describe("safe expression and Code evaluator", () => {
       deadlineAt: Date.now() - 100,
     });
     expect(result.timedOut).toBe(true);
+    expect(result.nodeResults).toHaveLength(0);
+  });
+
+  it("stops local execution when the supplied abort signal fires", async () => {
+    const config = { ...loadRunnerConfig({}), timeoutMs: 5000 };
+    const backend = createLocalBackend({ config });
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          {
+            name: "Work",
+            type: "n8n-nodes-base.code",
+            parameters: { jsCode: "return [{ json: { ok: true } }];" },
+          },
+        ],
+        connections: {},
+      },
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config, job.limits),
+      signal: controller.signal,
+    });
+    expect(result.error).toMatch(/abort/i);
     expect(result.nodeResults).toHaveLength(0);
   });
 

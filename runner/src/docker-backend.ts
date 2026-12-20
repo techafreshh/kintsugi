@@ -300,7 +300,7 @@ export function createDockerBackend(
         ];
         const remaining = deadlineAt - Date.now();
         const reportResult = await invoke(reportArgs, {
-          timeoutMs: remaining > 0 ? Math.max(1, Math.min(2_000, remaining)) : 2_000,
+          timeoutMs: Math.max(1_000, Math.min(2_000, remaining > 0 ? remaining : 2_000)),
           signal: context.signal,
         });
         commands.push({

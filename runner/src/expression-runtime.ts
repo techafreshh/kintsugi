@@ -10,15 +10,18 @@ export interface ExpressionEvaluationOptions {
   items?: unknown[];
   deadlineAt?: number;
   maxSteps?: number;
+  signal?: AbortSignal;
 }
 
 export interface EvalContext {
   deadlineAt: number;
   maxSteps: number;
   steps: number;
+  signal?: AbortSignal;
 }
 
 export const DEFAULT_MAX_STEPS = 100_000;
+export const MAX_STRING_LENGTH = 1_000_000;
 
 export const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -27,19 +30,23 @@ export const DENIED_IDENTIFIERS = new Set([
   "global", "module", "exports", "Function", "eval", "fetch", "Buffer",
   "setTimeout", "setInterval", "setImmediate", "clearTimeout", "clearInterval",
   "clearImmediate", "queueMicrotask", "WebSocket", "XMLHttpRequest", "Deno",
-  "Bun", "Proxy", "Reflect", "WebAssembly", "Atomics", "SharedArrayBuffer",
+  "Bun", "Proxy", "Reflect", "RegExp", "WebAssembly", "Atomics", "SharedArrayBuffer",
   "WeakRef", "FinalizationRegistry", "arguments", "this", "super", "import",
 ]);
 
 export class SafeCallable {
+  #handler: (args: unknown[], ctx: EvalContext) => unknown;
+
   constructor(
     readonly label: string,
-    private readonly handler: (args: unknown[], ctx: EvalContext) => unknown,
-  ) {}
+    handler: (args: unknown[], ctx: EvalContext) => unknown,
+  ) {
+    this.#handler = handler;
+  }
 
   invoke(args: unknown[], ctx: EvalContext): unknown {
     tick(ctx);
-    return this.handler(args, ctx);
+    return this.#handler(args, ctx);
   }
 }
 
@@ -54,9 +61,19 @@ export function fail(message: string): never {
 export function tick(ctx: EvalContext): void {
   ctx.steps += 1;
   if (ctx.steps > ctx.maxSteps) fail("expression step limit exceeded");
+  if (ctx.signal?.aborted === true) fail("execution aborted");
   if ((ctx.steps === 1 || (ctx.steps & 63) === 0) && Date.now() > ctx.deadlineAt) {
     fail("expression deadline exceeded");
   }
+}
+
+export function concatBounded(parts: readonly string[]): string {
+  let total = 0;
+  for (const part of parts) {
+    total += part.length;
+    if (total > MAX_STRING_LENGTH) fail("string length limit exceeded");
+  }
+  return parts.join("");
 }
 
 export function isRecord(value: unknown): value is UnknownRecord {
@@ -91,9 +108,17 @@ export function toStringValue(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value instanceof Date) return value.toString();
   if (Array.isArray(value)) {
-    return value
-      .map((entry) => (entry === null || entry === undefined ? "" : toStringValue(entry)))
-      .join(",");
+    let output = "";
+    for (let index = 0; index < value.length; index += 1) {
+      if (index > 0) output += ",";
+      const entry = value[index];
+      const part = entry === null || entry === undefined ? "" : toStringValue(entry);
+      if (output.length + part.length > MAX_STRING_LENGTH) {
+        fail("string length limit exceeded");
+      }
+      output += part;
+    }
+    return output;
   }
   return "[object Object]";
 }
@@ -177,5 +202,6 @@ export function makeContext(options: ExpressionEvaluationOptions): EvalContext {
         ? Math.floor(options.maxSteps)
         : DEFAULT_MAX_STEPS,
     steps: 0,
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
   };
 }

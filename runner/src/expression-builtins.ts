@@ -24,6 +24,13 @@ function callable(
   return new SafeCallable(label, handler);
 }
 
+function plainRecord(value: unknown, label: string): UnknownRecord {
+  if (!isRecord(value) || value instanceof SafeCallable || value instanceof SafeInput) {
+    fail(`${label} expects an object`);
+  }
+  return value;
+}
+
 function createBuiltins(): UnknownRecord {
   const stringCallable = callable("String", (args, ctx) => {
     tick(ctx);
@@ -84,18 +91,15 @@ function createBuiltins(): UnknownRecord {
     tan: callable("Math.tan", (args) => Math.tan(toNumber(args[0]))),
   };
   const object: UnknownRecord = {
-    keys: callable("Object.keys", (args) => {
-      if (!isRecord(args[0])) fail("Object.keys expects an object");
-      return Object.keys(args[0]);
-    }),
-    values: callable("Object.values", (args) => {
-      if (!isRecord(args[0])) fail("Object.values expects an object");
-      return Object.values(args[0]);
-    }),
-    entries: callable("Object.entries", (args) => {
-      if (!isRecord(args[0])) fail("Object.entries expects an object");
-      return Object.entries(args[0]).map(([key, value]) => [key, value]);
-    }),
+    keys: callable("Object.keys", (args) =>
+      Object.keys(plainRecord(args[0], "Object.keys")),
+    ),
+    values: callable("Object.values", (args) =>
+      Object.values(plainRecord(args[0], "Object.values")),
+    ),
+    entries: callable("Object.entries", (args) =>
+      Object.entries(plainRecord(args[0], "Object.entries")).map(([key, value]) => [key, value]),
+    ),
     fromEntries: callable("Object.fromEntries", (args) => {
       if (!Array.isArray(args[0])) fail("Object.fromEntries expects an array");
       const result: UnknownRecord = {};
@@ -107,9 +111,13 @@ function createBuiltins(): UnknownRecord {
       }
       return result;
     }),
-    hasOwn: callable("Object.hasOwn", (args) =>
-      isRecord(args[0]) ? Object.hasOwn(args[0], toStringValue(args[1])) : false,
-    ),
+    hasOwn: callable("Object.hasOwn", (args) => {
+      const record = args[0];
+      if (!isRecord(record) || record instanceof SafeCallable || record instanceof SafeInput) {
+        return false;
+      }
+      return Object.hasOwn(record, toStringValue(args[1]));
+    }),
   };
   const array: UnknownRecord = {
     isArray: callable("Array.isArray", (args) => Array.isArray(args[0])),

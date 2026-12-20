@@ -5,6 +5,7 @@
  */
 import {
   assertMemberKey,
+  MAX_STRING_LENGTH,
   cloneData,
   fail,
   isRecord,
@@ -35,8 +36,6 @@ const DATE_METHODS = new Set([
   "getSeconds", "getMilliseconds", "getUTCFullYear", "getUTCMonth", "getUTCDate",
   "getUTCHours", "getUTCMinutes", "getUTCSeconds",
 ]);
-const MAX_STRING_LENGTH = 1_000_000;
-
 function repeatBounded(receiver: string, countInput: unknown): string {
   const count = Math.trunc(toNumber(countInput));
   if (!Number.isFinite(count)) {
@@ -66,7 +65,80 @@ function padBounded(
   if (target > MAX_STRING_LENGTH) fail("string length limit exceeded");
   const fill = fillInput === undefined ? " " : toStringValue(fillInput);
   if (fill === "") return receiver;
-  return start ? receiver.padStart(target, fill) : receiver.padEnd(target, fill);
+  const result = start ? receiver.padStart(target, fill) : receiver.padEnd(target, fill);
+  if (result.length > MAX_STRING_LENGTH) fail("string length limit exceeded");
+  return result;
+}
+
+function countNonOverlapping(haystack: string, needle: string): number {
+  let count = 0;
+  let index = 0;
+  while (index <= haystack.length - needle.length) {
+    const found = haystack.indexOf(needle, index);
+    if (found < 0) break;
+    count += 1;
+    index = found + needle.length;
+  }
+  return count;
+}
+
+function replacementUpperBound(
+  replacement: string,
+  matchedLength: number,
+  receiverLength: number,
+): number {
+  let total = 0;
+  for (let index = 0; index < replacement.length; index += 1) {
+    const char = replacement[index];
+    if (char !== "$" || index + 1 >= replacement.length) {
+      total += 1;
+      continue;
+    }
+    const next = replacement[index + 1];
+    if (next === "$") {
+      total += 1;
+      index += 1;
+    } else if (next === "&") {
+      total += matchedLength;
+      index += 1;
+    } else if (next === "`" || next === "'") {
+      total += receiverLength;
+      index += 1;
+    } else {
+      total += 1;
+    }
+    if (total > MAX_STRING_LENGTH) return total;
+  }
+  return total;
+}
+
+function replaceBounded(
+  receiver: string,
+  search: string,
+  replacement: string,
+  all: boolean,
+): string {
+  const count =
+    search === ""
+      ? all
+        ? receiver.length + 1
+        : 1
+      : all
+        ? countNonOverlapping(receiver, search)
+        : receiver.includes(search)
+          ? 1
+          : 0;
+  if (count > 0) {
+    const expansion = replacementUpperBound(
+      replacement,
+      search.length,
+      receiver.length,
+    );
+    const upper =
+      receiver.length - count * search.length + count * expansion;
+    if (upper > MAX_STRING_LENGTH) fail("string length limit exceeded");
+  }
+  return all ? receiver.replaceAll(search, replacement) : receiver.replace(search, replacement);
 }
 
 function boundMethod(receiver: unknown, key: string): SafeCallable {
@@ -196,9 +268,13 @@ function invokeArrayMethod(
     }
     case "join": {
       const separator = args[0] === undefined ? "," : toStringValue(args[0]);
-      return receiver
-        .map((entry) => (entry === null || entry === undefined ? "" : toStringValue(entry)))
-        .join(separator);
+      const pieces = receiver.map((entry) =>
+        entry === null || entry === undefined ? "" : toStringValue(entry),
+      );
+      let total = Math.max(0, pieces.length - 1) * separator.length;
+      for (const piece of pieces) total += piece.length;
+      if (total > MAX_STRING_LENGTH) fail("string length limit exceeded");
+      return pieces.join(separator);
     }
     case "includes": return receiver.includes(args[0]);
     case "indexOf": return receiver.indexOf(args[0]);
@@ -251,14 +327,24 @@ function invokeStringMethod(receiver: string, key: string, args: unknown[]): unk
     case "trimStart": return receiver.trimStart();
     case "trimEnd": return receiver.trimEnd();
     case "split": return receiver.split(toStringValue(first), args[1] === undefined ? undefined : toNumber(args[1]));
-    case "replace": return receiver.replace(toStringValue(first), toStringValue(args[1]));
-    case "replaceAll": return receiver.replaceAll(toStringValue(first), toStringValue(args[1]));
+    case "replace":
+      return replaceBounded(receiver, toStringValue(first), toStringValue(args[1]), false);
+    case "replaceAll":
+      return replaceBounded(receiver, toStringValue(first), toStringValue(args[1]), true);
     case "repeat": return repeatBounded(receiver, first);
     case "padStart": return padBounded(receiver, first, args[1], true);
     case "padEnd": return padBounded(receiver, first, args[1], false);
     case "charAt": return receiver.charAt(args[0] === undefined ? 0 : toNumber(args[0]));
     case "charCodeAt": return receiver.charCodeAt(args[0] === undefined ? 0 : toNumber(args[0]));
-    case "concat": return receiver.concat(...args.map(toStringValue));
+    case "concat": {
+      const parts = args.map(toStringValue);
+      let total = receiver.length;
+      for (const part of parts) {
+        total += part.length;
+        if (total > MAX_STRING_LENGTH) fail("string length limit exceeded");
+      }
+      return receiver.concat(...parts);
+    }
     case "at": return receiver.at(Math.trunc(toNumber(first)));
     case "toString": return receiver;
     default: return fail(`unsupported string method '${key}'`);
