@@ -334,12 +334,22 @@ describe("replay domain contracts", () => {
       "persist.ts",
       "service.ts",
       "enqueue.ts",
+      "cassettes.ts",
+      "mock-proxy.ts",
       "index.ts",
     ];
     for (const file of files) {
       const text = readFileSync(`apps/server/src/replay/${file}`, "utf8");
       expect(text).not.toMatch(/from\s+["'](?:hono|pg|pg-boss)/);
       expect(text).not.toMatch(/CREATE TABLE|SELECT .* FROM/i);
+    }
+    for (const file of ["cassettes.ts", "mock-proxy.ts"]) {
+      const text = readFileSync(`apps/server/src/replay/${file}`, "utf8");
+      expect(text).not.toMatch(
+        /from\s+["'](?:node:)?(?:http|https|http2|net|tls|dgram|dns)["']/,
+      );
+      expect(text).not.toMatch(/from\s+["'](?:undici|node-fetch|axios|got)["']/);
+      expect(text).not.toMatch(/\b(?:globalThis\.)?fetch\s*\(/);
     }
     const migration = readFileSync(
       "apps/server/migrations/0012_replay_reports.sql",
