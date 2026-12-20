@@ -434,7 +434,7 @@ describe("runner one-shot CLI", () => {
     const result = await runCli(
       ["run", "--token", detached, "--job", JSON.stringify(job)],
       {
-        env: { KINTSUGI_RUNNER_TOKEN_SECRET: SECRET },
+        env: { KINTSUGI_RUNNER_TOKEN_SECRET: SECRET, KINTSUGI_RUNNER_BACKEND: "local" },
         stdout: (text) => {
           stdout += text;
         },
@@ -447,7 +447,7 @@ describe("runner one-shot CLI", () => {
     const embedded = signRunnerJobToken(job, { secret: SECRET, ttlSeconds: 300 });
     let stdinStdout = "";
     const stdinResult = await runCli(["run"], {
-      env: { KINTSUGI_RUNNER_TOKEN_SECRET: SECRET },
+      env: { KINTSUGI_RUNNER_TOKEN_SECRET: SECRET, KINTSUGI_RUNNER_BACKEND: "local" },
       stdout: (text) => {
         stdinStdout += text;
       },
