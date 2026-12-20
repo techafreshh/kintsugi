@@ -28,7 +28,10 @@ export function createCaptureJobHandler(
           tenantId: input.tenantId,
           failureId: input.failureId,
         });
-        if (patchPlanning !== undefined && diagnosed.status === "diagnosed") {
+        const conclusive =
+          diagnosed.status === "diagnosed" ||
+          diagnosed.status === "already_diagnosed";
+        if (patchPlanning !== undefined && conclusive) {
           await patchPlanning.plan({
             tenantId: input.tenantId,
             failureId: input.failureId,

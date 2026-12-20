@@ -45,6 +45,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const CREDENTIAL_TEXT_PATTERN =
+  /credential|authenticat|authoriz|unauthori|forbidden|permission|oauth|authn|authz|(?:^|[^a-z])auth(?:[^a-z]|$)|api[\s_-]*key|(?:^|[^a-z])secret(?:[^a-z]|$)|(?:^|[^0-9])40[13](?:[^0-9]|$)/i;
+
+const WORKFLOW_REWIRING_TEXT_PATTERN = /rewir|workflow[\s_-]*wide/i;
+
 function nonEmptyString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -264,20 +269,17 @@ export function evaluatePatchRefusal(
   const rawOps = planOpsFrom(input.ops, input.plan);
   const opsArray = Array.isArray(rawOps) ? rawOps : [];
 
-  const affectedNodes = affected
-    .map((name) => findWorkflowNode(workflow, name))
-    .filter((node): node is NonNullable<typeof node> => node !== null);
+  const affectedNodes = affected.map((name) => {
+    const resolved = findWorkflowNode(workflow, name);
+    if (resolved !== null) return resolved;
+    return { name, type: "", entry: {} };
+  });
   const targetNodes = opsArray
     .map((op) => resolveOpTargetNode(workflow, op))
     .filter((node): node is NonNullable<typeof node> => node !== null);
   const touchedNodes = [...affectedNodes, ...targetNodes];
 
-  if (
-    /credential|authenticat|authoriz|unauthori|forbidden|permission|oauth|authn|authz|(?:^|[^a-z])auth(?:[^a-z]|$)|api[\s_-]*key|(?:^|[^a-z])secret(?:[^a-z]|$)/i.test(
-      combined,
-    ) ||
-    opsTouchCredentials(opsArray)
-  ) {
+  if (CREDENTIAL_TEXT_PATTERN.test(combined) || opsTouchCredentials(opsArray)) {
     return "credentials";
   }
   if (
@@ -299,7 +301,11 @@ export function evaluatePatchRefusal(
   ) {
     return "destructive_external";
   }
-  if (hasWorkflowRewiringFlag(input.plan) || opsRewireWorkflow(opsArray)) {
+  if (
+    hasWorkflowRewiringFlag(input.plan) ||
+    opsRewireWorkflow(opsArray) ||
+    WORKFLOW_REWIRING_TEXT_PATTERN.test(combined)
+  ) {
     return "workflow_rewiring";
   }
   return null;
@@ -429,11 +435,7 @@ export function synthesizeDiagnosis(input: {
       : "",
   ].join(" ");
   let inferred: string | null = null;
-  if (
-    codes.has(401) ||
-    codes.has(403) ||
-    /unauthori|forbidden|credential|invalid api key|authentication|auth_error|auth_failed|oauth/i.test(text)
-  ) {
+  if (codes.has(401) || codes.has(403) || CREDENTIAL_TEXT_PATTERN.test(text)) {
     inferred = "credential_or_permission";
   } else if (codes.has(422) || /unprocessable|field mapping|schema/i.test(text)) {
     inferred = "field_mapping_or_schema";

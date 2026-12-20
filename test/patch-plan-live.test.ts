@@ -71,6 +71,9 @@ const FAILURE_CREDENTIAL = "44444444-4444-4444-8444-444444444473";
 const FAILURE_REJECT = "44444444-4444-4444-8444-444444444474";
 const FAILURE_INVALID_STATUS = "44444444-4444-4444-8444-444444444475";
 const FAILURE_TENANT_B = "44444444-4444-4444-8444-444444444476";
+const FAILURE_MISSING_WORKFLOW = "44444444-4444-4444-8444-444444444477";
+const FAILURE_REWIRING = "44444444-4444-4444-8444-444444444478";
+const FAILURE_HTTP_401 = "44444444-4444-4444-8444-444444444479";
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71";
 const USER_B = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa72";
 const TOKEN_A = "patch-live-session-a";
@@ -346,6 +349,51 @@ describeLive("patch planning against live Postgres", () => {
       workflowObjectKey: null,
     });
 
+    await seedFailure({
+      id: FAILURE_MISSING_WORKFLOW,
+      tenantId: tenantA,
+      status: "diagnosed",
+      payload: { node: "Webhook", statusCode: 422 },
+      workflowObjectKey: null,
+    });
+    await seedDiagnosis({
+      tenantId: tenantA,
+      failureId: FAILURE_MISSING_WORKFLOW,
+      failureClass: "field_mapping_or_schema",
+      rootCause: "HTTP 422 on webhook payload",
+      affectedNodes: ["Webhook"],
+    });
+
+    await seedFailure({
+      id: FAILURE_REWIRING,
+      tenantId: tenantA,
+      status: "diagnosed",
+      payload: { node: "Map", statusCode: 422 },
+      workflowObjectKey: workflowKey,
+    });
+    await seedDiagnosis({
+      tenantId: tenantA,
+      failureId: FAILURE_REWIRING,
+      failureClass: "workflow_rewiring",
+      rootCause: "Workflow-wide rewiring required",
+      affectedNodes: ["Map"],
+    });
+
+    await seedFailure({
+      id: FAILURE_HTTP_401,
+      tenantId: tenantA,
+      status: "diagnosed",
+      payload: { node: "Map" },
+      workflowObjectKey: workflowKey,
+    });
+    await seedDiagnosis({
+      tenantId: tenantA,
+      failureId: FAILURE_HTTP_401,
+      failureClass: "http_401",
+      rootCause: "Request failed with status code 401",
+      affectedNodes: ["Map"],
+    });
+
     app = createApp({
       auth: createAuthService({
         repository: createAuthRepository(applicationPool),
@@ -576,6 +624,37 @@ describeLive("patch planning against live Postgres", () => {
       refusal_reason: "credentials",
       patches: [],
     });
+  });
+
+  it("refuses missing-workflow triggers, diagnosis-driven rewiring, and http 401 wording", async () => {
+    const cases = [
+      { failureId: FAILURE_MISSING_WORKFLOW, reason: "trigger_node" },
+      { failureId: FAILURE_REWIRING, reason: "workflow_rewiring" },
+      { failureId: FAILURE_HTTP_401, reason: "credentials" },
+    ];
+    for (const { failureId, reason } of cases) {
+      const response = await app.request(`/api/failures/${failureId}/patch`, {
+        method: "POST",
+        headers: headersA(),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        ok: true,
+        status: "refused",
+        failure_status: "diagnosed",
+        reason,
+        refusal_reason: reason,
+        risk_level: "high",
+        patch: null,
+        patches: [],
+      });
+      expect(await patchRows(failureId)).toHaveLength(0);
+      expect(await failureState(failureId)).toEqual({
+        status: "diagnosed",
+        patchRefusalReason: reason,
+      });
+      expect(await auditRows(failureId, "patch_refused")).toHaveLength(1);
+    }
   });
 
   it("rejects an unresolved op path without storing a patch row, refusal, or audit", async () => {

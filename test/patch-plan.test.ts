@@ -36,6 +36,7 @@ import {
   evaluatePatchRefusal,
   isAllowedPatchOp,
   planPatch,
+  synthesizeDiagnosis,
   validateAllowlistedOps,
   validateExactDiff,
   validatePatchPlan,
@@ -326,6 +327,39 @@ describe("allowlist and refusal rules", () => {
     ).toBeNull();
   });
 
+  it("refuses diagnosis-driven rewiring, http 401/403 wording, and unresolved trigger names", () => {
+    const workflow = workflowFixture();
+    expect(
+      evaluatePatchRefusal({
+        diagnosis: { failureClass: "workflow_rewiring" },
+        workflow,
+        affectedNodes: ["Map"],
+      }),
+    ).toBe("workflow_rewiring");
+    expect(
+      evaluatePatchRefusal({
+        diagnosis: {
+          failureClass: "http_401",
+          rootCause: "Request failed with status code 401",
+        },
+        workflow,
+        affectedNodes: ["Map"],
+      }),
+    ).toBe("credentials");
+    expect(
+      evaluatePatchRefusal({
+        workflow: null,
+        diagnosis: fieldMappingDiagnosis,
+        affectedNodes: ["Webhook"],
+      }),
+    ).toBe("trigger_node");
+    expect(
+      synthesizeDiagnosis({
+        payload: { error: "Request failed with status code 403" },
+      }).failureClass,
+    ).toBe("credential_or_permission");
+  });
+
   it("derives affected nodes from diagnosis evidence, timeline, and payload fields", () => {
     expect(
       deriveAffectedNodes({
@@ -542,6 +576,30 @@ describe("deterministic planPatch", () => {
         ops: [{ op: "set_parameter", path: "connections.Map", value: {} }],
       }),
     ).toMatchObject({ status: "refused", reason: "workflow_rewiring" });
+    expect(
+      planPatch({
+        workflow,
+        diagnosis: { failureClass: "workflow_rewiring" },
+        affectedNodes: ["Map"],
+      }),
+    ).toMatchObject({ status: "refused", reason: "workflow_rewiring", riskLevel: "high" });
+    expect(
+      planPatch({
+        workflow: null,
+        diagnosis: fieldMappingDiagnosis,
+        affectedNodes: ["Webhook"],
+      }),
+    ).toMatchObject({ status: "refused", reason: "trigger_node", riskLevel: "high" });
+    expect(
+      planPatch({
+        workflow,
+        diagnosis: {
+          failureClass: "http_401",
+          rootCause: "Request failed with status code 401",
+        },
+        affectedNodes: ["Map"],
+      }),
+    ).toMatchObject({ status: "refused", reason: "credentials", riskLevel: "high" });
     expect(workflow).toEqual(snapshot);
   });
 
@@ -616,6 +674,56 @@ describe("patch planning service", () => {
     expect(repository.patches).toHaveLength(0);
     expect(context.status).not.toBe("patched");
     expect(context.patchRefusalReason).toBe("credentials");
+  });
+
+  it("refuses diagnosis-driven rewiring, http 401 wording, and unresolved trigger names with persisted reasons", async () => {
+    const rewiring = serviceHarness(
+      patchContext({
+        diagnosis: {
+          ...fieldMappingDiagnosis,
+          failureClass: "workflow_rewiring",
+          rootCause: "Workflow-wide rewiring required",
+        },
+      }),
+    );
+    expect(
+      await rewiring.service.plan({ tenantId: TENANT_A, failureId: FAILURE_ID }),
+    ).toMatchObject({ status: "refused", refusal_reason: "workflow_rewiring", patch: null });
+    expect(rewiring.repository.patches).toHaveLength(0);
+    expect(rewiring.repository.refusals).toEqual([
+      expect.objectContaining({ reason: "workflow_rewiring" }),
+    ]);
+    expect(rewiring.context.patchRefusalReason).toBe("workflow_rewiring");
+
+    const unauthorized = serviceHarness(
+      patchContext({
+        diagnosis: {
+          ...fieldMappingDiagnosis,
+          failureClass: "http_401",
+          rootCause: "Request failed with status code 401",
+        },
+      }),
+    );
+    expect(
+      await unauthorized.service.plan({ tenantId: TENANT_A, failureId: FAILURE_ID }),
+    ).toMatchObject({ status: "refused", refusal_reason: "credentials", patch: null });
+    expect(unauthorized.repository.patches).toHaveLength(0);
+    expect(unauthorized.context.patchRefusalReason).toBe("credentials");
+
+    const missingWorkflow = serviceHarness(
+      patchContext({
+        diagnosis: { ...fieldMappingDiagnosis, affectedNodes: ["Webhook"] },
+      }),
+      false,
+    );
+    expect(
+      await missingWorkflow.service.plan({ tenantId: TENANT_A, failureId: FAILURE_ID }),
+    ).toMatchObject({ status: "refused", refusal_reason: "trigger_node", patch: null });
+    expect(missingWorkflow.repository.patches).toHaveLength(0);
+    expect(missingWorkflow.repository.refusals).toEqual([
+      expect.objectContaining({ reason: "trigger_node" }),
+    ]);
+    expect(missingWorkflow.context.patchRefusalReason).toBe("trigger_node");
   });
 
   it("rejects unresolved paths with no patch row, refusal, or artifact writes", async () => {
@@ -1060,6 +1168,59 @@ describe("patch planning routes", () => {
       to: "patched",
     });
   });
+
+  it("refuses diagnosis-driven rewiring, http 401 wording, and missing-workflow triggers over HTTP", async () => {
+    const cases = [
+      {
+        context: patchContext({
+          diagnosis: {
+            ...fieldMappingDiagnosis,
+            failureClass: "workflow_rewiring",
+            rootCause: "Workflow-wide rewiring required",
+          },
+        }),
+        reason: "workflow_rewiring",
+      },
+      {
+        context: patchContext({
+          diagnosis: {
+            ...fieldMappingDiagnosis,
+            failureClass: "http_401",
+            rootCause: "Request failed with status code 401",
+          },
+        }),
+        reason: "credentials",
+      },
+      {
+        context: patchContext({
+          workflowObjectKey: null,
+          diagnosis: { ...fieldMappingDiagnosis, affectedNodes: ["Webhook"] },
+        }),
+        reason: "trigger_node",
+      },
+    ];
+    for (const { context, reason } of cases) {
+      const harness = routeHarness(context);
+      const response = await harness.app.request(`/api/failures/${FAILURE_ID}/patch`, {
+        method: "POST",
+        headers: harness.headersA,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        status: "refused",
+        failure_status: "diagnosed",
+        refusal_reason: reason,
+        risk_level: "high",
+        patch: null,
+        patches: [],
+      });
+      expect(harness.store.patches).toHaveLength(0);
+      expect(harness.store.audits).toEqual([
+        expect.objectContaining({ action: "patch_refused" }),
+      ]);
+      expect(harness.context.patchRefusalReason).toBe(reason);
+    }
+  });
 });
 
 describe("capture handler patch continuation", () => {
@@ -1076,6 +1237,31 @@ describe("capture handler patch continuation", () => {
       },
     } as unknown as MetadataJob;
   }
+
+  it("runs patch planning after already-captured and already-diagnosed retries", async () => {
+    const calls: string[] = [];
+    const capture: CaptureService = {
+      async capture() {
+        calls.push("capture");
+        return { status: "already_captured" };
+      },
+    };
+    const diagnosis: DiagnosisService = {
+      async diagnose() {
+        calls.push("diagnose");
+        return { status: "already_diagnosed", failureId: FAILURE_ID };
+      },
+    };
+    const patchPlanning: PatchPlanService = {
+      async plan() {
+        calls.push("patch");
+        return { status: "not_found" };
+      },
+    };
+    const handler = createCaptureJobHandler(capture, diagnosis, patchPlanning);
+    await handler([job()]);
+    expect(calls).toEqual(["capture", "diagnose", "patch"]);
+  });
 
   it("runs patch planning only after a conclusive diagnosis following capture", async () => {
     const calls: string[] = [];

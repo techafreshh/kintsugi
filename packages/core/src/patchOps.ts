@@ -37,14 +37,15 @@ export interface SetParameterOp {
   value: unknown;
 }
 
-export interface SetExpressionOp {
+/** Runtime validation requires `value` or its `expression` alias. */
+export type SetExpressionOp = {
   op: "set_expression";
   /** Dotted path to an existing expression leaf, e.g. "nodes.Set1.parameters.value". */
   path: string;
-  value?: unknown;
-  /** Alias for `value` accepted by v2 patch plans. */
-  expression?: unknown;
-}
+} & (
+  | { value: unknown; expression?: unknown }
+  | { value?: unknown; expression: unknown }
+);
 
 export interface SetRetryOp {
   op: "set_retry";

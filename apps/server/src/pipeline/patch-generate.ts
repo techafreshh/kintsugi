@@ -420,7 +420,9 @@ export function generatePatchOps(input: GeneratePatchOpsInput): PatchOp[] {
   if (target === null) return [];
   const failureClass = diagnosisClass(input.diagnosis);
   if (
-    /credential|auth|permission|data[\s_-]*table|destructive|rewir/.test(failureClass)
+    /credential|auth|permission|data[\s_-]*table|destructive|rewir|(?:^|[^0-9])40[13](?:[^0-9]|$)/.test(
+      failureClass,
+    )
   ) {
     return [];
   }
