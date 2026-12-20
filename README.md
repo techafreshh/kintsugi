@@ -192,6 +192,18 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
 | `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
+| `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT` first) | Customer-side replay runner port; precedence is `KINTSUGI_RUNNER_PORT`, then `PORT`, then `8099`; blank falls through to `PORT`, while invalid values fall back to `8099`. |
+| `KINTSUGI_RUNNER_HOST` | unset | Runner bind host; blank leaves it unset in the parsed config. |
+| `KINTSUGI_RUNNER_TOKEN_SECRET` | unset | Runner API bearer secret; also read from `RUNNER_TOKEN_SECRET` when this key is blank. |
+| `KINTSUGI_RUNNER_BACKEND` | `auto` | Runner execution backend: `auto`, `docker`, or `local`; blank or unknown falls back to `auto`. Also read from `KINTSUGI_RUNNER_MODE`. |
+| `KINTSUGI_DOCKER_BIN` | `docker` | Docker CLI binary used by the sandbox backend; also read from `KINTSUGI_RUNNER_DOCKER_BIN`. |
+| `KINTSUGI_N8N_IMAGE` | `n8nio/n8n:latest` | n8n container image used for sandbox execution; also read from `KINTSUGI_RUNNER_N8N_IMAGE`. |
+| `KINTSUGI_RUNNER_CPU_LIMIT` | `1` | Default CPU limit per runner sandbox; blank or invalid values fall back to `1`. |
+| `KINTSUGI_RUNNER_MEMORY_MB` | `512` | Default sandbox memory limit in MiB (minimum `16`); blank or invalid values fall back to `512`. |
+| `KINTSUGI_RUNNER_TIMEOUT_MS` | `30000` | Default sandbox job timeout in milliseconds; blank or invalid values fall back to `30000`. |
+| `KINTSUGI_RUNNER_PIDS_LIMIT` | `128` | Default process limit inside a sandbox container; blank or invalid values fall back to `128`. |
+| `KINTSUGI_RUNNER_MAX_BODY_BYTES` | `1048576` (1 MiB) | Maximum runner request body in bytes; blank or invalid values fall back to `1048576`. Also read from `KINTSUGI_RUNNER_MAX_BYTES` and `KINTSUGI_RUNNER_MAX_PAYLOAD_BYTES`. |
+| `KINTSUGI_RUNNER_PROXY_PORT` | `18080` | Loopback port for the cassette mock proxy inside the ephemeral n8n sandbox container; blank or invalid values fall back to `18080`. |
 
 ## Security
 
