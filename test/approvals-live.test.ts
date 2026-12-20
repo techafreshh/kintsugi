@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuditService } from "../apps/server/src/audit/index.js";
 import { createApprovalRepository } from "../apps/server/src/db/approval-repository.js";
+import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
 import {
   loadMigrations,
   runMigrations,
@@ -260,7 +262,7 @@ describeLive("approval/publish/verify against live Postgres", () => {
     });
 
     const prePublishAudit = await auditRows(tenantA);
-    expect(prePublishAudit.map((row) => row.action)).toEqual(["approval_approved"]);
+    expect(prePublishAudit.map((row) => row.action)).toEqual(["approve"]);
     expect(prePublishAudit[0]?.payload).toMatchObject({
       failure_id: FAILURE_A,
       patch_id: PATCH_A,
@@ -404,10 +406,10 @@ describeLive("approval/publish/verify against live Postgres", () => {
 
     const audits = await auditRows(tenantA);
     expect(audits.map((row) => row.action)).toEqual([
-      "approval_approved",
+      "approve",
+      "publish",
       "status_transition",
-      "status_transition",
-      "status_transition",
+      "rollback",
     ]);
     expect(audits[1]?.payload).toMatchObject({
       to: "published",
@@ -424,6 +426,10 @@ describeLive("approval/publish/verify against live Postgres", () => {
       stage: "revert",
       restored_version_id: "v1",
     });
+    const auditChain = createAuditService({
+      repository: createAuditRepository(applicationPool!),
+    });
+    expect(await auditChain.verify(tenantA)).toEqual({ valid: true });
   });
 
   it("persists send-back and dismiss across patch, approval, and failure rows", async () => {
@@ -477,6 +483,10 @@ describeLive("approval/publish/verify against live Postgres", () => {
       expect(dismissed.context.status).toBe("dismissed");
       expect(dismissed.context.failureStatus).toBe("dismissed");
     }
+    const auditChain = createAuditService({
+      repository: createAuditRepository(applicationPool!),
+    });
+    expect(await auditChain.verify(tenantB)).toEqual({ valid: true });
     const crossTenant = await approvals.markSentBack({
       tenantId: tenantA,
       patchId: PATCH_B,

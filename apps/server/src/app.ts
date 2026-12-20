@@ -5,6 +5,7 @@ import {
 } from "@kintsugi/shared";
 import { registerApprovalRoutes } from "./api/approvals.js";
 import { registerArtifactRoutes } from "./api/artifacts.js";
+import { registerAuditRoutes } from "./api/audit.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
 import { registerFailureRoutes } from "./api/failures.js";
@@ -20,6 +21,7 @@ import {
   type ApprovalService,
 } from "./approvals/index.js";
 import { ArtifactStore } from "./artifacts/store.js";
+import { createAuditService, type AuditService } from "./audit/index.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import {
   createCaptureEnqueuer,
@@ -30,6 +32,7 @@ import {
 import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
 import { createApprovalRepository } from "./db/approval-repository.js";
+import { createAuditRepository } from "./db/audit-repository.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
@@ -92,6 +95,7 @@ export interface CreateAppOptions {
   approvals?: ApprovalService;
   verifyProd?: VerifyProdService;
   verify?: VerifyProdService;
+  audit?: AuditService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -118,6 +122,13 @@ function createDefaultFailureService(): FailureService {
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
   return createFailureService({ repository: createFailuresRepository(pool) });
+}
+
+function createDefaultAuditService(): AuditService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createAuditService({ repository: createAuditRepository(pool) });
 }
 
 function createDefaultDiagnosisService(
@@ -249,6 +260,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.verifyProd ??
     options.verify ??
     createDefaultVerifyProdService(encryption());
+  const audit = options.audit ?? createDefaultAuditService();
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -269,6 +281,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerReplayRoutes(app, replay);
   registerApprovalRoutes(app, approval);
   registerVerifyProdRoutes(app, verifyProd);
+  registerAuditRoutes(app, audit);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {

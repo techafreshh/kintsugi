@@ -14,6 +14,7 @@ import type {
   CapturePipelineRepository,
 } from "../pipeline/capture.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import type { TenantPool, TenantQueryResult } from "./tenant-context.js";
 import { tenantScope, type QueryablePool } from "./tenant.js";
 
@@ -229,19 +230,17 @@ export function createCaptureRepository(
         );
         if (updated.rows.length === 0) return false;
 
-        await client.query(
-          `INSERT INTO audit_events (tenant_id, actor, action, payload)
-           VALUES ($1, 'capture', 'status_transition', $2::jsonb)`,
-          [
-            input.tenantId,
-            serializePayload({
-              failure_id: input.failureId,
-              from: status,
-              to: "diagnosing",
-              stage: "capture",
-            }),
-          ],
-        );
+        await appendAuditEvent(client, {
+          tenantId: input.tenantId,
+          actor: "capture",
+          action: "status_transition",
+          payload: {
+            failure_id: input.failureId,
+            from: status,
+            to: "diagnosing",
+            stage: "capture",
+          },
+        });
         return true;
       });
     },

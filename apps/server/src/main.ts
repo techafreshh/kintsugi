@@ -8,6 +8,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createApprovalService } from "./approvals/index.js";
 import { ArtifactStore } from "./artifacts/store.js";
+import { createAuditService } from "./audit/index.js";
 import { createAuthService } from "./auth/service.js";
 import {
   createCaptureEnqueuer,
@@ -15,6 +16,7 @@ import {
 } from "./capture/index.js";
 import { loadServerConfig } from "./config.js";
 import { createApprovalRepository } from "./db/approval-repository.js";
+import { createAuditRepository } from "./db/audit-repository.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
@@ -114,6 +116,9 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     repository: createVerifyProdRepository(pool),
     resolveClient: resolveInstanceClient,
   });
+  const audit = createAuditService({
+    repository: createAuditRepository(pool),
+  });
   const app = createApp({
     auth,
     artifacts,
@@ -125,6 +130,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     replay,
     approval,
     verifyProd,
+    audit,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

@@ -11,6 +11,7 @@ import type {
   ApprovalRecordOutcome,
   ApprovalSnapshotInput,
 } from "../approvals/types.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import {
   canonicalStatus,
   nullableString,
@@ -144,27 +145,6 @@ export async function upsertApproval(
   return String(row.id);
 }
 
-export async function insertAudit(
-  client: TenantClient,
-  input: {
-    tenantId: string;
-    actor: string;
-    action: string;
-    payload: Record<string, unknown>;
-  },
-): Promise<void> {
-  await client.query(
-    `INSERT INTO audit_events (tenant_id, actor, action, payload)
-     VALUES ($1, $2, $3, $4::jsonb)`,
-    [
-      input.tenantId,
-      input.actor,
-      input.action,
-      JSON.stringify(input.payload),
-    ],
-  );
-}
-
 export function okOrMissing(
   context: ApprovalPatchContext | null,
 ): ApprovalRecordOutcome {
@@ -216,10 +196,10 @@ export async function recordSnapshotOp(
       WHERE id = $1`,
     [approvalId, input.snapshotArtifactKey, input.snapshotVersionId],
   );
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
-    action: "approval_approved",
+    action: "approve",
     payload: {
       failure_id: patch.failureId ?? input.failureId,
       patch_id: input.patchId,
@@ -241,7 +221,7 @@ export async function recordPublishConflictOp(
   client: TenantClient,
   input: ApprovalPublishConflictInput,
 ): Promise<void> {
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
     action: "publish_conflict",
@@ -267,7 +247,7 @@ export async function recordPublishFailureOp(
   client: TenantClient,
   input: ApprovalPublishFailureInput,
 ): Promise<void> {
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
     action: "publish_failed",
@@ -346,14 +326,14 @@ export async function markPublishedOp(
       input.snapshotVersionId,
     ],
   );
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
-    action: "status_transition",
+    action: "publish",
     payload: {
       failure_id: patch.failureId,
       patch_id: input.patchId,
-      action: "approve",
+      action: "publish",
       from: failureBefore ?? patch.status,
       to: "published",
       stage: "approval",
