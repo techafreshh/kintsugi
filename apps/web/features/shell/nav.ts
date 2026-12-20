@@ -13,3 +13,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Reports", href: "/reports", description: "Weekly health summaries" },
   { label: "Settings", href: "/settings", description: "Workspace configuration" },
 ];
+
+/** `/app` lands on the inbox-first Overview, matching the `/` nav entry. */
+export function isActiveNavPath(
+  href: string,
+  pathname: string | null | undefined,
+): boolean {
+  const path = pathname ?? "";
+  if (href === "/") {
+    return path === "/" || path === "/app" || path === "/app/";
+  }
+  return path === href || path.startsWith(`${href}/`);
+}

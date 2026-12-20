@@ -27,6 +27,7 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - `badge`
   - `skeleton`
   - `alert`
+  - `input` (issue #103: vendored for the `/login` credential form and future filters)
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
@@ -53,6 +54,7 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
 ## @ui-sdk behavior layer
 
 - Not installed: no custom composite widget exists in the walking skeleton;
-  the five standard coss primitives cover the shell and its states. React 19+
-  is present, so a future custom widget may add exact-pinned `@ui-sdk/core` +
-  `@ui-sdk/react` per the ui skill and record it here as a behavior layer.
+  the six standard coss primitives cover the shell, login form, and its
+  states. React 19+ is present, so a future custom widget may add exact-pinned
+  `@ui-sdk/core` + `@ui-sdk/react` per the ui skill and record it here as a
+  behavior layer.

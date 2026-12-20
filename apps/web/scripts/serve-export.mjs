@@ -15,8 +15,17 @@ import {
   CONTENT_SECURITY_POLICY_HEADER,
   htmlContentSecurityPolicyForHtml,
 } from "../../../packages/shared/src/security.ts";
+import {
+  hasSessionCookie,
+  hasSessionHintCookie,
+  sessionHintSetCookie,
+} from "../../../packages/shared/src/session.ts";
 
 const DEFAULT_ROOT = fileURLToPath(new URL("../out/", import.meta.url));
+
+function isAppPath(pathname) {
+  return pathname === "/app" || pathname === "/app/" || pathname.startsWith("/app/");
+}
 
 /** CSP SHA-256 source token for one exact inline block body. */
 function sha256SourceToken(content) {
@@ -90,6 +99,26 @@ export function createExportServer(root = DEFAULT_ROOT) {
       });
       res.end("Bad Request");
       return;
+    }
+    if (isAppPath(pathname)) {
+      const cookie = req.headers.cookie;
+      if (!hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+        res.writeHead(302, {
+          location: "/login",
+          "cache-control": "no-store",
+          [CONTENT_SECURITY_POLICY_HEADER]: API_CONTENT_SECURITY_POLICY,
+        });
+        res.end();
+        return;
+      }
+      if (hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+        const forwarded = (req.headers["x-forwarded-proto"] ?? "")
+          .toString()
+          .split(",")[0]
+          .trim()
+          .toLowerCase();
+        res.setHeader("set-cookie", sessionHintSetCookie(forwarded === "https"));
+      }
     }
     const file = resolveFile(resolvedRoot, pathname);
     if (file === null) {

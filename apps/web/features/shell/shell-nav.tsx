@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS } from "./nav";
+import { isActiveNavPath, NAV_ITEMS } from "./nav";
 
 /**
  * Primary navigation links. Active link carries `aria-current="page"` and an
@@ -18,7 +18,7 @@ export function ShellNav(): React.ReactElement {
       className="flex flex-wrap items-center gap-1 md:flex-col md:items-stretch md:gap-0.5"
     >
       {NAV_ITEMS.map((item) => {
-        const active = item.href === "/" ? pathname === "/" : pathname?.startsWith(item.href) === true;
+        const active = isActiveNavPath(item.href, pathname);
         return (
           <Link
             key={item.href}
