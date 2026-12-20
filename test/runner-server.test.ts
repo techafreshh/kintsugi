@@ -182,6 +182,86 @@ describe("runner HTTP server health and auth", () => {
     }
   });
 
+  it("rejects a bad header token with 401 before reading an oversized body", async () => {
+    const running = await startRunnerServer({
+      config: localConfig({ maxBodyBytes: 200 }),
+    });
+    try {
+      const malformed = await requestJson(`${running.url}/jobs`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${'A'.repeat(20)}.${'B'.repeat(20)}.${'C'.repeat(43)}`,
+        },
+        body: JSON.stringify({ payload: "x".repeat(1000) }),
+      });
+      expect(malformed.status).toBe(401);
+      expect(malformed.body).toMatchObject({ error: "unauthorized" });
+
+      const expiredToken = signRunnerJobToken(jobFixture(), {
+        secret: SECRET,
+        ttlSeconds: -5,
+      });
+      const expired = await requestJson(`${running.url}/jobs`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${expiredToken}`,
+        },
+        body: JSON.stringify({ payload: "x".repeat(1000) }),
+      });
+      expect(expired.status).toBe(401);
+      expect(expired.body).toMatchObject({ reason: "expired" });
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("returns 413 immediately for a chunked oversized body without waiting for end", async () => {
+    const running = await startRunnerServer({
+      config: localConfig({ maxBodyBytes: 128 }),
+    });
+    try {
+      const response = await new Promise<{ status: number; text: string }>(
+        (resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error("413 response timed out")),
+            1500,
+          );
+          const request = http.request(
+            `${running.url}/jobs`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "transfer-encoding": "chunked",
+              },
+            },
+            (res) => {
+              const chunks: Buffer[] = [];
+              res.on("data", (chunk: Buffer) => chunks.push(chunk));
+              res.on("end", () => {
+                clearTimeout(timer);
+                request.destroy();
+                resolve({
+                  status: res.statusCode ?? 0,
+                  text: Buffer.concat(chunks).toString("utf8"),
+                });
+              });
+              res.on("error", reject);
+            },
+          );
+          request.on("error", reject);
+          request.write(Buffer.alloc(512, "x"));
+        },
+      );
+      expect(response.status).toBe(413);
+      expect(response.text).toContain("payload_too_large");
+    } finally {
+      await running.close();
+    }
+  });
+
   it("returns 400 for malformed jobs/JSON and 413 for oversized bodies", async () => {
     const running = await startRunnerServer({
       config: localConfig({ maxBodyBytes: 200 }),

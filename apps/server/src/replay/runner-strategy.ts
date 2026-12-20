@@ -4,6 +4,7 @@
  * and artifact reader, dispatches one signed job to the customer runner, and
  * maps its report into the existing replay strategy/report pipeline.
  */
+import { normalizeReplayAssertions } from "./assertions.js";
 import { buildCassetteFromExecution } from "./cassettes.js";
 import type {
   ReplayStrategy,
@@ -224,11 +225,37 @@ function deriveOutcome(record: UnknownRecord, reportAssertions: unknown): string
   }
   if (explicit === "error") return "error";
   if (explicit === "failed") return "failed";
+  if (
+    record.workflowFailed === true ||
+    record.workflow_failed === true ||
+    record.timedOut === true ||
+    record.timed_out === true
+  ) {
+    return "failed";
+  }
+  const nodeResults = firstDefined(record, ["nodeResults", "node_results", "nodes"]);
+  if (
+    Array.isArray(nodeResults) &&
+    nodeResults.some(
+      (entry) =>
+        isRecord(entry) &&
+        (entry.status === "error" ||
+          entry.status === "failed" ||
+          entry.ok === false ||
+          entry.passed === false ||
+          (typeof entry.error === "string" && entry.error.trim() !== "")),
+    )
+  ) {
+    return "failed";
+  }
   if (Array.isArray(reportAssertions)) {
     const failed = reportAssertions.some(
       (entry) =>
         isRecord(entry) &&
-        (entry.passed === false || entry.ok === false || entry.status === "failed"),
+        (entry.passed === false ||
+          entry.ok === false ||
+          entry.status === "failed" ||
+          entry.status === "error"),
     );
     if (failed) return "failed";
   }
@@ -246,6 +273,42 @@ function extractReport(response: unknown): UnknownRecord {
   return response;
 }
 
+function ensureFailureAssertion(
+  assertions: unknown,
+  outcome: string,
+  violations: number,
+): unknown {
+  if (outcome !== "failed" && outcome !== "error" && violations <= 0) {
+    return assertions;
+  }
+  const normalized = normalizeReplayAssertions(assertions);
+  if (normalized.some((assertion) => !assertion.passed)) return assertions;
+  const list = Array.isArray(assertions)
+    ? assertions
+    : assertions === undefined || assertions === null
+      ? []
+      : [assertions];
+  const name =
+    violations > 0
+      ? "zero_live_outbound_calls"
+      : outcome === "error"
+        ? "runner_error"
+        : "runner_failed";
+  return [
+    ...list,
+    {
+      name,
+      type: name,
+      passed: false,
+      actual: violations > 0 ? violations : outcome,
+      message:
+        violations > 0
+          ? `unmatched outbound requests: ${violations}`
+          : `runner reported outcome ${outcome}`,
+    },
+  ];
+}
+
 function mapReport(
   response: unknown,
   input: ReplayStrategyInput,
@@ -257,8 +320,13 @@ function mapReport(
   const reportAssertions = Array.isArray(report.assertions)
     ? report.assertions
     : undefined;
-  const assertions = reportAssertions ?? input.assertions;
   const outcome = deriveOutcome(report, reportAssertions);
+  const violations = numberValue(report.violations) ?? 0;
+  const assertions = ensureFailureAssertion(
+    reportAssertions ?? input.assertions,
+    outcome,
+    violations,
+  );
   const error =
     report.error === undefined || report.error === null || report.error === ""
       ? outcome === "error"
@@ -276,7 +344,7 @@ function mapReport(
     assertions,
     mockedCalls:
       numberValue(firstDefined(report, ["mockedCalls", "mocked_calls"])) ?? 0,
-    violations: numberValue(report.violations) ?? 0,
+    violations,
     durationMs:
       numberValue(firstDefined(report, ["durationMs", "duration_ms"])) ?? 0,
     startedAt:

@@ -4,6 +4,7 @@ import {
   createDefaultAssertions,
   createReplayEnqueuer,
   createReplayService,
+  createRunnerStrategy,
   evaluateReplayAssertions,
   failedAssertionNames,
   normalizeReplayAssertions,
@@ -295,6 +296,13 @@ describe("replay domain contracts", () => {
     expect(deriveReplayOutcome({ error: "boom", outcome: "passed" })).toBe("error");
     expect(deriveReplayOutcome({ outcome: "failed" })).toBe("failed");
     expect(deriveReplayOutcome({ outcome: "passed" })).toBe("passed");
+    expect(
+      deriveReplayOutcome({
+        outcome: "failed",
+        assertions: [{ name: "timeout", passed: true }],
+        violations: 2,
+      }),
+    ).toBe("failed");
 
     const report = buildReplayReport(
       {
@@ -319,6 +327,13 @@ describe("replay domain contracts", () => {
       error: null,
     });
     expect(report.started_at).toBe("2026-03-02T11:00:00.000Z");
+    const explicitFailed = buildReplayReport({
+      outcome: "failed",
+      assertions: [{ name: "timeout", passed: true }],
+      violations: 2,
+    });
+    expect(explicitFailed.outcome).toBe("failed");
+    expect(explicitFailed.violations).toBe(2);
     expect(JSON.stringify(report.logs)).not.toContain("needs-redaction");
     const logText = serializeReplayLogs(report, { replayId: "r-1", tenantId: TENANT_A });
     expect(logText).toContain('"runner_type":"runner"');
@@ -523,6 +538,44 @@ describe("replay service", () => {
     if (errored.status !== "persisted") throw new Error("expected persisted");
     expect(errored.replay.outcome).toBe("error");
     expect(errored.report.error).toBe("strategy exploded");
+  });
+
+  it("persists a runner failure even when the supplied assertions all pass", async () => {
+    const strategy = createRunnerStrategy({
+      client: {
+        async run() {
+          return {
+            outcome: "failed",
+            assertions: [{ name: "custom_check", type: "custom_check", passed: true }],
+            mockedCalls: 1,
+            violations: 2,
+            nodeResults: [{ name: "HTTP", status: "error", ok: false }],
+          };
+        },
+      },
+      artifactReader: { read: () => null },
+    });
+    const { service } = serviceHarness({ withStrategy: strategy });
+    const queued = await service.enqueue({
+      tenantId: TENANT_A,
+      patchId: PATCH_ID,
+      assertions: [{ name: "custom_check", passed: true }],
+    });
+    if (queued.status !== "queued") throw new Error("expected queued");
+    const run = await service.run(
+      parseReplayJobData({
+        tenantId: TENANT_A,
+        replayId: queued.replayId,
+        patchId: PATCH_ID,
+        runnerType: "runner",
+      }),
+    );
+    expect(run.status).toBe("persisted");
+    if (run.status !== "persisted") throw new Error("expected persisted");
+    expect(run.replay.outcome).toBe("failed");
+    expect(run.report.outcome).toBe("failed");
+    expect(run.report.violations).toBe(2);
+    expect(run.report.failedAssertions).toContain("zero_live_outbound_calls");
   });
 
   it("uses a deterministic logs key without an artifact writer", async () => {

@@ -26,7 +26,16 @@ export async function main(options: MainOptions = {}): Promise<number> {
       arg === "-j" ||
       arg.startsWith("--job=") ||
       arg === "--job-file" ||
-      arg.startsWith("--job-file="),
+      arg.startsWith("--job-file=") ||
+      arg === "--token-file" ||
+      arg.startsWith("--token-file=") ||
+      arg === "--file" ||
+      arg === "-f" ||
+      arg.startsWith("--file=") ||
+      arg === "--secret" ||
+      arg.startsWith("--secret=") ||
+      arg === "--token-secret" ||
+      arg.startsWith("--token-secret="),
   );
   const runMode =
     ["run", "job", "replay", "execute"].includes(first) ||

@@ -9,15 +9,9 @@ import { RunnerClientError } from "./runner-errors.js";
 import { normalizeRunnerJob } from "./runner-job-normalize.js";
 import {
   canonicalJson,
-  createRunnerJobToken,
-  createRunnerToken,
-  parseRunnerJobToken,
   runnerJobDigest,
-  signJobToken,
-  signReplayJobToken,
   signRunnerJobToken,
   verifyRunnerJobToken,
-  verifyRunnerToken,
   type RunnerJobTokenOptions,
   type RunnerJobTokenVerification,
   type RunnerTokenClaims,
@@ -29,15 +23,9 @@ import {
 
 export {
   canonicalJson,
-  createRunnerJobToken,
-  createRunnerToken,
-  parseRunnerJobToken,
   runnerJobDigest,
-  signJobToken,
-  signReplayJobToken,
   signRunnerJobToken,
   verifyRunnerJobToken,
-  verifyRunnerToken,
   type RunnerJobTokenOptions,
   type RunnerJobTokenVerification,
   type RunnerTokenClaims,
@@ -125,8 +113,6 @@ export function loadRunnerClientConfig(
   };
 }
 
-export const resolveRunnerClientConfig = loadRunnerClientConfig;
-
 function normalizeUrl(value: unknown): string {
   return trimmed(value).replace(/\/+$/, "");
 }
@@ -158,18 +144,10 @@ async function safeResponseBody(response: Response): Promise<unknown> {
 export interface RunnerClient {
   readonly url: string;
   signToken(job: unknown, options?: RunnerJobTokenOptions): string;
-  createToken(job: unknown, options?: RunnerJobTokenOptions): string;
   run(
     job: unknown,
     options?: RunnerJobTokenOptions & { token?: string; path?: string },
   ): Promise<RunnerReport>;
-  runJob(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  execute(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  submit(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  replay(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  dispatch(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  postJob(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
-  request(job: unknown, options?: RunnerJobTokenOptions & { token?: string }): Promise<RunnerReport>;
 }
 
 export function createRunnerClient(
@@ -298,26 +276,6 @@ export function createRunnerClient(
   return {
     url: config.url,
     signToken,
-    createToken: signToken,
     run,
-    runJob: run,
-    execute: run,
-    submit: run,
-    replay: run,
-    dispatch: run,
-    postJob: run,
-    request: run,
   };
 }
-
-export const createRunnerHttpClient = createRunnerClient;
-
-export async function runRunnerJob(
-  config: RunnerClientOptions,
-  job: unknown,
-  options: RunnerJobTokenOptions = {},
-): Promise<RunnerReport> {
-  return createRunnerClient(config).run(job, options);
-}
-
-export const postRunnerJob = runRunnerJob;

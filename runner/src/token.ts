@@ -342,6 +342,3 @@ export function verifyRunnerJobToken(
     detached,
   };
 }
-
-export const verifyRunnerToken = verifyRunnerJobToken;
-export const parseRunnerJobToken = verifyRunnerJobToken;

@@ -141,6 +141,18 @@ function fakeDocker(options: FakeDockerOptions = {}) {
         };
       }
       if (args[0] === "exec") {
+        if (args[1] === "-i") {
+          const shell = args[args.length - 1] ?? "";
+          const target = /cat > (\/tmp\/\S+)/.exec(shell)?.[1];
+          if (target !== undefined) {
+            const input = opts?.input;
+            copiedFiles.set(
+              `${args[2]}:${target}`,
+              Buffer.isBuffer(input) ? input.toString("utf8") : String(input ?? ""),
+            );
+            return { code: 0, stdout: "", stderr: "", timedOut: false, killed: false };
+          }
+        }
         if (joined.includes("mock-proxy.cjs")) {
           return { code: 0, stdout: "", stderr: "", timedOut: false, killed: false };
         }
@@ -270,6 +282,23 @@ describe("Docker sandbox backend", () => {
     expect(workflowText).toContain("http://127.0.0.1:18080/__proxy?url=");
     expect(workflowText).not.toContain("REAL-SECRET");
     expect(workflowText).toContain("kintsugi-dummy-credential");
+
+    // Files must be streamed via `docker exec -i` stdin; `docker cp` cannot
+    // write into the container's tmpfs mounts.
+    expect(fake.commands.some((entry) => entry.args[0] === "cp")).toBe(false);
+    const staged = fake.commands.filter(
+      (entry) => entry.args[0] === "exec" && entry.args[1] === "-i",
+    );
+    expect(staged.map((entry) => entry.args[entry.args.length - 1])).toEqual(
+      expect.arrayContaining([
+        "cat > /tmp/workflow.json",
+        "cat > /tmp/cassette.json",
+        "cat > /tmp/mock-proxy.cjs",
+      ]),
+    );
+    for (const entry of staged) {
+      expect(entry.options?.input).toBeDefined();
+    }
   });
 
   it("cleans up on thrown command errors and timeouts", async () => {
@@ -309,6 +338,61 @@ describe("Docker sandbox backend", () => {
     expect(
       failedRun.commands.some((entry) => entry.args[0] === "rm" && entry.args[1] === "-f"),
     ).toBe(true);
+  });
+
+  it("keeps proxy violations on execution failure, invalid output, and timeout", async () => {
+    const proxyReport = JSON.stringify({
+      mockedCalls: 1,
+      mocked_calls: 1,
+      violations: 2,
+      calls: [
+        { method: "GET", url: "https://api.example.test/items", matched: true },
+        { method: "GET", url: "https://live.example.test/egress", matched: false },
+      ],
+      violationRecords: [
+        { reason: "unmatched_request", url: "https://live.example.test/egress", status: 599 },
+        { reason: "unmatched_request", url: "https://live.example.test/egress", status: 599 },
+      ],
+    });
+    const failure = fakeDocker({
+      executeCode: 1,
+      executeOutput: "n8n crashed",
+      reportOutput: proxyReport,
+    });
+    const failureResult = await createDockerBackend({
+      config: localRunnerConfig(),
+      commandRunner: failure.runner,
+    }).execute(normalizeRunnerJob(jobFixture()));
+    expect(failureResult.error).toContain("workflow_execution_failed");
+    expect(failureResult.violations).toBe(2);
+    expect(failureResult.mockedCalls).toBe(1);
+    expect(failureResult.violationRecords).toHaveLength(2);
+
+    const invalid = fakeDocker({
+      executeCode: 0,
+      executeOutput: "not json",
+      reportOutput: proxyReport,
+    });
+    const invalidResult = await createDockerBackend({
+      config: localRunnerConfig(),
+      commandRunner: invalid.runner,
+    }).execute(normalizeRunnerJob(jobFixture()));
+    expect(invalidResult.error).toBe("invalid_execution_output");
+    expect(invalidResult.violations).toBe(2);
+    expect(invalidResult.violationRecords).toHaveLength(2);
+
+    const timedOut = fakeDocker({
+      timeoutOn: "n8n execute",
+      reportOutput: proxyReport,
+    });
+    const timeoutResult = await createDockerBackend({
+      config: localRunnerConfig(),
+      commandRunner: timedOut.runner,
+    }).execute(normalizeRunnerJob(jobFixture()));
+    expect(timeoutResult.timedOut).toBe(true);
+    expect(timeoutResult.error).toBe("timeout");
+    expect(timeoutResult.violations).toBe(2);
+    expect(timeoutResult.violationRecords).toHaveLength(2);
   });
 
   it("auto falls back to local only when Docker preflight is unavailable", async () => {

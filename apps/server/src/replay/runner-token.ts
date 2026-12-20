@@ -280,11 +280,6 @@ export function signRunnerJobToken(
   return `${signingInput}.${signature}`;
 }
 
-export const createRunnerJobToken = signRunnerJobToken;
-export const signReplayJobToken = signRunnerJobToken;
-export const createRunnerToken = signRunnerJobToken;
-export const signJobToken = signRunnerJobToken;
-
 function digestCandidates(value: unknown): string[] {
   if (value === undefined) return [];
   const candidates = new Set<string>();
@@ -465,6 +460,3 @@ export function verifyRunnerJobToken(
     detached,
   };
 }
-
-export const verifyRunnerToken = verifyRunnerJobToken;
-export const parseRunnerJobToken = verifyRunnerJobToken;

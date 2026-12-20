@@ -52,30 +52,50 @@ function readBoundedBody(
   maxBytes: number,
 ): Promise<{ ok: true; text: string } | { ok: false; reason: "too_large" }> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => {
+      request.off("data", onData);
+      request.off("end", onEnd);
+    };
+    const finish = (
+      result: { ok: true; text: string } | { ok: false; reason: "too_large" },
+    ): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
     const declared = Number(request.headers["content-length"]);
     if (Number.isFinite(declared) && declared > maxBytes) {
       request.resume();
-      resolve({ ok: false, reason: "too_large" });
+      finish({ ok: false, reason: "too_large" });
       return;
     }
     const chunks: Buffer[] = [];
     let size = 0;
-    let tooLarge = false;
-    request.on("data", (chunk: Buffer) => {
-      if (tooLarge) return;
+    function onData(chunk: Buffer): void {
+      if (settled) return;
       size += chunk.length;
       if (size > maxBytes) {
-        tooLarge = true;
         chunks.length = 0;
+        request.resume();
+        finish({ ok: false, reason: "too_large" });
         return;
       }
       chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (tooLarge) resolve({ ok: false, reason: "too_large" });
-      else resolve({ ok: true, text: Buffer.concat(chunks).toString("utf8") });
-    });
-    request.on("error", reject);
+    }
+    function onEnd(): void {
+      finish({ ok: true, text: Buffer.concat(chunks).toString("utf8") });
+    }
+    function onError(error: Error): void {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    }
+    request.on("data", onData);
+    request.on("end", onEnd);
+    request.on("error", onError);
   });
 }
 
@@ -209,6 +229,22 @@ export function createRunnerHttpServer(
           sendJson(response, 405, { error: "method_not_allowed" });
           return;
         }
+        const authHeaderToken = headerToken(request);
+        if (authHeaderToken !== null) {
+          const preflight = verifyRunnerJobToken(authHeaderToken, {
+            secret: config.tokenSecret,
+          });
+          if (!preflight.ok && preflight.reason !== "missing_job") {
+            request.resume();
+            const status = preflight.status === 400 ? 400 : 401;
+            sendJson(response, status, {
+              error: status === 401 ? "unauthorized" : "invalid_request",
+              reason: preflight.reason,
+              status,
+            });
+            return;
+          }
+        }
         const bodyRead = await readBoundedBody(request, config.maxBodyBytes);
         if (!bodyRead.ok) {
           sendJson(response, 413, { error: "payload_too_large" });
@@ -243,7 +279,7 @@ export function createRunnerHttpServer(
           }
         }
         const token =
-          headerToken(request) ??
+          authHeaderToken ??
           bodyToken ??
           parsedUrl.searchParams.get("token") ??
           parsedUrl.searchParams.get("jobToken");

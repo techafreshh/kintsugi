@@ -139,9 +139,9 @@ function buildDockerRunArgs(
     "none",
     "--read-only",
     "--tmpfs",
-    "/tmp:rw,nosuid,size=64m",
+    "/tmp:rw,nosuid,size=64m,mode=1777",
     "--tmpfs",
-    "/home/node/.n8n:rw,nosuid,size=128m",
+    "/home/node/.n8n:rw,nosuid,size=128m,mode=1777",
     "--cpus",
     String(limits.cpuLimit),
     "--memory",
@@ -413,6 +413,7 @@ export function createDockerBackend(
       const invokeTimed = async (
         args: string[],
         phaseLimitMs: number,
+        extra: Pick<CommandOptions, "input"> = {},
       ): Promise<CommandResult> => {
         const remaining = deadlineAt - Date.now();
         if (remaining <= 0) {
@@ -428,6 +429,7 @@ export function createDockerBackend(
           return timedOutResult;
         }
         const resultCommand = await invoke(args, {
+          ...(extra.input !== undefined ? { input: extra.input } : {}),
           timeoutMs: Math.max(1, Math.min(phaseLimitMs, remaining)),
           signal: context.signal,
         });
@@ -437,6 +439,31 @@ export function createDockerBackend(
           timedOut: resultCommand.timedOut,
         });
         return resultCommand;
+      };
+      const collectProxyReport = async () => {
+        const reportArgs = [
+          "exec",
+          containerName,
+          "sh",
+          "-c",
+          dockerNodeInline(
+            "require('node:http').get('http://127.0.0.1:" +
+              proxyPort +
+              "/__report',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>{process.stdout.write(d);process.exit(0)})}).on('error',()=>process.exit(1))",
+          ),
+        ];
+        const reportResult = await invoke(reportArgs, {
+          timeoutMs: 2_000,
+          signal: context.signal,
+        });
+        commands.push({
+          args: reportArgs,
+          code: reportResult.code,
+          timedOut: reportResult.timedOut,
+        });
+        return proxyReportFrom(
+          reportResult.code === 0 ? parseJsonPayload(reportResult.stdout) : null,
+        );
       };
       const finishWith = (
         partial: Partial<BackendExecutionResult> & { error: string },
@@ -506,22 +533,25 @@ export function createDockerBackend(
 
         if (result === null) {
           phase = "copy";
+          // Docker cp cannot write into a tmpfs mount (the copy lands hidden
+          // under the mount); stream staged bytes through exec stdin instead.
           for (const [source, target] of [
             [workflowPath, "/tmp/workflow.json"],
             [cassettePath, "/tmp/cassette.json"],
             [proxyPath, "/tmp/mock-proxy.cjs"],
           ] as const) {
-            const copyResult = await invokeTimed(
-              ["cp", source, `${containerName}:${target}`],
+            const stagingResult = await invokeTimed(
+              ["exec", "-i", containerName, "sh", "-c", `cat > ${target}`],
               Math.max(1, Math.min(10_000, limits.timeoutMs)),
+              { input: readFileSync(source) },
             );
-            if (failedCode(copyResult) || copyResult.timedOut) {
+            if (failedCode(stagingResult) || stagingResult.timedOut) {
               result = finishWith({
-                error: copyResult.timedOut
+                error: stagingResult.timedOut
                   ? "timeout"
-                  : `docker copy failed: ${sanitizeOutput(copyResult.stderr || copyResult.error || "")}`,
-                timedOut: copyResult.timedOut,
-                infrastructureError: !copyResult.timedOut,
+                  : `file staging failed: ${sanitizeOutput(stagingResult.stderr || stagingResult.error || "")}`,
+                timedOut: stagingResult.timedOut,
+                infrastructureError: !stagingResult.timedOut,
                 logs: { commands },
               });
               break;
@@ -618,11 +648,22 @@ export function createDockerBackend(
             ],
             Math.max(1, Math.max(1, deadlineAt - Date.now())),
           );
+          // Always collect proxy metrics, including timeout and parse/exit
+          // failures, so already-recorded 599 violations are never dropped.
+          const proxyReport = await collectProxyReport();
+          const proxyMetrics = {
+            mockedCalls: proxyReport.mockedCalls,
+            violations: proxyReport.violations,
+            calls: proxyReport.calls,
+            violationRecords: proxyReport.violationRecords,
+          };
+          const executeLogs = { commands, proxy_report: proxyReport };
           if (executeResult.timedOut) {
             result = finishWith({
               error: "timeout",
               timedOut: true,
-              logs: { commands },
+              ...proxyMetrics,
+              logs: executeLogs,
             });
           } else {
             const parsed = parseJsonPayload(executeResult.stdout);
@@ -635,33 +676,18 @@ export function createDockerBackend(
             if (parsed === null && failedCode(executeResult)) {
               result = finishWith({
                 error: stderrError ?? "workflow_execution_failed",
-                logs: { commands },
+                logs: executeLogs,
                 nodeResults: [],
+                ...proxyMetrics,
               });
             } else if (parsed === null && !failedCode(executeResult)) {
               result = finishWith({
                 error: "invalid_execution_output",
-                logs: { commands },
+                logs: executeLogs,
                 nodeResults: [],
+                ...proxyMetrics,
               });
             } else {
-              const reportResult = await invokeTimed(
-                [
-                  "exec",
-                  containerName,
-                  "sh",
-                  "-c",
-                  dockerNodeInline(
-                    "require('node:http').get('http://127.0.0.1:" +
-                      proxyPort +
-                      "/__report',r=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>{process.stdout.write(d);process.exit(0)})}).on('error',()=>process.exit(1))",
-                  ),
-                ],
-                Math.max(1, Math.min(3_000, Math.max(1, deadlineAt - Date.now()))),
-              );
-              const proxyReport = proxyReportFrom(
-                reportResult.code === 0 ? parseJsonPayload(reportResult.stdout) : null,
-              );
               const failedNode = nodeResults.some(
                 (entry) => entry.status === "error" || entry.ok === false,
               );
@@ -679,13 +705,9 @@ export function createDockerBackend(
                 nodeResults,
                 logs: {
                   node_results: nodeResults,
-                  commands,
-                  proxy_report: proxyReport,
+                  ...executeLogs,
                 },
-                mockedCalls: proxyReport.mockedCalls,
-                violations: proxyReport.violations,
-                calls: proxyReport.calls,
-                violationRecords: proxyReport.violationRecords,
+                ...proxyMetrics,
                 error: errorMessage,
                 timedOut: false,
                 workflowFailed,

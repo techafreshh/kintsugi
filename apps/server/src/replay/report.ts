@@ -142,9 +142,10 @@ export function normalizeReplayOutcome(value: unknown): ReplayOutcome | null {
 }
 
 /**
- * Outcome precedence: explicit error/error text wins, then non-empty
- * assertions (all true → passed, any false → failed), then explicit outcome
- * for empty assertions, defaulting to passed.
+ * Outcome precedence: explicit error/error text wins, then explicit failed
+ * (a runner-reported failure cannot be masked by passing assertions), then
+ * non-empty assertions (all true → passed, any false → failed), then explicit
+ * outcome for empty assertions, defaulting to passed.
  */
 export function deriveReplayOutcome(
   input: ReplayReportInput | unknown,
@@ -166,15 +167,14 @@ export function deriveReplayOutcome(
     firstDefined(record, ["error", "error_message", "errorMessage"]),
   );
   if (explicitOutcome === "error" || explicitError !== null) return "error";
+  if (explicitOutcome === "failed") return "failed";
   const assertions = normalizeReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
   if (assertions.length > 0) {
     return assertions.every((assertion) => assertion.passed) ? "passed" : "failed";
   }
-  if (explicitOutcome === "passed" || explicitOutcome === "failed") {
-    return explicitOutcome;
-  }
+  if (explicitOutcome === "passed") return "passed";
   return "passed";
 }
 
