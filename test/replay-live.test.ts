@@ -387,10 +387,22 @@ describeLive("replay reports against live Postgres", () => {
       now: () => NOW,
     });
 
+    const liveAssertionSecret = "live-assertion-secret";
     const passed = await service.persistResult({
       tenantId: tenantA,
       replayId,
-      assertions: REPLAY_ASSERTION_TYPES.map((name) => ({ name, passed: true })),
+      assertions: REPLAY_ASSERTION_TYPES.map((name) => ({
+        name,
+        passed: true,
+        ...(name === "output_shape"
+          ? {
+              expected: `token=${liveAssertionSecret}-expected`,
+              actual: `token=${liveAssertionSecret}-actual`,
+              message: `token=${liveAssertionSecret}-message`,
+              extra: { note: `password=${liveAssertionSecret}-extra` },
+            }
+          : {}),
+      })),
       mocked_calls: 3,
       violations: 0,
       duration_ms: 150,
@@ -419,6 +431,8 @@ describeLive("replay reports against live Postgres", () => {
         expect.objectContaining({ name: "failing_node_succeeds", passed: true }),
       ]),
     );
+    expect(JSON.stringify(row?.assertions)).not.toContain(liveAssertionSecret);
+    expect(JSON.stringify(row?.result)).not.toContain(liveAssertionSecret);
 
     const artifactBytes = artifacts.read(tenantA, `replay-${replayId}`);
     expect(artifactBytes).not.toBeNull();
@@ -431,6 +445,7 @@ describeLive("replay reports against live Postgres", () => {
       duration_ms: 150,
     });
     expect(artifactText).not.toContain("live-secret-token");
+    expect(artifactText).not.toContain(liveAssertionSecret);
     expect(artifacts.exists(tenantB, `replay-${replayId}`)).toBe(false);
 
     const artifactResponse = await app.request(
@@ -444,7 +459,9 @@ describeLive("replay reports against live Postgres", () => {
       headers: headersA(),
     });
     expect(read.status).toBe(200);
-    const readBody = (await read.json()) as Record<string, unknown>;
+    const readText = await read.text();
+    expect(readText).not.toContain(liveAssertionSecret);
+    const readBody = JSON.parse(readText) as Record<string, unknown>;
     expect(readBody).toMatchObject({
       id: replayId,
       outcome: "passed",
@@ -556,5 +573,29 @@ describeLive("replay reports against live Postgres", () => {
     expect(String(errorRow?.logs_object_key)).toBe(
       `tenant/${tenantA}/replay-${erroredId}`,
     );
+
+    const secretErrorQueued = await queueReplay(PATCH_APPROVED);
+    expect(secretErrorQueued.status).toBe(202);
+    const secretErrorId = String(secretErrorQueued.body.replay_id);
+    const secretError = "live-error-secret";
+    const secretErrorPersisted = await service.persistResult({
+      tenantId: tenantA,
+      replayId: secretErrorId,
+      error: `runner failed with token=${secretError}`,
+      assertions: [{ name: "timeout", passed: true }],
+    });
+    expect(secretErrorPersisted.status).toBe("persisted");
+    const secretErrorRow = await replayRow(secretErrorId);
+    expect(secretErrorRow?.outcome).toBe("error");
+    expect(JSON.stringify(secretErrorRow?.assertions)).not.toContain(secretError);
+    expect(JSON.stringify(secretErrorRow?.result)).not.toContain(secretError);
+    const secretErrorRead = await app.request(
+      `/api/replays/${secretErrorId}`,
+      { headers: headersA() },
+    );
+    expect(secretErrorRead.status).toBe(200);
+    const secretErrorText = await secretErrorRead.text();
+    expect(secretErrorText).not.toContain(secretError);
+    expect(secretErrorText).toContain("[REDACTED]");
   });
 });
