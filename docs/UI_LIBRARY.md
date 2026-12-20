@@ -37,6 +37,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     approvals queue confirmation dialogs; imports rewritten to `@/lib/utils`,
     `@/components/ui/button`, and `@/components/ui/scroll-area`; theme
     unchanged)
+  - issue #107: reused the existing `card`, `button`, `input`, `dialog`,
+    `badge`, `alert`, `skeleton`, and `scroll-area` primitives for the
+    `/app/instances` and `/instances` screens and onboarding wizard; no new
+    installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

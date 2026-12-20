@@ -30,3 +30,15 @@ export {
   type WebhookCaptureService,
 } from "./webhook.js";
 export { createCaptureEnqueuer } from "./enqueue.js";
+export {
+  buildTestFailurePayload,
+  createTestFailureService,
+  TEST_FAILURE_MESSAGE,
+  TEST_FAILURE_WORKFLOW_ID,
+  type TestFailureInstance,
+  type TestFailureInstanceResolver,
+  type TestFailureInstanceSource,
+  type TestFailureResult,
+  type TestFailureService,
+  type TestFailureServiceOptions,
+} from "./test-failure.js";

@@ -25,8 +25,10 @@ import { createAuditService, type AuditService } from "./audit/index.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import {
   createCaptureEnqueuer,
+  createTestFailureService,
   createWebhookCaptureService,
   loadHookCaptureSettings,
+  type TestFailureService,
   type WebhookCaptureService,
 } from "./capture/index.js";
 import { createAuthService, type AuthService } from "./auth/service.js";
@@ -84,6 +86,7 @@ export interface CreateAppOptions {
   artifactStore?: ArtifactStore;
   instances?: InstanceService;
   capture?: WebhookCaptureService;
+  testFailure?: TestFailureService;
   failures?: FailureService;
   diagnosis?: DiagnosisService;
   patchPlanning?: PatchPlanService;
@@ -189,6 +192,22 @@ function createDefaultCaptureService(
   });
 }
 
+function createDefaultTestFailureService(
+  instances: InstanceService,
+  artifacts: ArtifactStore,
+): TestFailureService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  const queue = createJobQueue({ databaseUrl });
+  return createTestFailureService({
+    instances,
+    repository: createCaptureRepository(pool),
+    artifacts,
+    enqueue: createCaptureEnqueuer(queue),
+  });
+}
+
 function createDefaultApprovalService(
   artifacts: ArtifactStore,
   encryption: EncryptionConfig,
@@ -243,6 +262,9 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const instances = options.instances ?? createDefaultInstanceService(encryption());
   const capture =
     options.capture ?? createDefaultCaptureService(instances, artifacts);
+  const testFailure =
+    options.testFailure ??
+    createDefaultTestFailureService(instances, artifacts);
   const failures = options.failures ?? createDefaultFailureService();
   const diagnosis = options.diagnosis ?? createDefaultDiagnosisService(artifacts);
   const patchPlanning =
@@ -275,7 +297,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.logoutRateLimiter,
   );
   registerArtifactRoutes(app, artifacts);
-  registerInstanceRoutes(app, instances);
+  registerInstanceRoutes(app, instances, testFailure);
   registerFailureRoutes(app, failures, diagnosis);
   registerPatchRoutes(app, patchPlanning, failures);
   registerReplayRoutes(app, replay);

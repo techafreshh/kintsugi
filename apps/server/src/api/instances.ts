@@ -7,6 +7,7 @@
  */
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
+import type { TestFailureService } from "../capture/index.js";
 import {
   isInstanceId,
   type InstanceRecord,
@@ -154,6 +155,7 @@ function hookUrl(c: Context<AppEnv>, token: string): string {
 export function registerInstanceRoutes(
   app: Hono<AppEnv>,
   instances: InstanceService,
+  testFailure: TestFailureService,
 ): void {
   app.get("/api/instances", async (c) => {
     const auth = requireAuth(c);
@@ -257,4 +259,21 @@ export function registerInstanceRoutes(
     return c.json({ ok: true, id: record.id, status: record.status }, 200);
   });
 
+  app.post("/api/instances/:id/test-failure", async (c) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
+    const result = await testFailure.create(auth.tenantId, id);
+    if (result.status === "not_found") {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (result.status === "inactive") {
+      return c.json({ error: "instance_inactive" }, 409);
+    }
+    return c.json(
+      { ok: true, failure_id: result.failureId, created: result.created },
+      200,
+    );
+  });
 }

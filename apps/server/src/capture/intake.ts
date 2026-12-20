@@ -1,0 +1,91 @@
+/**
+ * Shared capture-intake seam (issue #90/#107): claims one idempotent failure
+ * row, stores the raw payload artifact, enqueues the capture job, and
+ * compensates artifact/failure when enqueue fails. Used by both the public
+ * webhook and the authenticated test-failure route.
+ */
+import { buildArtifactKey } from "../artifacts/keys.js";
+import type {
+  CaptureArtifactWriter,
+  CaptureEnqueuer,
+  CaptureJob,
+  CaptureRepository,
+} from "./webhook.js";
+
+export interface CaptureIntakeDeps {
+  repository: CaptureRepository;
+  artifacts: CaptureArtifactWriter;
+  enqueue: CaptureEnqueuer;
+}
+
+export interface CaptureIntakeInput {
+  tenantId: string;
+  instanceId: string;
+  executionId: string;
+  rawBody: string;
+  payload: Record<string, unknown>;
+  workflowId: string | null;
+  errorMessage: string | null;
+  generateId: () => string;
+}
+
+export interface CaptureIntakeResult {
+  failureId: string;
+  created: boolean;
+}
+
+/** Claims, stores, and enqueues one capture event with compensation on failure. */
+export async function intakeCapture(
+  deps: CaptureIntakeDeps,
+  input: CaptureIntakeInput,
+): Promise<CaptureIntakeResult> {
+  const { repository, artifacts, enqueue } = deps;
+  const failureId = input.generateId();
+  const artifactKey = buildArtifactKey(input.tenantId, failureId);
+  const claim = await repository.claim({
+    failureId,
+    tenantId: input.tenantId,
+    instanceId: input.instanceId,
+    executionId: input.executionId,
+    artifactKey,
+    payload: input.payload,
+    workflowId: input.workflowId,
+    errorMessage: input.errorMessage,
+  });
+  if (!claim.created) {
+    return { failureId: claim.failureId, created: false };
+  }
+
+  const job: CaptureJob = {
+    failureId: claim.failureId,
+    tenantId: input.tenantId,
+    instanceId: input.instanceId,
+    executionId: input.executionId,
+    artifactId: claim.failureId,
+    artifactKey,
+    ...(input.workflowId === null ? {} : { workflowId: input.workflowId }),
+  };
+  try {
+    artifacts.store({
+      tenantId: input.tenantId,
+      id: claim.failureId,
+      data: input.rawBody,
+      contentType: "application/json",
+    });
+    await enqueue.enqueue(job);
+  } catch (error) {
+    try {
+      artifacts.delete(input.tenantId, claim.failureId);
+    } catch {
+      // Best-effort compensation; keep the original failure.
+    }
+    try {
+      await repository.deleteFailure(input.tenantId, claim.failureId);
+    } catch {
+      // Best-effort compensation; keep the original failure.
+    }
+    throw error;
+  }
+
+  return { failureId: claim.failureId, created: true };
+}

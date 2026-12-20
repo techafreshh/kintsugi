@@ -12,6 +12,7 @@ import { createAuditService } from "./audit/index.js";
 import { createAuthService } from "./auth/service.js";
 import {
   createCaptureEnqueuer,
+  createTestFailureService,
   createWebhookCaptureService,
 } from "./capture/index.js";
 import { loadServerConfig } from "./config.js";
@@ -81,6 +82,12 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     enqueue: createCaptureEnqueuer(queue),
     env,
   });
+  const testFailure = createTestFailureService({
+    instances,
+    repository: captureRepository,
+    artifacts,
+    enqueue: createCaptureEnqueuer(queue),
+  });
   const failures = createFailureService({
     repository: createFailuresRepository(pool),
   });
@@ -124,6 +131,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     artifacts,
     instances,
     capture,
+    testFailure,
     failures,
     diagnosis,
     patchPlanning,
