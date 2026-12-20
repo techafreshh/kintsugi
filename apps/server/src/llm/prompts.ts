@@ -15,11 +15,7 @@ import {
   type LlmDiagnosisPromptInput,
   type PromptFailureContext,
 } from "./prompt-data.js";
-import {
-  collectSecretValues,
-  scrubSecretsDeep,
-  scrubSecretsInText,
-} from "./secrets.js";
+import { collectSecretValues, scrubSecretsDeep } from "./secrets.js";
 import { TRACE_TEXT_CAP } from "./trace.js";
 
 export type { LlmDiagnosisPromptInput, PromptFailureContext } from "./prompt-data.js";
@@ -141,13 +137,11 @@ function fitJsonWithin(data: unknown, budget: number): string {
   return previewEnvelope(full, budget);
 }
 
-function assemblePrompt(
-  json: string,
-  secrets: readonly string[],
-): { prompt: string; wrapped: string } {
+function assemblePrompt(json: string): { prompt: string; wrapped: string } {
+  // Only the serialized data payload is scrubbed: attacker-controlled secret
+  // values must never be allowed to rewrite the trusted preamble or markers.
   const wrapped = wrapInData(json);
-  const rawPrompt = `${PROMPT_PREAMBLE}${wrapped}${SCHEMA_INSTRUCTION}`;
-  return { prompt: scrubSecretsInText(rawPrompt, secrets), wrapped };
+  return { prompt: `${PROMPT_PREAMBLE}${wrapped}${SCHEMA_INSTRUCTION}`, wrapped };
 }
 
 const PROMPT_DATA_PATTERN = /<data>\n([\s\S]*?)\n<\/data>/;
@@ -197,20 +191,23 @@ export function buildLlmDiagnosisPromptResult(
       workflow: input.workflow,
     });
     const redacted = redactJson(rawData);
-    const compacted = scrubSecretsDeep(compactValue(redacted), secrets);
+    // Scrub before compaction so a secret straddling the per-string truncation
+    // boundary is still matched and removed instead of leaking its prefix.
+    const scrubbed = scrubSecretsDeep(redacted, secrets);
+    const compacted = compactValue(scrubbed);
     let budget = MAX_PROMPT_DATA_CHARS;
     let json = fitJsonWithin(compacted, budget);
-    let assembled = assemblePrompt(json, secrets);
+    let assembled = assemblePrompt(json);
     let guard = 0;
     while (assembled.prompt.length > TRACE_TEXT_CAP && guard < 6) {
       const overflow = assembled.prompt.length - TRACE_TEXT_CAP;
       budget = Math.max(2, budget - overflow - 64);
       json = fitJsonWithin(compacted, budget);
-      assembled = assemblePrompt(json, secrets);
+      assembled = assemblePrompt(json);
       guard += 1;
     }
     if (assembled.prompt.length > TRACE_TEXT_CAP) {
-      assembled = assemblePrompt("{}", secrets);
+      assembled = assemblePrompt("{}");
     }
     const visible = extractPromptEvidence(assembled.prompt);
     const evidence = collected.map((pointer, index) => ({
