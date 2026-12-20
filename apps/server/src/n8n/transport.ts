@@ -26,6 +26,7 @@ export type AttemptOutcome =
       status: number;
       ok: boolean;
       retryAfter: string | null;
+      bodyText: string | null;
     }
   | { kind: "invalid-json"; status: number }
   | { kind: "json"; status: number; value: unknown };
@@ -124,6 +125,24 @@ export function readHeader(headers: unknown, name: string): string | null {
     if (key.toLowerCase() === name && typeof value === "string") return value;
   }
   return null;
+}
+
+export async function readResponseText(
+  response: Response,
+): Promise<string | null> {
+  try {
+    if (typeof response.text === "function") {
+      const text = await response.text();
+      return typeof text === "string" && text.trim() !== "" ? text : null;
+    }
+    if (typeof response.json === "function") {
+      const value: unknown = await response.json();
+      return JSON.stringify(value);
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function readResponseJson(

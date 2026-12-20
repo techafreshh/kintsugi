@@ -8,6 +8,7 @@ export const SKELETON_QUEUE = "skeleton";
 export const DEAD_LETTER_QUEUE = "dead-letter";
 export const CAPTURE_QUEUE = "capture";
 export const REPLAY_QUEUE = "replay";
+export const VERIFY_PROD_QUEUE = "verify-prod";
 
 export const DEFAULT_RETRY_LIMIT = 2;
 export const DEFAULT_RETRY_DELAY_SECONDS = 1;
@@ -46,6 +47,7 @@ export interface EnqueueInput {
   failureId?: string;
   stage?: string;
   attempt?: number;
+  startAfter?: number | string | Date;
 }
 
 export interface IdempotencyKeyParts {
@@ -181,6 +183,14 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
     },
     {
       name: REPLAY_QUEUE,
+      policy: "standard",
+      deadLetter: DEAD_LETTER_QUEUE,
+      retryLimit: settings.retryLimit,
+      retryDelay: settings.retryDelaySeconds,
+      retryBackoff: settings.retryBackoff,
+    },
+    {
+      name: VERIFY_PROD_QUEUE,
       policy: "standard",
       deadLetter: DEAD_LETTER_QUEUE,
       retryLimit: settings.retryLimit,

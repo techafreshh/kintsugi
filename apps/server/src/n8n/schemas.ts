@@ -31,6 +31,38 @@ export const executionSchema = z.looseObject({
 
 export type Execution = z.infer<typeof executionSchema>;
 
+/** Tolerant execution summary used by `GET /api/v1/executions`. */
+export const executionSummarySchema = z.looseObject({
+  id: idSchema,
+  workflowId: idSchema.optional(),
+  status: z.string().optional(),
+  mode: z.string().optional(),
+  finished: z.boolean().optional(),
+  startedAt: z.string().nullable().optional(),
+  stoppedAt: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+  retryOf: idSchema.nullable().optional(),
+});
+
+export type ExecutionSummary = z.infer<typeof executionSummarySchema>;
+
+/** Accepts standard `{data, nextCursor}` plus array/`executions` aliases. */
+export const executionsListSchema = z.union([
+  z.array(executionSummarySchema).transform((data) => ({ data, nextCursor: null })),
+  z.looseObject({
+    data: z.array(executionSummarySchema),
+    nextCursor: z.string().nullable().optional(),
+  }),
+  z
+    .looseObject({ executions: z.array(executionSummarySchema) })
+    .transform((value) => ({
+      data: value.executions,
+      nextCursor: null,
+    })),
+]);
+
+export type ExecutionsList = z.infer<typeof executionsListSchema>;
+
 /** Workflow shape shared by get/update responses. */
 export const workflowSchema = z.looseObject({
   id: idSchema,

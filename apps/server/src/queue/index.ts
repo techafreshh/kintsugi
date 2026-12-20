@@ -4,6 +4,7 @@ export {
   DEAD_LETTER_QUEUE,
   REPLAY_QUEUE,
   SKELETON_QUEUE,
+  VERIFY_PROD_QUEUE,
   buildIdempotencyKey,
   createQueueDefinitions,
   extractIdempotencyKeyFromData,

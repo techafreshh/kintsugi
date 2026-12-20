@@ -480,6 +480,52 @@ describe("write calls and idempotency headers", () => {
     expect(stub.requests[1]?.headers["idempotency-key"]).toBeUndefined();
   });
 
+  it("passes publishIfActive=false as a query option on update", async () => {
+    const client = makeClient();
+    stub.setHandler((req, res) => {
+      if (
+        req.method === "PUT" &&
+        req.url === "/api/v1/workflows/wf-1?publishIfActive=false"
+      ) {
+        return respond(res, 200, { id: "wf-1", versionId: "v9" });
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const updated = await client.updateWorkflow(
+      "wf-1",
+      { name: "Patched", nodes: [] },
+      { publishIfActive: false, idempotencyKey: "update-safe" },
+    );
+    expect(updated.versionId).toBe("v9");
+    expect(stub.requests[0]?.url).toBe(
+      "/api/v1/workflows/wf-1?publishIfActive=false",
+    );
+    expect(JSON.parse(stub.requests[0]?.body ?? "")).toEqual({
+      name: "Patched",
+      nodes: [],
+    });
+  });
+
+  it("captures redacted 409 detail and reason without leaking the API key", async () => {
+    const client = makeClient({ apiKey: "secret-api-key" });
+    stub.setHandler((_req, res) =>
+      respond(res, 409, {
+        message: "workflow review pending secret-api-key",
+        reason: "review_pending",
+      }),
+    );
+    const error = await client
+      .publishWorkflow("wf-1", "v2")
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(N8nHttpError);
+    const httpError = error as N8nHttpError;
+    expect(httpError.status).toBe(409);
+    expect(httpError.reason).toBe("review_pending");
+    expect(httpError.detail).toContain("workflow review pending");
+    expect(httpError.detail).not.toContain("secret-api-key");
+    expect((httpError as Error).message).not.toContain("secret-api-key");
+  });
+
   it("rejects invalid idempotency headers/keys in the constructor", () => {
     expect(() => makeClient({ idempotencyHeader: "Bad Header" })).toThrow(
       TypeError,
@@ -510,6 +556,52 @@ describe("workflow reads", () => {
     const status = await client.getPublicationStatus("wf-1");
     expect(status.status).toBe("published");
     expect(status.liveVersionId).toBe("v2");
+  });
+
+  it("lists executions with filters and tolerates array and executions aliases", async () => {
+    const client = makeClient();
+    stub.setHandler((req, res) => {
+      if (
+        req.method === "GET" &&
+        req.url === "/api/v1/executions?workflowId=wf-1&status=success&limit=5"
+      ) {
+        return respond(res, 200, {
+          data: [
+            {
+              id: 101,
+              workflowId: "wf-1",
+              status: "success",
+              startedAt: "2026-03-02T11:00:00.000Z",
+              stoppedAt: "2026-03-02T11:00:05.000Z",
+            },
+          ],
+          nextCursor: "next",
+        });
+      }
+      if (
+        req.method === "GET" &&
+        req.url === "/api/v1/executions?workflowId=wf-1"
+      ) {
+        return respond(res, 200, {
+          executions: [{ id: "202", status: "success" }],
+        });
+      }
+      if (req.method === "GET" && req.url === "/api/v1/executions") {
+        return respond(res, 200, [{ id: "303", status: "error" }]);
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const filtered = await client.listExecutions({
+      workflowId: "wf-1",
+      status: "success",
+      limit: 5,
+    });
+    expect(filtered.data.map((entry) => entry.id)).toEqual(["101"]);
+    expect(filtered.nextCursor).toBe("next");
+    const aliased = await client.listExecutions({ workflowId: "wf-1" });
+    expect(aliased.data.map((entry) => entry.id)).toEqual(["202"]);
+    const bareArray = await client.listExecutions();
+    expect(bareArray.data.map((entry) => entry.id)).toEqual(["303"]);
   });
 
   it("reads workflow history with limit and cursor", async () => {

@@ -16,6 +16,7 @@ import {
   N8nHttpError,
   N8nSchemaError,
   N8nTransportError,
+  parseN8nErrorBody,
   redactSecret,
   truncate,
 } from "./errors.js";
@@ -27,12 +28,14 @@ import {
   normalizeIdempotencyKey,
   readHeader,
   readResponseJson,
+  readResponseText,
   validateTimeout,
   type AttemptOutcome,
   type ZodSchema,
 } from "./transport.js";
 import {
   executionSchema,
+  executionsListSchema,
   publicationStatusSchema,
   publishWorkflowInputSchema,
   publishWorkflowResultSchema,
@@ -42,6 +45,7 @@ import {
   workflowSchema,
   workflowVersionSchema,
   type Execution,
+  type ExecutionsList,
   type PublicationStatus,
   type PublishWorkflowBody,
   type PublishWorkflowInput,
@@ -84,6 +88,17 @@ export interface GetExecutionOptions {
 
 export interface WriteOptions {
   idempotencyKey?: string;
+}
+
+export interface UpdateWorkflowOptions extends WriteOptions {
+  publishIfActive?: boolean;
+}
+
+export interface ListExecutionsOptions {
+  workflowId?: string | number;
+  status?: string;
+  limit?: number;
+  cursor?: string;
 }
 
 export interface WorkflowHistoryOptions {
@@ -201,7 +216,7 @@ export class N8nClient {
   async updateWorkflow(
     workflowId: string | number,
     workflow: WorkflowUpdatePayload,
-    options?: WriteOptions,
+    options?: UpdateWorkflowOptions,
   ): Promise<Workflow> {
     const encoded = encodeId(workflowId, "workflowId");
     if (
@@ -211,13 +226,63 @@ export class N8nClient {
     ) {
       throw new TypeError("workflow update body must be an object");
     }
+    const query: Array<[string, string]> = [];
+    if (options?.publishIfActive !== undefined) {
+      query.push(["publishIfActive", String(options.publishIfActive)]);
+    }
     return this.#request({
       method: "PUT",
       path: `/api/v1/workflows/${encoded}`,
+      query,
       body: workflow,
       write: true,
       idempotencyKey: options?.idempotencyKey,
       schema: workflowSchema,
+    });
+  }
+
+  async listExecutions(
+    options: ListExecutionsOptions = {},
+  ): Promise<ExecutionsList> {
+    const query: Array<[string, string]> = [];
+    if (options.workflowId !== undefined) {
+      const workflowId =
+        typeof options.workflowId === "number"
+          ? String(options.workflowId)
+          : options.workflowId.trim();
+      if (workflowId === "") {
+        throw new TypeError("execution workflowId must be non-empty");
+      }
+      query.push(["workflowId", workflowId]);
+    }
+    if (options.status !== undefined) {
+      const status = options.status.trim();
+      if (status === "") {
+        throw new TypeError("execution status must be a non-empty string");
+      }
+      query.push(["status", status]);
+    }
+    if (options.limit !== undefined) {
+      if (
+        typeof options.limit !== "number" ||
+        !Number.isInteger(options.limit) ||
+        options.limit <= 0
+      ) {
+        throw new TypeError("execution limit must be a positive integer");
+      }
+      query.push(["limit", String(options.limit)]);
+    }
+    if (options.cursor !== undefined) {
+      if (typeof options.cursor !== "string" || options.cursor === "") {
+        throw new TypeError("execution cursor must be a non-empty string");
+      }
+      query.push(["cursor", options.cursor]);
+    }
+    return this.#request({
+      method: "GET",
+      path: `/api/v1/executions`,
+      query,
+      schema: executionsListSchema,
     });
   }
 
@@ -486,11 +551,13 @@ export class N8nClient {
               ? response.ok
               : status >= 200 && status < 300;
           if (status === 429 || !ok) {
+            const bodyText = await readResponseText(response);
             return {
               kind: "http",
               status,
               ok,
               retryAfter: readHeader(response.headers, "retry-after"),
+              bodyText,
             };
           }
           const parsed = await readResponseJson(response);
@@ -515,11 +582,14 @@ export class N8nClient {
           await this.#sleep(delayMs);
           continue;
         }
+        const parsed = parseN8nErrorBody(outcome.bodyText, this.#apiKey);
         throw new N8nHttpError({
           status: outcome.status,
           method: input.method,
           path: safePath,
           attempts,
+          detail: parsed.detail,
+          reason: parsed.reason,
         });
       }
       if (outcome.kind === "invalid-json") {

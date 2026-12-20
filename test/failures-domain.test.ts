@@ -158,6 +158,9 @@ describe("failure lifecycle state machine", () => {
     expect(normalizeStatus("Awaiting Approval")).toBe("awaiting_approval");
     expect(normalizeStatus("awaitingApproval")).toBe("awaiting_approval");
     expect(normalizeStatus("DISMISSED")).toBe("dismissed");
+    expect(normalizeStatus("published")).toBe("published");
+    expect(normalizeStatus("rolled-back")).toBe("rolled_back");
+    expect(normalizeStatus("rolledBack")).toBe("rolled_back");
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
   });
@@ -177,10 +180,15 @@ describe("failure lifecycle state machine", () => {
       ["verified", "promoted", "promotion"],
       ["awaiting_approval", "promoted", "approval"],
       ["awaiting_approval", "rejected", "approval"],
+      ["patched", "published", "approval"],
+      ["awaiting_approval", "published", "approval"],
+      ["verified", "published", "approval"],
+      ["published", "verified", "verify"],
+      ["published", "rolled_back", "revert"],
+      ["verified", "rolled_back", "revert"],
       ["promoted", "reverted", "revert"],
       ["new", "failed", "pipeline"],
       ["patched", "failed", "pipeline"],
-      ["verified", "dismissed", "api"],
       ["failed", "dismissed", "api"],
     ];
     for (const [from, to, stage] of cases) {
@@ -214,12 +222,24 @@ describe("failure lifecycle state machine", () => {
       from: "new",
       to: "diagnosing",
     });
-    expect(evaluateTransition("verified", "dismissed", "capture")).toEqual({
+    expect(evaluateTransition("failed", "dismissed", "capture")).toEqual({
       ok: false,
       code: "stage_not_owner",
-      from: "verified",
+      from: "failed",
       to: "dismissed",
     });
+    for (const status of ["published", "verified", "rolled_back"]) {
+      expect(evaluateTransition(status, "dismissed")).toEqual({
+        ok: false,
+        code: "invalid_transition",
+        from: status,
+        to: "dismissed",
+      });
+      expect(
+        evaluateTransition(status, "dismissed", "api").ok,
+        `${status}->dismissed must stay blocked`,
+      ).toBe(false);
+    }
     expect(evaluateTransition("new", "dismissed", "user")).toMatchObject({
       ok: true,
       stage: "api",
@@ -470,6 +490,23 @@ describe("failure service use cases", () => {
       ok: false,
       error: "not_found",
     });
+  });
+
+  it("blocks dismissing published, verified, or rolled_back failures", async () => {
+    for (const status of ["published", "verified", "rolled_back"]) {
+      const repository = new FakeFailureRepository();
+      const service = createFailureService({ repository });
+      repository.add(makeDetail({ status }));
+      const outcome = await service.dismiss(TENANT_A, FAILURE_ID);
+      expect(outcome, status).toEqual({
+        ok: false,
+        error: "conflict",
+        code: "invalid_transition",
+        from: status,
+        to: "dismissed",
+      });
+      expect(repository.transitions).toHaveLength(0);
+    }
   });
 
   it("guards transitions by edge and stage and normalizes the transition body", async () => {

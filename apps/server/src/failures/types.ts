@@ -19,6 +19,8 @@ export type FailureStatus =
   | "verifying"
   | "verified"
   | "awaiting_approval"
+  | "published"
+  | "rolled_back"
   | "promoted"
   | "failed"
   | "flagged"
@@ -54,6 +56,15 @@ export interface FailureRecord {
   payload: unknown;
   captureCompletedAt: string | null;
   patchRefusalReason?: string | null;
+  snapshotArtifactKey?: string | null;
+  snapshotVersionId?: string | null;
+  publishedVersionId?: string | null;
+  publishedAt?: string | null;
+  rolledBackAt?: string | null;
+  restoredVersionId?: string | null;
+  verifiedAt?: string | null;
+  verifiedExecutionId?: string | null;
+  mttrMs?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -83,6 +94,15 @@ export interface FailurePatch {
   diagnosisId: string | null;
   status: string;
   riskLevel?: string | null;
+  snapshotArtifactKey?: string | null;
+  snapshotVersionId?: string | null;
+  publishedVersionId?: string | null;
+  publishedAt?: string | null;
+  rolledBackAt?: string | null;
+  restoredVersionId?: string | null;
+  verifiedAt?: string | null;
+  verifiedExecutionId?: string | null;
+  mttrMs?: number | null;
   patch: unknown;
   createdAt: string;
   updatedAt: string;

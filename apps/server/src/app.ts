@@ -3,6 +3,7 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
+import { registerApprovalRoutes } from "./api/approvals.js";
 import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuthRoutes } from "./api/auth.js";
 import { createAuthMiddleware } from "./api/auth-middleware.js";
@@ -12,7 +13,12 @@ import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
 import { registerPatchRoutes } from "./api/patches.js";
 import { registerReplayRoutes } from "./api/replays.js";
+import { registerVerifyProdRoutes } from "./api/verify-prod.js";
 import type { AppEnv } from "./api/types.js";
+import {
+  createApprovalService,
+  type ApprovalService,
+} from "./approvals/index.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import {
@@ -23,12 +29,14 @@ import {
 } from "./capture/index.js";
 import { createAuthService, type AuthService } from "./auth/service.js";
 import { loadServerConfig } from "./config.js";
+import { createApprovalRepository } from "./db/approval-repository.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
+import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
 import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
@@ -47,13 +55,23 @@ import {
   createPatchPlanService,
   type PatchPlanService,
 } from "./pipeline/patch-plan.js";
+import { createInstanceClientResolver } from "./n8n/index.js";
 import { createJobQueue } from "./queue/job-queue.js";
 import {
   createReplayEnqueuer,
   createReplayService,
   type ReplayService,
 } from "./replay/index.js";
-import { loadEncryptionConfig } from "./security/crypto.js";
+import {
+  loadEncryptionConfig,
+  type EncryptionConfig,
+} from "./security/crypto.js";
+import {
+  createVerifyProdEnqueuer,
+  createVerifyProdService,
+  type VerifyProdService,
+} from "./verify-prod/index.js";
+import { loadPublishPollSettings } from "./publish/index.js";
 
 export interface CreateAppOptions {
   auth?: AuthService;
@@ -70,6 +88,10 @@ export interface CreateAppOptions {
   patchPlan?: PatchPlanService;
   replay?: ReplayService;
   replays?: ReplayService;
+  approval?: ApprovalService;
+  approvals?: ApprovalService;
+  verifyProd?: VerifyProdService;
+  verify?: VerifyProdService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -79,13 +101,15 @@ function createDefaultAuthService(): AuthService {
   return createAuthService({ repository: createAuthRepository(pool) });
 }
 
-function createDefaultInstanceService(): InstanceService {
+function createDefaultInstanceService(
+  encryption: EncryptionConfig,
+): InstanceService {
   const { databaseUrl } = loadServerConfig();
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
   return createInstanceService({
     repository: createInstanceRepository(pool),
-    encryption: loadEncryptionConfig(),
+    encryption,
   });
 }
 
@@ -154,14 +178,58 @@ function createDefaultCaptureService(
   });
 }
 
+function createDefaultApprovalService(
+  artifacts: ArtifactStore,
+  encryption: EncryptionConfig,
+): ApprovalService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  const queue = createJobQueue({ databaseUrl });
+  const instances = createInstanceRepository(pool);
+  return createApprovalService({
+    repository: createApprovalRepository(pool),
+    artifacts: {
+      store: (input) => artifacts.store(input),
+    },
+    artifactReader: createJsonArtifactReader(artifacts),
+    resolveClient: createInstanceClientResolver({
+      repository: instances,
+      encryption,
+    }),
+    enqueueVerify: createVerifyProdEnqueuer(queue),
+    ...loadPublishPollSettings(),
+  });
+}
+
+function createDefaultVerifyProdService(
+  encryption: EncryptionConfig,
+): VerifyProdService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createVerifyProdService({
+    repository: createVerifyProdRepository(pool),
+    resolveClient: createInstanceClientResolver({
+      repository: createInstanceRepository(pool),
+      encryption,
+    }),
+  });
+}
+
 /**
  * Composes the v2 API: CSP, auth guard, routes, and explicit JSON fallbacks
  * for unknown routes and unexpected failures (mirrors `src/receiver/app.ts`).
  */
 export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
+  let sharedEncryption: EncryptionConfig | null = null;
+  const encryption = (): EncryptionConfig => {
+    if (sharedEncryption === null) sharedEncryption = loadEncryptionConfig();
+    return sharedEncryption;
+  };
   const auth = options.auth ?? createDefaultAuthService();
   const artifacts = options.artifacts ?? options.artifactStore ?? new ArtifactStore();
-  const instances = options.instances ?? createDefaultInstanceService();
+  const instances = options.instances ?? createDefaultInstanceService(encryption());
   const capture =
     options.capture ?? createDefaultCaptureService(instances, artifacts);
   const failures = options.failures ?? createDefaultFailureService();
@@ -173,6 +241,14 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     createDefaultPatchPlanningService(artifacts);
   const replay =
     options.replay ?? options.replays ?? createDefaultReplayService(artifacts);
+  const approval =
+    options.approval ??
+    options.approvals ??
+    createDefaultApprovalService(artifacts, encryption());
+  const verifyProd =
+    options.verifyProd ??
+    options.verify ??
+    createDefaultVerifyProdService(encryption());
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -191,6 +267,8 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerFailureRoutes(app, failures, diagnosis);
   registerPatchRoutes(app, patchPlanning, failures);
   registerReplayRoutes(app, replay);
+  registerApprovalRoutes(app, approval);
+  registerVerifyProdRoutes(app, verifyProd);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {

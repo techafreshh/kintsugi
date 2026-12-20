@@ -15,6 +15,8 @@ export const FAILURE_STATUSES: readonly FailureStatus[] = [
   "verifying",
   "verified",
   "awaiting_approval",
+  "published",
+  "rolled_back",
   "promoted",
   "failed",
   "flagged",
@@ -54,8 +56,20 @@ const EXPLICIT_OWNERS: Readonly<Record<string, FailureStage>> = {
   "verified->promoted": "promotion",
   "awaiting_approval->promoted": "approval",
   "awaiting_approval->rejected": "approval",
+  "patched->published": "approval",
+  "awaiting_approval->published": "approval",
+  "verified->published": "approval",
+  "published->verified": "verify",
+  "published->rolled_back": "revert",
+  "verified->rolled_back": "revert",
   "promoted->reverted": "revert",
 };
+
+const DISMISS_BLOCKED = new Set<FailureStatus>([
+  "published",
+  "verified",
+  "rolled_back",
+]);
 
 const ACTIVE_FAILURE_STATUSES = new Set<FailureStatus>([
   "received",
@@ -67,6 +81,8 @@ const ACTIVE_FAILURE_STATUSES = new Set<FailureStatus>([
   "verifying",
   "verified",
   "awaiting_approval",
+  "published",
+  "rolled_back",
   "promoted",
 ]);
 
@@ -79,6 +95,8 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
   if (key === "awaitingapproval" || key === "awaiting_approval") {
     return "awaiting_approval";
   }
+  if (key === "rolledback" || key === "rolled_back") return "rolled_back";
+  if (key === "published") return "published";
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
 }
 
@@ -95,7 +113,9 @@ function edgeKey(from: FailureStatus, to: FailureStatus): string {
 }
 
 function ownerOf(from: FailureStatus, to: FailureStatus): FailureStage | null {
-  if (to === "dismissed") return "api";
+  if (to === "dismissed") {
+    return DISMISS_BLOCKED.has(from) ? null : "api";
+  }
   const explicit = EXPLICIT_OWNERS[edgeKey(from, to)];
   if (explicit !== undefined) return explicit;
   if (to === "failed" && ACTIVE_FAILURE_STATUSES.has(from)) return "pipeline";

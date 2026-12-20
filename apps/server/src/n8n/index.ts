@@ -2,7 +2,9 @@
 export {
   N8nClient,
   type GetExecutionOptions,
+  type ListExecutionsOptions,
   type ListTestRunsOptions,
+  type UpdateWorkflowOptions,
   type N8nClientConfig,
   type WorkflowHistoryOptions,
   type WriteOptions,
@@ -11,8 +13,10 @@ export {
   N8nHttpError,
   N8nSchemaError,
   N8nTransportError,
+  parseN8nErrorBody,
   redactSecret,
   truncate,
+  type N8nErrorBodyDetail,
   type N8nSchemaIssue,
 } from "./errors.js";
 export {
@@ -30,6 +34,8 @@ export {
   PUBLICATION_STATUSES,
   TEST_RUN_STATUSES,
   executionSchema,
+  executionSummarySchema,
+  executionsListSchema,
   publicationStatusSchema,
   publishWorkflowInputSchema,
   publishWorkflowResultSchema,
@@ -39,6 +45,8 @@ export {
   workflowSchema,
   workflowVersionSchema,
   type Execution,
+  type ExecutionSummary,
+  type ExecutionsList,
   type PublicationStatus,
   type PublishWorkflowBody,
   type PublishWorkflowInput,
@@ -56,3 +64,9 @@ export {
   type CreateInstanceN8nClientOptions,
   type StoredInstanceN8nCredentials,
 } from "./credentials.js";
+export {
+  createInstanceClientResolver,
+  type InstanceClientResolver,
+  type InstanceClientResolverInput,
+  type InstanceClientResolverOptions,
+} from "./instance-resolver.js";
