@@ -34,6 +34,14 @@ export interface ReplayPatchContext {
   approved: boolean;
   failureStatus: string | null;
   patch: unknown;
+  failurePayload?: unknown;
+  payloadObjectKey?: string | null;
+  executionObjectKey?: string | null;
+  workflowObjectKey?: string | null;
+}
+
+export interface ReplayArtifactReader {
+  read(key: string): Promise<unknown | null> | unknown | null;
 }
 
 export interface ReplayInsertInput {
@@ -105,6 +113,7 @@ export interface ReplayArtifactInput {
 export interface ReplayArtifactWriter {
   store(input: ReplayArtifactInput): unknown;
   delete?(tenantId: string, id: string): unknown;
+  read?(key: string): Promise<unknown | null> | unknown | null;
 }
 
 export interface ReplayRequestInput {

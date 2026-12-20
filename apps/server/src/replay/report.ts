@@ -59,6 +59,12 @@ export interface ReplayReport {
   logs_object_key: string | null;
   error: string | null;
   logs?: unknown;
+  nodeResults?: unknown;
+  node_results?: unknown;
+  nodes?: unknown;
+  backend?: string | null;
+  cleanup?: unknown;
+  caps?: unknown;
 }
 
 export interface ReplayReportOptions {
@@ -136,9 +142,10 @@ export function normalizeReplayOutcome(value: unknown): ReplayOutcome | null {
 }
 
 /**
- * Outcome precedence: explicit error/error text wins, then non-empty
- * assertions (all true → passed, any false → failed), then explicit outcome
- * for empty assertions, defaulting to passed.
+ * Outcome precedence: explicit error/error text wins, then explicit failed
+ * (a runner-reported failure cannot be masked by passing assertions), then
+ * non-empty assertions (all true → passed, any false → failed), then explicit
+ * outcome for empty assertions, defaulting to passed.
  */
 export function deriveReplayOutcome(
   input: ReplayReportInput | unknown,
@@ -160,15 +167,14 @@ export function deriveReplayOutcome(
     firstDefined(record, ["error", "error_message", "errorMessage"]),
   );
   if (explicitOutcome === "error" || explicitError !== null) return "error";
+  if (explicitOutcome === "failed") return "failed";
   const assertions = normalizeReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
   if (assertions.length > 0) {
     return assertions.every((assertion) => assertion.passed) ? "passed" : "failed";
   }
-  if (explicitOutcome === "passed" || explicitOutcome === "failed") {
-    return explicitOutcome;
-  }
+  if (explicitOutcome === "passed") return "passed";
   return "passed";
 }
 
@@ -196,14 +202,11 @@ export function buildReplayReport(
   const evaluation = evaluateReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
-  const outcome = deriveReplayOutcome(record);
-  const redactedAssertions = redactJson(evaluation.assertions);
-  const assertions: ReplayAssertion[] = Array.isArray(redactedAssertions)
-    ? (redactedAssertions as ReplayAssertion[])
-    : [];
+  const assertions = redactJson(evaluation.assertions) as ReplayAssertion[];
   const failedNames = assertions
     .filter((assertion) => !assertion.passed)
     .map((assertion) => assertion.name);
+  const outcome = deriveReplayOutcome(record);
   const now = nowIso(options);
   const runnerType =
     firstText(record, ["runnerType", "runner_type", "strategy"]) ??
@@ -254,6 +257,17 @@ export function buildReplayReport(
     error,
   };
   if (logs !== undefined) report.logs = logs;
+  const nodeResults = firstDefined(record, ["nodeResults", "node_results", "nodes"]);
+  if (nodeResults !== undefined) {
+    const redactedNodes = redactJson(nodeResults);
+    report.nodeResults = redactedNodes;
+    report.node_results = redactedNodes;
+    report.nodes = redactedNodes;
+  }
+  const backend = firstText(record, ["backend"]);
+  if (backend !== null) report.backend = backend;
+  if (record.cleanup !== undefined) report.cleanup = redactJson(record.cleanup);
+  if (record.caps !== undefined) report.caps = redactJson(record.caps);
   return report;
 }
 
@@ -286,6 +300,9 @@ export function serializeReplayLogs(
     started_at: base.started_at ?? base.startedAt ?? null,
     completed_at: base.completed_at ?? base.completedAt ?? null,
     error: base.error ?? null,
+    node_results: base.node_results ?? base.nodeResults ?? [],
+    backend: base.backend ?? null,
+    cleanup: base.cleanup ?? null,
     logs: base.logs ?? null,
   };
   for (const [key, value] of Object.entries(context)) {

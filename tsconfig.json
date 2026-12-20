@@ -11,8 +11,12 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@kintsugi/shared": ["packages/shared/src/index.ts"],
-      "@kintsugi/core": ["packages/core/src/index.ts"]
+      "@kintsugi/shared": [
+        "packages/shared/src/index.ts"
+      ],
+      "@kintsugi/core": [
+        "packages/core/src/index.ts"
+      ]
     },
     "rootDir": ".",
     "outDir": "dist",
@@ -30,6 +34,7 @@
     "apps/server/src",
     "packages/shared/src",
     "packages/core/src",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "runner/src"
   ]
 }

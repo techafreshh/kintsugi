@@ -8,7 +8,7 @@
     "kintsugi-runner": "dist/main.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
     "start": "node dist/main.js serve",
     "run": "node dist/main.js run"
   }

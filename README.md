@@ -31,7 +31,7 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
 
 ## Workspace baseline (v2)
 
-The repo is an npm workspace: `packages/shared` (framework-free contracts), `packages/core` (pure domain modules, with legacy `src/` paths re-exported as shims), `apps/server` (v2 API + Postgres migrations), `apps/web` (Next.js App Router shell), and `runner` (background jobs). The legacy v1 receiver, CLI, dashboard, and tests stay supported unchanged.
+The repo is an npm workspace: `packages/shared` (framework-free contracts), `packages/core` (pure domain modules, with legacy `src/` paths re-exported as shims), `apps/server` (v2 API + Postgres migrations), `apps/web` (Next.js App Router shell), and `runner` (customer-side replay runner). The legacy v1 receiver, CLI, dashboard, and tests stay supported unchanged.
 
 - `docker compose up -d db` starts Postgres 16 on `127.0.0.1:5432` (db/user `kintsugi`, requires `POSTGRES_PASSWORD` in `.env` — there is no hardcoded default password; overridable via `POSTGRES_*` and `DATABASE_URL`).
 - `npm run migrate` applies pending SQL files in `apps/server/migrations` in order, records them in `schema_migrations`, and reports pending count (idempotent: a second run prints `applied 0 migration(s), 0 pending migrations`).
@@ -50,6 +50,7 @@ The repo is an npm workspace: `packages/shared` (framework-free contracts), `pac
 - `npm run dev:web` (alias `npm run dev`) serves the Next.js app shell on `PORT` (default `3000`) at `/` with the inbox-first navigation (Overview, Failures, Instances, Audit, Reports, Settings). The web origin also answers the non-UI readiness probe `GET /healthz` → `200 {"ok":true}`.
 - `npm run build` exports the web app statically into `dist/public/`, which the receiver (`node dist/src/receiver/app.js`, `kintsugi api`, `npm start`) hosts at `/` alongside the v1 JSON API — so the receiver port itself shows the v2 shell (with `/dashboard` keeping the legacy htmx page). `npm run start:web` serves the same export standalone via `apps/web/scripts/serve-export.mjs`.
 - UI stack: Tailwind CSS v4 + coss (shadcn family) primitives in `apps/web/components/ui/`, recorded in `docs/UI_LIBRARY.md`; `DESIGN.md` is the visual source of truth and `AGENTS.md` records folder responsibilities and budgets.
+- Customer-side replay runner (issue #99): `runner/` is a standalone HTTP server + one-shot CLI (`npm run start:runner`, `npm run runner -- run --token <signed-token> [--job <json>]`) with endpoints `GET /healthz` and `POST /jobs` (aliases `/run`, `/replay`). The server signs short-lived HS256 job tokens with `KINTSUGI_RUNNER_TOKEN_SECRET` (`apps/server/src/replay/runner-client.ts`), and the worker dispatches signed jobs through the replay strategy seam when `KINTSUGI_RUNNER_URL` is set. The runner rejects tampered/expired tokens with `401` before any sandbox work, starts an ephemeral n8n container (`--network none`, read-only rootfs, tmpfs home/tmp, CPU/memory/pids/time caps, dummy credentials) when a Docker daemon is available, falls back to a deterministic loopback-only local executor otherwise, routes outbound HTTP nodes only through the cassette mock proxy (unmatched URLs become `599` violations, never live egress), returns a report with outcome and node-level results, and always removes ephemeral containers/files after completion or failure. Kintsugi-hosted server code never mounts a host container-runtime socket; that access is only ever held by the customer-run runner process.
 
 ## Architecture
 
@@ -192,17 +193,20 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
 | `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
+| `KINTSUGI_RUNNER_TOKEN_SECRET` | unset (runner dispatch off without URL) | Shared HMAC secret used by the server to sign short-lived replay job tokens and by the runner to verify them; the runner also reads `RUNNER_TOKEN_SECRET` when this key is blank. |
+| `KINTSUGI_RUNNER_TOKEN_TTL_SECONDS` | `300` | Runner job token lifetime in seconds; `0`/negative values produce immediately expired tokens. |
+| `KINTSUGI_RUNNER_URL` | unset (worker uses existing replay behavior) | Base URL of the customer-side runner (`POST /jobs`). Set to enable the runner-backed replay strategies in the worker. |
+| `KINTSUGI_RUNNER_REQUEST_TIMEOUT_MS` | `60000` | Server-side runner HTTP request timeout in milliseconds. |
 | `KINTSUGI_RUNNER_PORT` | `8099` (falls back to `PORT` first) | Customer-side replay runner port; precedence is `KINTSUGI_RUNNER_PORT`, then `PORT`, then `8099`; blank falls through to `PORT`, while invalid values fall back to `8099`. |
 | `KINTSUGI_RUNNER_HOST` | unset | Runner bind host; blank leaves it unset in the parsed config. |
-| `KINTSUGI_RUNNER_TOKEN_SECRET` | unset | Runner API bearer secret; also read from `RUNNER_TOKEN_SECRET` when this key is blank. |
 | `KINTSUGI_RUNNER_BACKEND` | `auto` | Runner execution backend: `auto`, `docker`, or `local`; blank or unknown falls back to `auto`. Also read from `KINTSUGI_RUNNER_MODE`. |
 | `KINTSUGI_DOCKER_BIN` | `docker` | Docker CLI binary used by the sandbox backend; also read from `KINTSUGI_RUNNER_DOCKER_BIN`. |
 | `KINTSUGI_N8N_IMAGE` | `n8nio/n8n:latest` | n8n container image used for sandbox execution; also read from `KINTSUGI_RUNNER_N8N_IMAGE`. |
-| `KINTSUGI_RUNNER_CPU_LIMIT` | `1` | Default CPU limit per runner sandbox; blank or invalid values fall back to `1`. |
-| `KINTSUGI_RUNNER_MEMORY_MB` | `512` | Default sandbox memory limit in MiB (minimum `16`); blank or invalid values fall back to `512`. |
-| `KINTSUGI_RUNNER_TIMEOUT_MS` | `30000` | Default sandbox job timeout in milliseconds; blank or invalid values fall back to `30000`. |
-| `KINTSUGI_RUNNER_PIDS_LIMIT` | `128` | Default process limit inside a sandbox container; blank or invalid values fall back to `128`. |
-| `KINTSUGI_RUNNER_MAX_BODY_BYTES` | `1048576` (1 MiB) | Maximum runner request body in bytes; blank or invalid values fall back to `1048576`. Also read from `KINTSUGI_RUNNER_MAX_BYTES` and `KINTSUGI_RUNNER_MAX_PAYLOAD_BYTES`. |
+| `KINTSUGI_RUNNER_CPU_LIMIT` | `1` | Maximum container CPU cap; blank or invalid values fall back to `1`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_MEMORY_MB` | `512` | Maximum container memory cap in MiB (minimum `16`); blank or invalid values fall back to `512`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_TIMEOUT_MS` | `30000` | Maximum job execution timeout in milliseconds; blank or invalid values fall back to `30000`, and job-requested timeouts may only lower it. |
+| `KINTSUGI_RUNNER_PIDS_LIMIT` | `128` | Maximum container PID cap; blank or invalid values fall back to `128`, and job-requested caps may only lower it. |
+| `KINTSUGI_RUNNER_MAX_BODY_BYTES` | `1048576` (1 MiB) | Maximum signed job request body in bytes; blank or invalid values fall back to `1048576`, larger bodies return `413`. Also read from `KINTSUGI_RUNNER_MAX_BYTES` and `KINTSUGI_RUNNER_MAX_PAYLOAD_BYTES`. |
 | `KINTSUGI_RUNNER_PROXY_PORT` | `18080` | Loopback port for the cassette mock proxy inside the ephemeral n8n sandbox container; blank or invalid values fall back to `18080`. |
 
 ## Security
@@ -232,7 +236,7 @@ One image (`kintsugi:latest`), multiple commands:
 - `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
 - `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
 - `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
-- `docker build -t kintsugi-runner:latest runner/` — builds the runner workspace image from the `runner/` Docker build context (equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context.
+- `docker build -t kintsugi-runner:latest runner/` — builds the standalone customer-side runner image from the `runner/` Docker build context (Node 22.23.4, Docker CLI, non-root; equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context. Run it on the customer host with `KINTSUGI_RUNNER_TOKEN_SECRET` and your own container-runtime policy. No host runtime socket is mounted by any Kintsugi-hosted image or compose service.
 
 Compose profiles (`docker-compose.yml`):
 

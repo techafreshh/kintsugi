@@ -80,9 +80,41 @@ export {
   parseReplayJobData,
   type ReplayServiceOptions,
 } from "./service.js";
+export {
+  DEFAULT_RUNNER_REQUEST_TIMEOUT_MS,
+  RunnerClientError,
+  canonicalJson,
+  createRunnerClient,
+  loadRunnerClientConfig,
+  normalizeRunnerJob,
+  normalizeRunnerJobPayload,
+  runnerJobDigest,
+  signRunnerJobToken,
+  verifyRunnerJobToken,
+  type RejectedRunnerJobToken,
+  type RunnerClient,
+  type RunnerClientConfig,
+  type RunnerClientErrorCode,
+  type RunnerClientOptions,
+  type RunnerJobTokenOptions,
+  type RunnerJobTokenVerification,
+  type RunnerReport,
+  type RunnerTokenClaims,
+  type RunnerTokenFailureReason,
+  type RunnerTokenVerifyOptions,
+  type VerifiedRunnerJobToken,
+} from "./runner-client.js";
+export {
+  createRunnerStrategies,
+  createRunnerStrategy,
+  type RunnerStrategyClient,
+  type RunnerStrategyOptions,
+} from "./runner-strategy.js";
 export { createReplayEnqueuer } from "./enqueue.js";
+export { canonicalJson as canonicalRunnerJson } from "./runner-token.js";
 export type {
   ReplayArtifactInput,
+  ReplayArtifactReader,
   ReplayArtifactWriter,
   ReplayEnqueuer,
   ReplayInsertInput,

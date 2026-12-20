@@ -20,6 +20,7 @@ import {
   type ReplayStrategyRegistry,
 } from "./strategy.js";
 import type {
+  ReplayArtifactReader,
   ReplayArtifactWriter,
   ReplayEnqueuer,
   ReplayJob,
@@ -72,6 +73,7 @@ export interface ReplayServiceOptions {
   repository: ReplayRepository;
   artifacts?: ReplayArtifactWriter;
   artifactWriter?: ReplayArtifactWriter;
+  artifactReader?: ReplayArtifactReader;
   enqueue?: ReplayEnqueuer;
   enqueuer?: ReplayEnqueuer;
   strategies?: ReplayStrategyRegistry;
@@ -167,6 +169,11 @@ function requestStrategyFromInput(input: ReplayRequestInput): unknown {
 export function createReplayService(options: ReplayServiceOptions): ReplayService {
   const { repository } = options;
   const artifactWriter = options.artifacts ?? options.artifactWriter;
+  const artifactReader: ReplayArtifactReader | undefined =
+    options.artifactReader ??
+    (artifactWriter !== undefined && typeof artifactWriter.read === "function"
+      ? { read: (key: string) => artifactWriter.read!(key) }
+      : undefined);
   const enqueuer = options.enqueue ?? options.enqueuer;
   const clock = options.now ?? (() => new Date());
   const reporter = createReplayReporter({
@@ -312,6 +319,12 @@ export function createReplayService(options: ReplayServiceOptions): ReplayServic
         assertions: existing.assertions,
         startedAt,
         failureStatus: context?.failureStatus ?? null,
+        artifactReader,
+        patchContext: context,
+        failurePayload: context?.failurePayload,
+        payloadObjectKey: context?.payloadObjectKey ?? null,
+        executionObjectKey: context?.executionObjectKey ?? null,
+        workflowObjectKey: context?.workflowObjectKey ?? null,
       });
       const merged = strategyFromExecution(execution);
       const elapsed = Math.max(0, Date.now() - startedMs);
