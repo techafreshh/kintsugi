@@ -113,6 +113,9 @@ export function createCommandRunner(): CommandRunner {
             killChild();
           }, options.timeoutMs);
         }
+        // Fast-exiting children may close stdin before large staged input is
+        // written; an unhandled EPIPE would crash the runner before cleanup.
+        child.stdin?.on("error", () => undefined);
         child.stdout?.on("data", (chunk: Buffer) => {
           if (stdout.length < limit) stdout += chunk.toString("utf8").slice(0, limit - stdout.length);
         });

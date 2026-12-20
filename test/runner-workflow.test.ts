@@ -64,7 +64,7 @@ function httpRequest(
 }
 
 describe("workflow transformation", () => {
-  it("strips real credentials, installs dummy placeholders, and injects the payload path", () => {
+  it("strips real credentials, neutralizes authentication, and injects the payload path", () => {
     const secretValue = ["SUPER", "SECRET", "TOKEN"].join("-");
     const workflow = {
       id: "wf-demo",
@@ -81,7 +81,12 @@ describe("workflow transformation", () => {
           credentials: {
             httpHeaderAuth: { id: "real-id", name: "real-name", token: secretValue },
           },
-          parameters: { url: "https://api.example.test/v1/items", method: "GET" },
+          parameters: {
+            url: "https://api.example.test/v1/items",
+            method: "GET",
+            authentication: "genericCredentialType",
+            genericAuthType: "httpHeaderAuth",
+          },
         },
         {
           name: "Set",
@@ -101,7 +106,8 @@ describe("workflow transformation", () => {
     const text = JSON.stringify(transformed.workflow);
     expect(text).not.toContain(secretValue);
     expect(text).not.toContain("real-id");
-    expect(text).toContain("kintsugi-dummy-credential");
+    expect(text).not.toContain("kintsugi-dummy-credential");
+    expect(text).not.toContain("httpHeaderAuth");
     expect(transformed.workflowId).toBe("wf-demo");
     expect(transformed.originalNodeNames).toEqual(["HTTP", "Set"]);
     expect(transformed.httpNodeNames).toEqual(["HTTP"]);
@@ -115,9 +121,11 @@ describe("workflow transformation", () => {
     const payloadNode = nodes.find((node) => node.name === KINTSUGI_PAYLOAD_NODE);
     expect(String((payloadNode?.parameters as Record<string, unknown>).jsCode)).toContain("99");
     const httpNode = nodes.find((node) => node.name === "HTTP");
-    const url = String(
-      ((httpNode?.parameters as Record<string, unknown>).url as string) ?? "",
-    );
+    expect(httpNode).not.toHaveProperty("credentials");
+    const httpParameters = httpNode?.parameters as Record<string, unknown>;
+    expect(httpParameters.authentication).toBe("none");
+    expect(httpParameters).not.toHaveProperty("genericAuthType");
+    const url = String(httpParameters.url ?? "");
     expect(url).toContain("http://127.0.0.1:18080/__proxy?url=");
     expect(decodeURIComponent(url.split("url=")[1] ?? "")).toBe(
       "https://api.example.test/v1/items",
@@ -126,8 +134,38 @@ describe("workflow transformation", () => {
     expect(connections[KINTSUGI_TRIGGER_NODE]).toBeTruthy();
     expect(connections[KINTSUGI_PAYLOAD_NODE]).toBeTruthy();
     expect(connections.Webhook).toBeUndefined();
-    expect(stripWorkflowCredentials(workflow)).not.toHaveProperty("credentials");
+    const stripped = stripWorkflowCredentials(workflow);
+    for (const node of stripped.nodes as Array<Record<string, unknown>>) {
+      expect(node).not.toHaveProperty("credentials");
+    }
     expect(buildCapturedPayloadCode({ a: 1 })).toContain("return [{ json:");
+  });
+
+  it("neutralizes authentication parameters even after server redaction removed credentials", () => {
+    const redactedWorkflow = {
+      nodes: [
+        {
+          name: "HTTP",
+          type: "n8n-nodes-base.httpRequest",
+          parameters: {
+            url: "https://api.example.test/items",
+            authentication: "predefinedCredentialType",
+            nodeCredentialType: "httpBasicAuth",
+          },
+        },
+      ],
+      connections: {},
+    };
+    const transformed = transformWorkflow(redactedWorkflow, {
+      proxyBase: "http://127.0.0.1:18080",
+    });
+    const node = (transformed.workflow.nodes as Array<Record<string, unknown>>).find(
+      (entry) => entry.name === "HTTP",
+    );
+    expect(node).not.toHaveProperty("credentials");
+    const parameters = node?.parameters as Record<string, unknown>;
+    expect(parameters.authentication).toBe("none");
+    expect(parameters).not.toHaveProperty("nodeCredentialType");
   });
 
   it("rewrites static and expression HTTP URLs to the loopback proxy", () => {

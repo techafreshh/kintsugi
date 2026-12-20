@@ -208,6 +208,18 @@ function errorResult(
   return { ok: false, reason, error, status };
 }
 
+function parseTtlOption(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (text === "") return undefined;
+    const numeric = Number(text);
+    return Number.isFinite(numeric) ? numeric : undefined;
+  }
+  return undefined;
+}
+
 export function signRunnerJobToken(
   job: unknown,
   secretOrOptions?: string | RunnerJobTokenOptions,
@@ -218,10 +230,11 @@ export function signRunnerJobToken(
     ...resolved.options,
     ...(isRecord(extraOptions) ? extraOptions : {}),
   };
+  const sourceEnv = options.env ?? process.env;
   const secret =
     resolved.secret ||
     trimmed(options.secret ?? options.tokenSecret) ||
-    trimmed(process.env.KINTSUGI_RUNNER_TOKEN_SECRET);
+    trimmed(sourceEnv.KINTSUGI_RUNNER_TOKEN_SECRET);
   if (secret === "") {
     throw new RunnerClientError("runner token secret is not configured", {
       code: "missing_secret",
@@ -230,14 +243,12 @@ export function signRunnerJobToken(
   }
   const normalizedJob = normalizeRunnerJob(job);
   const nowSeconds = resolveNowSeconds(options);
-  const envTtl = Number(process.env.KINTSUGI_RUNNER_TOKEN_TTL_SECONDS);
-  const rawTtl =
-    options.ttlSeconds ??
-    options.ttl ??
-    (Number.isFinite(envTtl) ? envTtl : DEFAULT_RUNNER_TOKEN_TTL_SECONDS);
-  const ttl = Number.isFinite(Number(rawTtl))
-    ? Number(rawTtl)
-    : DEFAULT_RUNNER_TOKEN_TTL_SECONDS;
+  const envTtl = parseTtlOption(sourceEnv.KINTSUGI_RUNNER_TOKEN_TTL_SECONDS);
+  const ttl =
+    parseTtlOption(options.ttlSeconds) ??
+    parseTtlOption(options.ttl) ??
+    envTtl ??
+    DEFAULT_RUNNER_TOKEN_TTL_SECONDS;
   const header = { alg: RUNNER_TOKEN_ALGORITHM, typ: "JWT" };
   const payload: UnknownRecord = {};
   if (isRecord(options.claims)) Object.assign(payload, options.claims);
@@ -258,7 +269,10 @@ export function signRunnerJobToken(
     ]) {
       if (normalizedJob[key] !== undefined) payload[key] = normalizedJob[key];
     }
-    const digest = runnerJobDigest(normalizedJob);
+    // Digest the exact job document the caller supplies; the runner verifier
+    // hashes the exact body it receives, and the HTTP client sends the
+    // normalized job it signs here.
+    const digest = runnerJobDigest(isRecord(job) ? job : normalizedJob);
     payload.jobDigest = digest;
     payload.job_digest = digest;
     payload.detached = true;
@@ -283,12 +297,10 @@ export function signRunnerJobToken(
 function digestCandidates(value: unknown): string[] {
   if (value === undefined) return [];
   const candidates = new Set<string>();
-  const payloads = [value, normalizeRunnerJobInput(value)];
-  const nested = isRecord(value) && isRecord(value.job) ? value.job : null;
-  if (nested !== null) payloads.push(nested);
+  const payloads = [value];
+  if (isRecord(value) && isRecord(value.job)) payloads.push(value.job);
   for (const candidate of payloads) {
     candidates.add(runnerJobDigest(candidate));
-    candidates.add(runnerJobDigest(normalizeRunnerJob(candidate)));
     try {
       candidates.add(
         createHash("sha256").update(JSON.stringify(candidate), "utf8").digest("hex"),
@@ -367,10 +379,11 @@ export function verifyRunnerJobToken(
     ...(isRecord(clockOrOptions) ? clockOrOptions : {}),
   };
   const suppliedJob = asJobRecord(options.job) ?? asJobRecord(options.body);
+  const sourceEnv = options.env ?? process.env;
   const secret =
     resolved.secret ||
     trimmed(options.secret ?? options.tokenSecret) ||
-    trimmed(process.env.KINTSUGI_RUNNER_TOKEN_SECRET);
+    trimmed(sourceEnv.KINTSUGI_RUNNER_TOKEN_SECRET);
   if (secret === "") {
     return errorResult("missing_secret", "runner token secret is not configured");
   }

@@ -16,6 +16,7 @@ import {
 import {
   verifyRunnerJobToken as verifyRunnerSideToken,
 } from "../runner/src/token.js";
+import { startRunnerServer } from "../runner/src/server.js";
 
 const SECRET = "runner-test-secret-value";
 const NOW = "2026-03-04T12:00:00.000Z";
@@ -237,6 +238,49 @@ describe("runner token signing and verification", () => {
     ).toMatchObject({ ok: false, reason: "missing_job", status: 400 });
     expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
   });
+
+  it("digests the exact credential-bearing detached job across both verifiers", () => {
+    const secretValue = ["REAL", "HEADER", "SECRET"].join("-");
+    const credentialJob = sampleJob({
+      workflow: {
+        nodes: [
+          {
+            name: "HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            credentials: {
+              httpHeaderAuth: { id: "real-cred", name: "real", token: secretValue },
+            },
+            parameters: {
+              url: "https://api.example.test/items",
+              authentication: "genericCredentialType",
+              genericAuthType: "httpHeaderAuth",
+            },
+          },
+        ],
+        connections: {},
+      },
+    });
+    const token = signRunnerJobToken(credentialJob, {
+      secret: SECRET,
+      detached: true,
+      ttlSeconds: 60,
+      now: NOW,
+    });
+    expect(token).not.toContain(secretValue);
+    expect(
+      verifyRunnerJobToken(token, { secret: SECRET, job: credentialJob, now: NOW }),
+    ).toMatchObject({ ok: true, detached: true });
+    const runnerVerified = verifyRunnerSideToken(token, {
+      secret: SECRET,
+      job: credentialJob,
+      now: NOW,
+    });
+    expect(runnerVerified).toMatchObject({ ok: true, detached: true });
+    const decoded = JSON.parse(
+      Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    expect(decoded.jobDigest).toBe(runnerJobDigest(credentialJob));
+  });
 });
 
 describe("runner HTTP client", () => {
@@ -259,6 +303,42 @@ describe("runner HTTP client", () => {
       tokenTtlSeconds: 300,
       requestTimeoutMs: 60000,
     });
+    expect(
+      loadRunnerClientConfig({ KINTSUGI_RUNNER_TOKEN_TTL_SECONDS: "0" }),
+    ).toMatchObject({ tokenTtlSeconds: 0 });
+    expect(
+      loadRunnerClientConfig({ KINTSUGI_RUNNER_TOKEN_TTL_SECONDS: "-15" }),
+    ).toMatchObject({ tokenTtlSeconds: -15 });
+    expect(
+      loadRunnerClientConfig({ KINTSUGI_RUNNER_TOKEN_TTL_SECONDS: "  " }),
+    ).toMatchObject({ tokenTtlSeconds: 300 });
+  });
+
+  it("allows zero/negative TTL options and reads TTL from options.env", () => {
+    const decode = (token: string): Record<string, unknown> =>
+      JSON.parse(
+        Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+      ) as Record<string, unknown>;
+    const client = createRunnerClient({
+      url: "http://runner.local",
+      tokenSecret: SECRET,
+      tokenTtlSeconds: 0,
+      fetch: (async () => new Response("{\"outcome\":\"passed\"}", { status: 200 })) as typeof fetch,
+      now: () => NOW,
+    });
+    const immediate = decode(client.signToken(sampleJob()));
+    expect(Number(immediate.exp) - Number(immediate.iat)).toBe(0);
+
+    const envToken = signRunnerJobToken(sampleJob(), {
+      secret: SECRET,
+      env: { KINTSUGI_RUNNER_TOKEN_TTL_SECONDS: "-7" },
+      now: NOW,
+    });
+    const envPayload = decode(envToken);
+    expect(Number(envPayload.exp) - Number(envPayload.iat)).toBe(-7);
+    expect(
+      verifyRunnerJobToken(envToken, { secret: SECRET, now: NOW }),
+    ).toMatchObject({ ok: false, reason: "expired" });
   });
 
   it("signs and posts jobs with auth header and returns the report", async () => {
@@ -290,6 +370,33 @@ describe("runner HTTP client", () => {
     const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
     expect(body).toMatchObject({ job: { jobId: "job-1" } });
     expect(String(calls[0]?.init.body)).not.toContain(SECRET);
+  });
+
+  it("dispatches jobs larger than the HTTP header limit with detached body tokens", async () => {
+    const running = await startRunnerServer({
+      config: {
+        port: 0,
+        host: "127.0.0.1",
+        tokenSecret: SECRET,
+        backend: "local",
+        timeoutMs: 5000,
+      },
+    });
+    try {
+      const job = sampleJob({
+        payload: { blob: "x".repeat(30_000) },
+      });
+      const client = createRunnerClient({
+        url: running.url,
+        tokenSecret: SECRET,
+      });
+      const report = await client.run(job);
+      expect(report.outcome).toBe("passed");
+      expect(report.mockedCalls).toBe(1);
+      expect(JSON.stringify(report.nodeResults)).toContain("HTTP");
+    } finally {
+      await running.close();
+    }
   });
 
   it("raises typed 401 and network errors without leaking the token or secret", async () => {
@@ -458,5 +565,43 @@ describe("runner-backed replay strategy", () => {
       "test-run",
       "retry",
     ]);
+  });
+
+  it("treats an empty failure payload as absent and forwards the failing node", async () => {
+    const capturedJobs: Array<Record<string, unknown>> = [];
+    const strategy = createRunnerStrategy({
+      client: {
+        async run(job: Record<string, unknown>) {
+          capturedJobs.push(job);
+          return { outcome: "passed", nodeResults: [] };
+        },
+      },
+      artifactReader: {
+        read: (key: string) =>
+          key === "tenant/t/payload"
+            ? { payload: { from: "artifact", id: 5 } }
+            : { nodes: [], connections: {} },
+      },
+    });
+    await strategy.execute({
+      tenantId: TENANT,
+      replayId: "replay-2",
+      patchId: "patch-2",
+      failureId: "failure-2",
+      runnerType: "runner",
+      patch: { patched_workflow: { nodes: [], connections: {} } },
+      assertions: [{ name: "failing_node_succeeds" }],
+      startedAt: "2026-03-04T12:00:00.000Z",
+      payloadObjectKey: "tenant/t/payload",
+      failurePayload: {},
+      patchContext: {
+        payloadObjectKey: "tenant/t/payload",
+        failurePayload: { failing_node: { name: "Map" } },
+      },
+    });
+    expect(capturedJobs[0]).toMatchObject({
+      payload: { from: "artifact", id: 5 },
+      failingNode: "Map",
+    });
   });
 });

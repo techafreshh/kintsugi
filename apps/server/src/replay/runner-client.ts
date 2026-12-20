@@ -41,6 +41,9 @@ export {
 } from "./runner-job-normalize.js";
 
 export const DEFAULT_RUNNER_REQUEST_TIMEOUT_MS = 60_000;
+// Node rejects request headers above ~16 KiB with 431; keep embedded tokens
+// well below that and fall back to detached body tokens for larger jobs.
+const MAX_EMBEDDED_TOKEN_BYTES = 6_000;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -88,12 +91,27 @@ function parsePositiveInt(value: unknown, fallback: number): number {
   return Math.floor(parsed);
 }
 
+function parseTtlSeconds(value: unknown, fallback: number): number {
+  const text = trimmed(value);
+  if (text === "") return fallback;
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.floor(parsed);
+}
+
+function resolveTtlOption(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function loadRunnerClientConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): RunnerClientConfig {
   const url = trimmed(env.KINTSUGI_RUNNER_URL).replace(/\/+$/, "");
   const secret = trimmed(env.KINTSUGI_RUNNER_TOKEN_SECRET);
-  const ttlSeconds = parsePositiveInt(
+  const ttlSeconds = parseTtlSeconds(
     env.KINTSUGI_RUNNER_TOKEN_TTL_SECONDS,
     300,
   );
@@ -156,10 +174,9 @@ export function createRunnerClient(
   const envConfig = loadRunnerClientConfig(input.env ?? process.env);
   const url = normalizeUrl(input.url ?? input.baseUrl ?? envConfig.url);
   const secret = trimmed(input.tokenSecret ?? input.secret) || envConfig.tokenSecret;
-  const requestedTtl = Number(input.tokenTtlSeconds ?? input.ttlSeconds);
-  const ttlSeconds = Number.isFinite(requestedTtl) && requestedTtl > 0
-    ? requestedTtl
-    : envConfig.tokenTtlSeconds;
+  const ttlSeconds =
+    resolveTtlOption(input.tokenTtlSeconds ?? input.ttlSeconds) ??
+    envConfig.tokenTtlSeconds;
   const requestedTimeout = Number(input.requestTimeoutMs ?? input.timeoutMs);
   const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0
     ? requestedTimeout
@@ -206,25 +223,43 @@ export function createRunnerClient(
       });
     }
     const normalizedJob = normalizeRunnerJob(job);
-    const token =
-      options.token && options.token.trim() !== ""
-        ? options.token.trim()
-        : signToken(normalizedJob, options);
+    let token: string;
+    if (options.token && options.token.trim() !== "") {
+      token = options.token.trim();
+    } else {
+      const requestedDetached = options.detached ?? input.detached;
+      if (requestedDetached === true) {
+        token = signToken(normalizedJob, { ...options, detached: true });
+      } else if (requestedDetached === false) {
+        token = signToken(normalizedJob, { ...options, detached: false });
+      } else {
+        const embedded = signToken(normalizedJob, { ...options, detached: false });
+        token =
+          Buffer.byteLength(embedded, "utf8") > MAX_EMBEDDED_TOKEN_BYTES
+            ? signToken(normalizedJob, { ...options, detached: true })
+            : embedded;
+      }
+    }
     const endpoint = endpointFor(config.url, {
       ...input,
       ...(options.path !== undefined ? { path: options.path } : {}),
     });
+    const headers: Record<string, string> = {
+      ...(input.headers ?? {}),
+      "content-type": "application/json",
+    };
+    if (Buffer.byteLength(token, "utf8") <= MAX_EMBEDDED_TOKEN_BYTES) {
+      headers.authorization = `Bearer ${token}`;
+    } else {
+      delete headers.authorization;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
     let response: Response;
     try {
       response = await fetchImpl(endpoint, {
         method: "POST",
-        headers: {
-          ...(input.headers ?? {}),
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
-        },
+        headers,
         body: JSON.stringify({ job: normalizedJob, token }),
         signal: controller.signal,
       });
@@ -238,11 +273,15 @@ export function createRunnerClient(
           status: null,
         });
       }
-      const message = error instanceof Error ? error.message : "runner request failed";
-      throw new RunnerClientError(
-        message.replaceAll(token, "[token]").replaceAll(config.tokenSecret, "[secret]"),
-        { code: "network_error", status: null },
-      );
+      let message = error instanceof Error ? error.message : "runner request failed";
+      message = message.replaceAll(token, "[token]");
+      if (config.tokenSecret !== "") {
+        message = message.replaceAll(config.tokenSecret, "[secret]");
+      }
+      throw new RunnerClientError(message, {
+        code: "network_error",
+        status: null,
+      });
     } finally {
       clearTimeout(timer);
     }

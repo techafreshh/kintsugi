@@ -9,6 +9,7 @@ import {
   loadRunnerConfig,
   resolveJobLimits,
   type RunnerConfig,
+  type RunnerLimits,
 } from "./config.js";
 import { normalizeRunnerJob, type NormalizedRunnerJob } from "./job.js";
 import { createLocalBackend } from "./local-backend.js";
@@ -131,6 +132,42 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     return localBackend;
   }
 
+  function sanitizeMessage(message: string): string {
+    let safe = message;
+    if (config.tokenSecret !== "") {
+      safe = safe.replaceAll(config.tokenSecret, "[secret]");
+    }
+    return safe.replace(/\bBearer\s+\S+/gi, "Bearer [token]");
+  }
+
+  async function runLocalFallback(
+    job: NormalizedRunnerJob,
+    limits: RunnerLimits,
+    context: RunnerRunContext,
+    dockerError: unknown,
+  ): Promise<{
+    result: BackendExecutionResult;
+    fallbackLogs: Record<string, unknown> | null;
+  }> {
+    try {
+      const result = await localBackend.execute(job, {
+        limits,
+        signal: context.signal,
+        deadlineAt: Date.now() + limits.timeoutMs,
+      });
+      return {
+        result,
+        fallbackLogs: { fallback_from: "docker", docker_error: dockerError ?? null },
+      };
+    } catch (fallbackError) {
+      const message = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      return {
+        result: failureResult("local", sanitizeMessage(message), { ...limits }),
+        fallbackLogs: null,
+      };
+    }
+  }
+
   async function run(
     jobInput: unknown,
     context: RunnerRunContext = {},
@@ -153,28 +190,26 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         injectedBackend === null &&
         result.infrastructureError === true
       ) {
-        const fallback = await localBackend.execute(job, {
-          limits,
-          signal: context.signal,
-          deadlineAt: Date.now() + limits.timeoutMs,
-        });
-        fallback.logs = isRecord(fallback.logs)
-          ? { ...fallback.logs, fallback_from: "docker", docker_error: result.error ?? null }
-          : { fallback_from: "docker", docker_error: result.error ?? null };
-        result = fallback;
+        const fallback = await runLocalFallback(job, limits, context, result.error ?? null);
+        if (fallback.fallbackLogs !== null) {
+          fallback.result.logs = isRecord(fallback.result.logs)
+            ? { ...fallback.result.logs, ...fallback.fallbackLogs }
+            : fallback.fallbackLogs;
+        }
+        result = fallback.result;
         backendName = "local";
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const messageSafe = message
-        .replaceAll(config.tokenSecret, "[secret]")
-        .replace(/\bBearer\s+\S+/gi, "Bearer [token]");
+      const messageSafe = sanitizeMessage(message);
       if (requestedKind === "auto" && injectedBackend === null) {
-        result = await localBackend.execute(job, {
-          limits,
-          signal: context.signal,
-          deadlineAt: Date.now() + limits.timeoutMs,
-        });
+        const fallback = await runLocalFallback(job, limits, context, messageSafe);
+        if (fallback.fallbackLogs !== null) {
+          fallback.result.logs = isRecord(fallback.result.logs)
+            ? { ...fallback.result.logs, ...fallback.fallbackLogs }
+            : fallback.fallbackLogs;
+        }
+        result = fallback.result;
         backendName = "local";
       } else {
         result = failureResult(backendName, messageSafe, { ...limits });

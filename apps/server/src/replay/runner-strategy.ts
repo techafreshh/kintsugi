@@ -123,6 +123,30 @@ function payloadFromDocument(value: unknown): unknown {
   return parsed;
 }
 
+function hasUsablePayload(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (isRecord(value) && Object.keys(value).length === 0) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  return true;
+}
+
+function failingNodeFrom(sources: unknown[]): string | null {
+  for (const source of sources) {
+    const parsed = parseMaybeJson(source);
+    if (!isRecord(parsed)) continue;
+    for (const key of ["failingNode", "failing_node"]) {
+      const value = parsed[key];
+      if (typeof value === "string" && value.trim() !== "") {
+        return value.trim();
+      }
+      if (isRecord(value) && typeof value.name === "string" && value.name.trim() !== "") {
+        return value.name.trim();
+      }
+    }
+  }
+  return null;
+}
+
 function executionFromDocument(value: unknown): unknown {
   const parsed = parseMaybeJson(value);
   if (isRecord(parsed)) {
@@ -197,14 +221,16 @@ async function resolveParts(
   if (workflow === undefined || workflow === null) {
     workflow = { nodes: [], connections: {} };
   }
-  let payload =
-    input.payload !== undefined
-      ? input.payload
-      : input.failurePayload !== undefined
-        ? input.failurePayload
-        : payloadDocument !== null
-          ? payloadFromDocument(payloadDocument)
-          : {};
+  let payload: unknown;
+  if (input.payload !== undefined) {
+    payload = input.payload;
+  } else if (hasUsablePayload(input.failurePayload)) {
+    payload = input.failurePayload;
+  } else if (payloadDocument !== null) {
+    payload = payloadFromDocument(payloadDocument);
+  } else {
+    payload = {};
+  }
   if (payload === undefined) payload = {};
   let cassette = input.cassette;
   if (cassette === undefined && execution !== null && execution !== undefined) {
@@ -405,6 +431,13 @@ export function createRunnerStrategy(
         cassette: parts.cassette,
         assertions: input.assertions,
       };
+      const failingNode =
+        failingNodeFrom([
+          input.failingNode,
+          input.failurePayload,
+          isRecord(input.patchContext) ? input.patchContext.failurePayload : undefined,
+        ]) ?? null;
+      if (failingNode !== null) job.failingNode = failingNode;
       const limits = input.limits ?? normalized.limits;
       if (limits !== undefined && limits !== null) job.limits = limits;
       const response = await runClient(job);

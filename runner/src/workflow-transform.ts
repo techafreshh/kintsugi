@@ -1,6 +1,6 @@
 /**
  * Deterministic workflow preparation shared by both runner backends (issue
- * #99): strips real credentials / installs dummy placeholders, replaces
+ * #99): strips real credentials and neutralizes node authentication, replaces
  * trigger entry points with a synthetic captured-payload node, and rewrites
  * HTTP request URLs to the loopback mock proxy.
  */
@@ -43,37 +43,55 @@ function isHttpNode(node: UnknownRecord): boolean {
     /http|request|fetch|api/.test(name) && /http|request/.test(type);
 }
 
-function dummyCredentialPlaceholder(): UnknownRecord {
-  return { id: "kintsugi-dummy-credential", name: "Kintsugi Dummy" };
+const AUTH_TYPE_PARAMETER_KEYS = new Set([
+  "genericauthtype",
+  "nodecredentialtype",
+  "credentialtype",
+  "credentialid",
+]);
+
+function neutralizeAuthParameters(parameters: unknown): unknown {
+  if (Array.isArray(parameters)) return parameters.map(neutralizeAuthParameters);
+  if (!isRecord(parameters)) return parameters;
+  const copy: UnknownRecord = {};
+  for (const [key, entry] of Object.entries(parameters)) {
+    const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (normalized === "credentials") continue;
+    if (normalized === "authentication") {
+      copy[key] =
+        typeof entry === "string" && entry.trim() !== "" && entry.trim().toLowerCase() !== "none"
+          ? "none"
+          : entry;
+      continue;
+    }
+    if (AUTH_TYPE_PARAMETER_KEYS.has(normalized)) continue;
+    copy[key] = neutralizeAuthParameters(entry);
+  }
+  return copy;
 }
 
 function stripValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripValue);
   if (!isRecord(value)) return value;
   const nodeLike = typeof value.name === "string" && typeof value.type === "string";
-  const credentialTypes: string[] = [];
   const copy: UnknownRecord = {};
   for (const [key, entry] of Object.entries(value)) {
     const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (normalized === "credentials") {
-      if (isRecord(entry)) {
-        for (const credentialType of Object.keys(entry)) credentialTypes.push(credentialType);
-      }
+    if (normalized === "credentials") continue;
+    if (nodeLike && normalized === "parameters") {
+      copy[key] = neutralizeAuthParameters(entry);
       continue;
     }
     copy[key] = stripValue(entry);
   }
-  if (nodeLike && credentialTypes.length > 0) {
-    const credentials: UnknownRecord = {};
-    for (const credentialType of credentialTypes) {
-      credentials[credentialType] = dummyCredentialPlaceholder();
-    }
-    copy.credentials = credentials;
-  }
   return copy;
 }
 
-/** Drops every credentials key and replaces node references with dummy ids. */
+/**
+ * Drops every credential reference and neutralizes node authentication
+ * parameters so the ephemeral n8n instance never resolves real or dangling
+ * credentials during replay.
+ */
 export function stripWorkflowCredentials(workflow: unknown): UnknownRecord {
   const stripped = stripValue(workflow);
   return isRecord(stripped) ? stripped : { nodes: [], connections: {} };

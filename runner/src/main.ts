@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * Thin standalone runner entrypoint (issue #99): dispatches `serve` (default
  * HTTP server), one-shot `run`, or flag-only CLI invocations. All protocol,

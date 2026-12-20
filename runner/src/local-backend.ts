@@ -67,6 +67,7 @@ async function executeWorkflowGraph(
   connections: UnknownRecord,
   context: LocalNodeContext,
   isStopped: () => boolean,
+  nodeResults: UnknownRecord[],
 ): Promise<GraphResult> {
   const nodes = [...nodeMap.values()];
   if (nodes.length === 0) {
@@ -107,7 +108,6 @@ async function executeWorkflowGraph(
     if (!visited.has(name)) order.push(name);
   }
 
-  const nodeResults: UnknownRecord[] = [];
   const pendingInputs = new Map<string, LocalItem[]>();
   let workflowFailed = false;
   let lastOutput: unknown = null;
@@ -253,6 +253,7 @@ export function createLocalBackend(
           connections,
           contextNode,
           () => stopped || Date.now() >= deadlineAt,
+          nodeResults,
         );
         const completed = await Promise.race([
           execution.then((result) => {

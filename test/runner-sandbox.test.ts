@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import { createDockerBackend } from "../runner/src/docker-backend.js";
 import { normalizeRunnerJob } from "../runner/src/job.js";
 import { createRunner } from "../runner/src/runner.js";
-import type {
-  CommandOptions,
-  CommandResult,
-  CommandRunner,
+import {
+  createCommandRunner,
+  type CommandOptions,
+  type CommandResult,
+  type CommandRunner,
 } from "../runner/src/command-runner.js";
 
 const IMAGE = "n8nio/n8n:latest";
@@ -39,7 +40,12 @@ function jobFixture(): Record<string, unknown> {
         {
           name: "HTTP",
           type: "n8n-nodes-base.httpRequest",
-          parameters: { url: "https://api.example.test/items", method: "GET" },
+          parameters: {
+            url: "https://api.example.test/items",
+            method: "GET",
+            authentication: "genericCredentialType",
+            genericAuthType: "httpHeaderAuth",
+          },
           credentials: {
             httpHeaderAuth: { id: "real", name: "real", token: "REAL-SECRET" },
           },
@@ -281,7 +287,16 @@ describe("Docker sandbox backend", () => {
     const workflowText = fake.copiedFiles.get(workflowKey ?? "") ?? "";
     expect(workflowText).toContain("http://127.0.0.1:18080/__proxy?url=");
     expect(workflowText).not.toContain("REAL-SECRET");
-    expect(workflowText).toContain("kintsugi-dummy-credential");
+    expect(workflowText).not.toContain("kintsugi-dummy-credential");
+    expect(workflowText).not.toContain("httpHeaderAuth");
+    const stagedWorkflow = JSON.parse(workflowText) as {
+      nodes: Array<{ name: string; credentials?: unknown; parameters?: Record<string, unknown> }>;
+    };
+    const authenticatedNode = stagedWorkflow.nodes.find((node) => node.name === "HTTP");
+    expect(authenticatedNode).toBeDefined();
+    expect(authenticatedNode).not.toHaveProperty("credentials");
+    expect(authenticatedNode?.parameters?.authentication).toBe("none");
+    expect(authenticatedNode?.parameters).not.toHaveProperty("genericAuthType");
 
     // Files must be streamed via `docker exec -i` stdin; `docker cp` cannot
     // write into the container's tmpfs mounts.
@@ -299,6 +314,15 @@ describe("Docker sandbox backend", () => {
     for (const entry of staged) {
       expect(entry.options?.input).toBeDefined();
     }
+  });
+
+  it("survives EPIPE when a staged child exits before consuming stdin", async () => {
+    const runner = createCommandRunner();
+    const result = await runner.run(process.execPath, ["-e", "process.exit(0)"], {
+      input: Buffer.alloc(2 * 1024 * 1024, "x"),
+    });
+    expect(result.code).toBe(0);
+    expect(result.error).toBeUndefined();
   });
 
   it("cleans up on thrown command errors and timeouts", async () => {
