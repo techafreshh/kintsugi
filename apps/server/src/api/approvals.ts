@@ -325,7 +325,6 @@ export function registerApprovalRoutes(
       "awaiting_approval",
       "approved",
       "patched",
-      "sent_back",
     ]);
     const queue = contexts
       .filter((context) => queueStatuses.has(context.status))
