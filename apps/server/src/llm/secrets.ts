@@ -14,6 +14,11 @@ function isRecord(value: unknown): value is UnknownRecord {
 }
 
 const MIN_SECRET_LENGTH = 6;
+const REDACTED_VALUE = "[REDACTED]";
+const BARE_TOKEN_PATTERN = /[A-Za-z0-9][A-Za-z0-9._~+/=-]{11,}/g;
+const SECRET_SEGMENT_PATTERN =
+  /^(?:api[-_]?key|apikey|keys?|tokens?|secrets?|password|passwd|credentials?)$/i;
+const NODE_TYPE_PATTERN = /^n8n-nodes-/i;
 const SECRET_VALUE_FIELD_NAMES = new Set([
   "value",
   "values",
@@ -60,6 +65,44 @@ function addSecretStringsDeep(value: unknown, secrets: Set<string>): void {
   }
 }
 
+function countCharClass(value: string, pattern: RegExp): number {
+  const matches = value.match(pattern);
+  return matches === null ? 0 : matches.length;
+}
+
+/**
+ * Recognizes bare secret tokens that appear outside labeled fields: a
+ * high-entropy mix of letters and digits, or a long hyphenated token carrying
+ * a secret-like segment (e.g. an API key echoed in free-form error prose).
+ */
+function looksLikeBareSecret(token: string): boolean {
+  if (token.length < 12 || NODE_TYPE_PATTERN.test(token)) return false;
+  const letters = countCharClass(token, /[A-Za-z]/g);
+  const digits = countCharClass(token, /[0-9]/g);
+  if (token.length >= 14 && letters >= 4 && digits >= 2) return true;
+  if (token.length >= 16) {
+    const segments = token
+      .split(/[-_.]+/)
+      .filter((segment) => segment !== "");
+    if (
+      segments.length >= 2 &&
+      segments.some((segment) => SECRET_SEGMENT_PATTERN.test(segment))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractBareSecretTokens(text: string, secrets: Set<string>): void {
+  for (const match of text.matchAll(BARE_TOKEN_PATTERN)) {
+    const token = match[0];
+    if (token !== undefined && looksLikeBareSecret(token)) {
+      addSecretString(token, secrets);
+    }
+  }
+}
+
 function extractInlineSecrets(text: string, secrets: Set<string>): void {
   const bearer = /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi;
   for (const match of text.matchAll(bearer)) {
@@ -70,6 +113,7 @@ function extractInlineSecrets(text: string, secrets: Set<string>): void {
   for (const match of text.matchAll(keyed)) {
     if (match[1] !== undefined) addSecretString(match[1], secrets);
   }
+  extractBareSecretTokens(text, secrets);
 }
 
 function collectSecretsUnsafe(
@@ -124,10 +168,12 @@ export function scrubSecretsInText(text: string, secrets: readonly string[]): st
   let result = text;
   for (const secret of secrets) {
     if (secret !== "" && result.includes(secret)) {
-      result = result.split(secret).join("[REDACTED]");
+      result = result.split(secret).join(REDACTED_VALUE);
     }
   }
-  return result;
+  return result.replace(BARE_TOKEN_PATTERN, (token) =>
+    looksLikeBareSecret(token) ? REDACTED_VALUE : token,
+  );
 }
 
 export function scrubSecretsDeep(value: unknown, secrets: readonly string[]): unknown {

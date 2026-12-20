@@ -9,6 +9,7 @@
 import {
   buildLlmDiagnosisPromptResult,
   parseDiagnosisVerdict,
+  scrubSecretsInText,
   type DiagnosisVerdict,
   type LLMPort,
   type LlmCompletionResult,
@@ -45,12 +46,7 @@ export interface LlmDiagnosisServiceOptions {
 
 function safeError(error: unknown, secrets: readonly string[]): string {
   const raw = error instanceof Error ? error.message : String(error);
-  let cleaned = redactText(raw);
-  for (const secret of secrets) {
-    if (secret !== "" && cleaned.includes(secret)) {
-      cleaned = cleaned.split(secret).join("[REDACTED]");
-    }
-  }
+  const cleaned = scrubSecretsInText(redactText(raw), secrets);
   return cleaned.length > 1000 ? `${cleaned.slice(0, 1000)}…` : cleaned;
 }
 

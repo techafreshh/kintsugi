@@ -427,6 +427,27 @@ describe("LLM diagnosis stage advisor", () => {
     expect(prompt).not.toContain(API_KEY);
   });
 
+  it("scrubs a bare API key echoed only in free-form error text from the trace prompt", async () => {
+    const repo = new MemoryRepo();
+    repo.add(
+      failure({
+        payload: { node: "Transform", error: "boom" },
+        errorMessage: `Request failed with key ${API_KEY}`,
+      }),
+    );
+    const traces = new MemoryTraces();
+    const service = createLlmDiagnosisService({
+      repository: repo,
+      llm: new MockLLM(env({ KINTSUGI_MOCK_LLM: "1" })),
+      traces,
+    });
+    const outcome = await service.diagnose({ tenantId: TENANT_A, failureId: FAILURE_ID });
+    expect(outcome.status).toBe("diagnosed");
+    const prompt = traces.records[0]!.prompt!;
+    expect(prompt).not.toContain(API_KEY);
+    expect(prompt).toContain("[REDACTED]");
+  });
+
   it("exposes the generic advisor seam independently of the mock", async () => {
     const repo = new MemoryRepo();
     repo.add(
