@@ -27,6 +27,13 @@ const SEND_BACK_ELIGIBLE = new Set([
   "patched",
 ]);
 const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
+// A sent-back patch is terminal; only an active failure returns to diagnosed so
+// planning can produce a fresh replacement patch.
+const FAILURE_SEND_BACK_RESET = new Set([
+  "patched",
+  "patching",
+  "awaiting_approval",
+]);
 
 export async function markRolledBackOp(
   client: TenantClient,
@@ -125,6 +132,18 @@ export async function markSentBackOp(
   if (!SEND_BACK_ELIGIBLE.has(patch.status)) {
     return { status: "invalid_status", currentStatus: patch.status };
   }
+  const failureBefore = await lockFailure(client, patch.failureId);
+  let failureAfter = failureBefore;
+  if (
+    failureBefore !== null &&
+    FAILURE_SEND_BACK_RESET.has(failureBefore)
+  ) {
+    failureAfter = "diagnosed";
+    await client.query(
+      `UPDATE failures SET status = 'diagnosed', updated_at = now() WHERE id = $1`,
+      [patch.failureId],
+    );
+  }
   await client.query(
     `UPDATE patches SET status = 'sent_back', updated_at = now() WHERE id = $1`,
     [input.patchId],
@@ -148,6 +167,8 @@ export async function markSentBackOp(
       event: "approval_sent_back",
       from: patch.status,
       to: "sent_back",
+      failure_from: failureBefore,
+      failure_to: failureAfter,
       stage: "approval",
       message: input.message ?? null,
       reason: input.reason ?? null,

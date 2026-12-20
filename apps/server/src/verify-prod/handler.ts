@@ -7,6 +7,7 @@ import {
   parseTimestampMs,
 } from "./select.js";
 import type {
+  VerifyProdContext,
   VerifyProdJob,
   VerifyProdOutcome,
   VerifyProdService,
@@ -93,13 +94,10 @@ function nowMs(now: (() => Date | string) | undefined): number {
 }
 
 function rescheduleDelaySeconds(
-  outcome: Extract<VerifyProdOutcome, { status: "pending" }>,
-  job: VerifyProdJob,
+  publishedAt: string | null | undefined,
   options: VerifyProdJobProcessorOptions,
 ): number | null {
-  const publishedMs = parseTimestampMs(
-    outcome.context.publishedAt ?? job.publishedAt,
-  );
+  const publishedMs = parseTimestampMs(publishedAt ?? null);
   if (publishedMs === null) return null;
   const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
   const remainingMs = publishedMs + windowMs - nowMs(options.now);
@@ -126,29 +124,34 @@ export function createVerifyProdJobProcessor(
       patchId: job.patchId,
       failureId: job.failureId,
     });
-    if (
-      outcome.status === "pending" &&
-      !outcome.expired &&
-      options.enqueue !== undefined
-    ) {
-      const delaySeconds = rescheduleDelaySeconds(outcome, job, options);
+    let reschedule = false;
+    let context: VerifyProdContext | undefined;
+    if (outcome.status === "pending" && !outcome.expired) {
+      reschedule = true;
+      context = outcome.context;
+    } else if (outcome.status === "upstream_error") {
+      reschedule = true;
+      context = outcome.context;
+    }
+    if (reschedule && options.enqueue !== undefined) {
+      const publishedAt = context?.publishedAt ?? job.publishedAt;
+      const delaySeconds = rescheduleDelaySeconds(publishedAt, options);
       if (delaySeconds !== null) {
         try {
           await Promise.resolve(
             options.enqueue({
               tenantId: job.tenantId,
-              patchId: outcome.context.id ?? job.patchId,
-              failureId: outcome.context.failureId ?? job.failureId,
+              patchId: context?.id ?? job.patchId,
+              failureId: context?.failureId ?? job.failureId,
               publishedVersionId:
-                outcome.context.publishedVersionId ?? job.publishedVersionId,
-              publishedAt:
-                outcome.context.publishedAt ?? job.publishedAt,
+                context?.publishedVersionId ?? job.publishedVersionId,
+              publishedAt,
               attempt: (job.attempt ?? 0) + 1,
               delaySeconds,
             }),
           );
         } catch {
-          // Rescheduling is best effort; the pending outcome stays durable.
+          // Rescheduling is best effort; the outcome stays durable.
         }
       }
     }

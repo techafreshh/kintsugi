@@ -23,14 +23,12 @@ export const SNAPSHOT_ELIGIBLE = new Set([
   "awaiting_approval",
   "approved",
   "patched",
-  "sent_back",
 ]);
 export const PUBLISH_ELIGIBLE = new Set([
   "patch_ready",
   "awaiting_approval",
   "approved",
   "patched",
-  "sent_back",
 ]);
 const PUBLISH_BLOCKED_FAILURE = new Set([
   "dismissed",

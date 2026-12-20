@@ -582,6 +582,129 @@ describe("verify-prod durable handler and enqueuer", () => {
     expect(scheduled).toHaveLength(2);
   });
 
+  it("reschedules verification on upstream_error and stops outside the window", async () => {
+    const scheduled: Array<Record<string, unknown>> = [];
+    const errorOutcome = {
+      status: "upstream_error" as const,
+      message: "n8n execution list failed",
+      context: context({ publishedAt: "2026-03-05T10:00:00.000Z" }),
+    };
+    const serviceStub = {
+      async poll() {
+        return errorOutcome;
+      },
+      async getState() {
+        return { status: "not_found" as const };
+      },
+    };
+    const process = createVerifyProdJobProcessor(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-05T11:00:00.000Z",
+        pollIntervalSeconds: 30,
+      },
+    );
+    const outcome = await process({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      attempt: 3,
+    });
+    expect(outcome.status).toBe("upstream_error");
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]).toMatchObject({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedVersionId: "v2",
+      publishedAt: "2026-03-05T10:00:00.000Z",
+      attempt: 4,
+      delaySeconds: 30,
+    });
+
+    await createVerifyProdJobProcessor(
+      serviceStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-06T10:00:01.000Z",
+        pollIntervalSeconds: 30,
+      },
+    )({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      attempt: 3,
+    });
+    expect(scheduled).toHaveLength(1);
+
+    const noTimestampStub = {
+      async poll() {
+        return {
+          status: "upstream_error" as const,
+          message: "failed",
+          context: { ...errorOutcome.context, publishedAt: null },
+        };
+      },
+      async getState() {
+        return { status: "not_found" as const };
+      },
+    };
+    await createVerifyProdJobProcessor(
+      noTimestampStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-05T11:00:00.000Z",
+        pollIntervalSeconds: 30,
+      },
+    )({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      attempt: 3,
+    });
+    expect(scheduled).toHaveLength(1);
+
+    const noContextStub = {
+      async poll() {
+        return { status: "upstream_error" as const, message: "failed" };
+      },
+      async getState() {
+        return { status: "not_found" as const };
+      },
+    };
+    await createVerifyProdJobProcessor(
+      noContextStub as unknown as Parameters<typeof createVerifyProdJobProcessor>[0],
+      {
+        enqueue: (job) => {
+          scheduled.push(job as unknown as Record<string, unknown>);
+        },
+        now: () => "2026-03-05T11:00:00.000Z",
+        pollIntervalSeconds: 30,
+      },
+    )({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedAt: "2026-03-05T10:30:00.000Z",
+      attempt: 1,
+    });
+    expect(scheduled).toHaveLength(2);
+    expect(scheduled[1]).toMatchObject({
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      publishedAt: "2026-03-05T10:30:00.000Z",
+      attempt: 2,
+      delaySeconds: 30,
+    });
+  });
+
   it("enqueues verify-prod jobs with an idempotency key", async () => {
     const enqueued: Array<Record<string, unknown>> = [];
     const queue = {

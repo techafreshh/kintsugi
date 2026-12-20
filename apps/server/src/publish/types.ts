@@ -85,6 +85,7 @@ export type RollbackPublishResult =
 export interface PublishSequenceOptions {
   sleep?: (ms: number) => Promise<void>;
   pollIntervalMs?: number;
+  pollTimeoutMs?: number;
   maxPolls?: number;
   now?: () => Date | string;
 }

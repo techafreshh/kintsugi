@@ -42,6 +42,7 @@ import {
   createVerifyProdEnqueuer,
   createVerifyProdService,
 } from "./verify-prod/index.js";
+import { loadPublishPollSettings } from "./publish/index.js";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -107,6 +108,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     artifactReader: createJsonArtifactReader(artifacts),
     resolveClient: resolveInstanceClient,
     enqueueVerify: createVerifyProdEnqueuer(queue),
+    ...loadPublishPollSettings(env),
   });
   const verifyProd = createVerifyProdService({
     repository: createVerifyProdRepository(pool),

@@ -7,18 +7,16 @@ import {
   buildConflictMessage,
   isConflictStatus,
   isVersionNotFoundError,
-  publicationStatusConflict,
-  publishErrorStatus,
   toPublishConflict,
   toPublishUpstreamError,
 } from "./errors.js";
+import { checkPublicationStatus } from "./poll.js";
 import type {
   ApprovePublishInput,
   ApprovePublishResult,
   PublishClient,
   PublishConflictOutcome,
   PublishOperation,
-  PublishSequenceOptions,
   PublishUpstreamOutcome,
   RollbackPublishInput,
   RollbackPublishResult,
@@ -30,17 +28,6 @@ import {
 } from "./workflow.js";
 
 type UnknownRecord = Record<string, unknown>;
-
-const DEFAULT_POLL_INTERVAL_MS = 100;
-const DEFAULT_MAX_POLLS = 10;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
-}
 
 function nowIso(now: (() => Date | string) | undefined): string {
   const value = (now ?? (() => new Date()))();
@@ -58,79 +45,6 @@ function errorToOutcome(
   return isConflictStatus(error)
     ? toPublishConflict(error, operation)
     : toPublishUpstreamError(error, operation);
-}
-
-function statusFrom(value: unknown): string {
-  if (!isRecord(value)) return "unknown";
-  return typeof value.status === "string"
-    ? value.status.trim().toLowerCase()
-    : "unknown";
-}
-
-interface PublicationCheck {
-  ok: true;
-  status: string;
-  versionId: string | null;
-}
-type PublicationCheckOutcome =
-  | PublicationCheck
-  | PublishConflictOutcome
-  | PublishUpstreamOutcome;
-
-async function checkPublicationStatus(
-  client: PublishClient,
-  workflowId: string,
-  fallbackVersionId: string | null,
-  options: PublishSequenceOptions,
-): Promise<PublicationCheckOutcome> {
-  if (typeof client.getPublicationStatus !== "function") {
-    return { ok: true, status: "unknown", versionId: fallbackVersionId };
-  }
-  const sleep = options.sleep ?? defaultSleep;
-  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-  const maxPolls = Math.max(1, options.maxPolls ?? DEFAULT_MAX_POLLS);
-  let last: unknown = null;
-  for (let poll = 0; poll < maxPolls; poll += 1) {
-    try {
-      last = await client.getPublicationStatus(workflowId);
-    } catch (error) {
-      const status = publishErrorStatus(error);
-      if (status === 404 || status === 405) {
-        return { ok: true, status: "unknown", versionId: fallbackVersionId };
-      }
-      return errorToOutcome(error, "publication_status");
-    }
-    const status = statusFrom(last);
-    if (status === "in_progress") {
-      if (poll < maxPolls - 1) {
-        await sleep(pollIntervalMs);
-        continue;
-      }
-      return {
-        status: "conflict",
-        httpStatus: 409,
-        operation: "publication_status",
-        message: "n8n publication is still in progress after polling (reason: publication_in_progress)",
-        reason: "publication_in_progress",
-        detail: "publication still in progress",
-        n8nStatus: 409,
-      };
-    }
-    if (status === "failed" || status === "partial" || status === "not_published") {
-      return publicationStatusConflict(status, isRecord(last) ? last : {});
-    }
-    const record = isRecord(last) ? last : {};
-    const versionId =
-      (typeof record.versionId === "string" && record.versionId.trim() !== ""
-        ? record.versionId
-        : null) ??
-      (typeof record.liveVersionId === "string" && record.liveVersionId.trim() !== ""
-        ? record.liveVersionId
-        : null) ??
-      fallbackVersionId;
-    return { ok: true, status: status === "unknown" ? "unknown" : status, versionId };
-  }
-  return { ok: true, status: "unknown", versionId: fallbackVersionId };
 }
 
 async function resolveVersionFromWorkflow(

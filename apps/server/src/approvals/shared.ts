@@ -69,7 +69,7 @@ export function conflict(
 
 export function replayPassed(context: ApprovalPatchContext): boolean {
   const replay = context.latestReplay;
-  if (replay === null) return true;
+  if (replay === null) return false;
   const outcome =
     replay.outcome === null ? null : canonicalStatus(replay.outcome);
   const status = canonicalStatus(replay.status);
@@ -129,6 +129,7 @@ export interface ApprovalRuntime {
   clock: () => Date | string;
   sleep?: (ms: number) => Promise<void>;
   pollIntervalMs?: number;
+  pollTimeoutMs?: number;
   maxPolls?: number;
   readArtifact: (key: string | null) => Promise<unknown | null>;
 }

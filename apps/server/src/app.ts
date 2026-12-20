@@ -71,6 +71,7 @@ import {
   createVerifyProdService,
   type VerifyProdService,
 } from "./verify-prod/index.js";
+import { loadPublishPollSettings } from "./publish/index.js";
 
 export interface CreateAppOptions {
   auth?: AuthService;
@@ -197,6 +198,7 @@ function createDefaultApprovalService(
       encryption,
     }),
     enqueueVerify: createVerifyProdEnqueuer(queue),
+    ...loadPublishPollSettings(),
   });
 }
 

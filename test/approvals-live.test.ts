@@ -438,7 +438,35 @@ describeLive("approval/publish/verify against live Postgres", () => {
     if (sent.status === "ok") {
       expect(sent.context.status).toBe("sent_back");
       expect(sent.context.approvalStatus).toBe("sent_back");
+      expect(sent.context.failureStatus).toBe("diagnosed");
     }
+    const sentBackAudit = await tenantScope(applicationPool!, tenantB).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT payload FROM audit_events
+            WHERE payload->>'patch_id' = $1
+              AND action = 'approval_sent_back'`,
+          [PATCH_B],
+        );
+        return result.rows[0]?.payload as Record<string, unknown> | undefined;
+      },
+    );
+    expect(sentBackAudit).toMatchObject({
+      from: "patch_ready",
+      to: "sent_back",
+      failure_from: "patched",
+      failure_to: "diagnosed",
+    });
+    const failureStatus = await tenantScope(applicationPool!, tenantB).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT status FROM failures WHERE id = $1`,
+          [FAILURE_B],
+        );
+        return result.rows[0]?.status as string | undefined;
+      },
+    );
+    expect(failureStatus).toBe("diagnosed");
     const dismissed = await approvals.markDismissed({
       tenantId: tenantB,
       patchId: PATCH_B,

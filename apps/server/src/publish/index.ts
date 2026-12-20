@@ -1,4 +1,15 @@
 /** Public publish domain barrel (issue #101). */
+export {
+  DEFAULT_PUBLISH_POLL_INTERVAL_MS,
+  DEFAULT_PUBLISH_POLL_TIMEOUT_MS,
+  loadPublishPollSettings,
+} from "./config.js";
+export type { PublishPollSettings } from "./config.js";
+export { checkPublicationStatus } from "./poll.js";
+export type {
+  PublicationCheck,
+  PublicationCheckOutcome,
+} from "./poll.js";
 export { runApprovePublish, runRollbackPublish } from "./sequence.js";
 export {
   buildConflictMessage,

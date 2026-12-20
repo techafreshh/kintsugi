@@ -36,6 +36,7 @@ export interface ApprovalServiceOptions {
   now?: () => Date | string;
   sleep?: (ms: number) => Promise<void>;
   pollIntervalMs?: number;
+  pollTimeoutMs?: number;
   maxPolls?: number;
 }
 
@@ -58,6 +59,9 @@ export function createApprovalService(
     ...(options.pollIntervalMs === undefined
       ? {}
       : { pollIntervalMs: options.pollIntervalMs }),
+    ...(options.pollTimeoutMs === undefined
+      ? {}
+      : { pollTimeoutMs: options.pollTimeoutMs }),
     ...(options.maxPolls === undefined ? {} : { maxPolls: options.maxPolls }),
     readArtifact: createArtifactReader(artifactReader),
   };

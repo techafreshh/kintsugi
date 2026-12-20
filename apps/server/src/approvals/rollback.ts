@@ -103,6 +103,9 @@ export async function rollbackPatch(
     ...(runtime.pollIntervalMs === undefined
       ? {}
       : { pollIntervalMs: runtime.pollIntervalMs }),
+    ...(runtime.pollTimeoutMs === undefined
+      ? {}
+      : { pollTimeoutMs: runtime.pollTimeoutMs }),
     ...(runtime.maxPolls === undefined ? {} : { maxPolls: runtime.maxPolls }),
     now: runtime.clock,
   });

@@ -10,9 +10,12 @@ import {
   type ApprovalRepository,
   type ApprovalVerifyJob,
 } from "../apps/server/src/approvals/index.js";
-import type {
-  PublishClient,
-  PublishConflictOutcome,
+import {
+  DEFAULT_PUBLISH_POLL_INTERVAL_MS,
+  DEFAULT_PUBLISH_POLL_TIMEOUT_MS,
+  loadPublishPollSettings,
+  type PublishClient,
+  type PublishConflictOutcome,
 } from "../apps/server/src/publish/index.js";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -217,9 +220,16 @@ class RecordingRepository implements ApprovalRepository {
     this.timeline.push("repo:markSentBack");
     const current = this.contexts.get(input.patchId);
     if (current === undefined) return { status: "not_found" };
+    const failureStatus =
+      current.failureStatus === "patched" ||
+      current.failureStatus === "patching" ||
+      current.failureStatus === "awaiting_approval"
+        ? "diagnosed"
+        : current.failureStatus;
     const updated: ApprovalPatchContext = {
       ...current,
       status: "sent_back",
+      failureStatus,
       approvalStatus: "sent_back",
     };
     this.contexts.set(updated.id, updated);
@@ -278,6 +288,8 @@ class FakePublishClient implements PublishClient {
   updateResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
   publishResponse: unknown = { id: WORKFLOW_ID, versionId: "v2" };
   publicationStatus: unknown = { status: "published", versionId: "v2" };
+  publicationStatusSequence: unknown[] = [];
+  publicationStatusErrors: unknown[] = [];
   publishError: unknown = null;
   versionWorkflow: unknown = null;
   liveWorkflow: unknown = {
@@ -323,6 +335,11 @@ class FakePublishClient implements PublishClient {
     this.calls.push("getPublicationStatus");
     this.timeline.push("client:getPublicationStatus");
     this.requests.push({ method: "getPublicationStatus", args: [workflowId] });
+    const error = this.publicationStatusErrors.shift();
+    if (error !== undefined) throw error;
+    if (this.publicationStatusSequence.length > 0) {
+      return this.publicationStatusSequence.shift();
+    }
     return this.publicationStatus;
   }
 
@@ -356,6 +373,10 @@ function harness(options: {
   client?: FakePublishClient;
   artifacts?: MemoryArtifacts;
   repository?: RecordingRepository;
+  pollIntervalMs?: number;
+  pollTimeoutMs?: number;
+  maxPolls?: number;
+  sleep?: (ms: number) => Promise<void>;
 } = {}) {
   const repository = options.repository ?? new RecordingRepository();
   repository.add(context(options.context));
@@ -373,7 +394,14 @@ function harness(options: {
     resolveClient: () => client,
     enqueueVerify: verify,
     now: () => NOW,
-    sleep: async () => undefined,
+    sleep: options.sleep ?? (async () => undefined),
+    ...(options.pollIntervalMs === undefined
+      ? {}
+      : { pollIntervalMs: options.pollIntervalMs }),
+    ...(options.pollTimeoutMs === undefined
+      ? {}
+      : { pollTimeoutMs: options.pollTimeoutMs }),
+    ...(options.maxPolls === undefined ? {} : { maxPolls: options.maxPolls }),
   });
   return { service, repository, client, artifacts, verify, timeline };
 }
@@ -628,6 +656,131 @@ describe("approval service approve sequence", () => {
     });
   });
 
+  it("rejects approval when no replay exists without touching n8n or artifacts", async () => {
+    const { service, client, artifacts } = harness({
+      context: { latestReplay: null },
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome).toMatchObject({
+      status: "conflict",
+      code: "replay_not_passed",
+    });
+    expect(client.calls).toHaveLength(0);
+    expect(artifacts.events).toHaveLength(0);
+  });
+
+  it("waits through in_progress publication status before marking published", async () => {
+    const client = new FakePublishClient();
+    client.publicationStatusSequence = [
+      { status: "in_progress" },
+      { status: "in_progress" },
+      { status: "published", versionId: "v2" },
+    ];
+    const sleeps: number[] = [];
+    const { service, repository, timeline } = harness({
+      client,
+      maxPolls: 3,
+      pollIntervalMs: 5,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("published");
+    if (outcome.status !== "published") return;
+    expect(outcome.publish.publicationStatus).toBe("published");
+    expect(outcome.publish.publishedVersionId).toBe("v2");
+    expect(repository.events).toContain("repo:markPublished");
+    expect(
+      timeline.filter((event) => event === "client:getPublicationStatus"),
+    ).toHaveLength(3);
+    expect(sleeps).toEqual([5, 5]);
+  });
+
+  it("persists published with in_progress publication status when polling budget expires", async () => {
+    const client = new FakePublishClient();
+    client.publicationStatus = { status: "in_progress" };
+    let sleeps = 0;
+    const { service, repository } = harness({
+      client,
+      pollIntervalMs: 10,
+      pollTimeoutMs: 25,
+      sleep: async () => {
+        sleeps += 1;
+      },
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("published");
+    if (outcome.status !== "published") return;
+    expect(outcome.publish.publicationStatus).toBe("in_progress");
+    expect(outcome.context.status).toBe("published");
+    expect(repository.events).toContain("repo:markPublished");
+    expect(
+      client.calls.filter((call) => call === "getPublicationStatus"),
+    ).toHaveLength(3);
+    expect(sleeps).toBe(2);
+  });
+
+  it("degrades unreadable publication status to unknown and still marks published", async () => {
+    const client = new FakePublishClient();
+    client.publicationStatusErrors = [
+      Object.assign(new Error("n8n status 500"), { status: 500 }),
+      Object.assign(new Error("n8n status 502"), { status: 502 }),
+      Object.assign(new Error("n8n status 503"), { status: 503 }),
+    ];
+    const { service, repository } = harness({
+      client,
+      maxPolls: 3,
+      pollIntervalMs: 1,
+    });
+    const outcome = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("published");
+    if (outcome.status !== "published") return;
+    expect(outcome.publish.publicationStatus).toBe("unknown");
+    expect(repository.events).toContain("repo:markPublished");
+  });
+
+  it("preserves the original snapshot across an approve retry after a publish conflict", async () => {
+    const client = new FakePublishClient();
+    client.publishError = Object.assign(new Error("n8n conflict"), {
+      status: 409,
+      detail: "workflow review pending",
+      reason: "review_pending",
+    });
+    const { service, repository, artifacts } = harness({ client });
+    const first = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(first.status).toBe("conflict");
+    expect(artifacts.events).toHaveLength(1);
+    expect(repository.snapshots).toHaveLength(1);
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    const storedBefore = JSON.parse(artifacts.files.get(snapshotKey)!.data) as Record<string, unknown>;
+    expect(storedBefore.version_id).toBe("v1");
+
+    // The retry sees the already-patched n8n draft; it must not overwrite the
+    // original pre-approval snapshot or snapshot version.
+    client.liveWorkflow = {
+      id: WORKFLOW_ID,
+      name: "Orders",
+      versionId: "v2",
+      nodes: [{ id: "n1", name: "Set", parameters: { value: "fixed" } }],
+      connections: {},
+      settings: {},
+    };
+    client.publishError = null;
+    client.publishResponse = { id: WORKFLOW_ID, versionId: "v3" };
+    client.publicationStatus = { status: "published", versionId: "v3" };
+    const retry = await service.approve({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(retry.status).toBe("published");
+    if (retry.status !== "published") return;
+    expect(retry.snapshotVersionId).toBe("v1");
+    expect(retry.snapshotArtifactKey).toBe(snapshotKey);
+    expect(artifacts.events).toHaveLength(1);
+    const storedAfter = JSON.parse(artifacts.files.get(snapshotKey)!.data) as Record<string, unknown>;
+    expect(storedAfter.version_id).toBe("v1");
+    expect(repository.snapshots).toHaveLength(2);
+    expect(repository.snapshots[1]).toMatchObject({ snapshotVersionId: "v1" });
+  });
+
   it("accepts an approval id as the patch identifier", async () => {
     const { service, repository } = harness({
       context: { approvalId: APPROVAL_ID, approvalStatus: "pending" },
@@ -694,6 +847,49 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(
       client.requests.find((r) => r.method === "updateWorkflow"),
     ).toBeUndefined();
+  });
+
+  it("persists rolled_back with in_progress publication status when polling budget expires", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1",
+        workflow: {
+          name: "Orders",
+          nodes: [{ name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.publishResponse = { id: WORKFLOW_ID, versionId: "v1" };
+    client.publicationStatus = { status: "in_progress" };
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+      pollIntervalMs: 10,
+      pollTimeoutMs: 20,
+    });
+    const outcome = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(outcome.status).toBe("rolled_back");
+    if (outcome.status !== "rolled_back") return;
+    expect(outcome.publish.publicationStatus).toBe("in_progress");
+    expect(outcome.context.status).toBe("rolled_back");
+    expect(repository.events).toContain("repo:markRolledBack");
   });
 
   it("rejects a repeated rollback without touching n8n again", async () => {
@@ -992,6 +1188,7 @@ describe("approval rollback, send-back, and dismiss", () => {
     expect(sent.status).toBe("sent_back");
     if (sent.status === "sent_back") {
       expect(sent.context.status).toBe("sent_back");
+      expect(sent.context.failureStatus).toBe("diagnosed");
     }
     const dismissed = await pending.service.dismiss({
       tenantId: TENANT,
@@ -1025,6 +1222,37 @@ describe("approval rollback, send-back, and dismiss", () => {
         expect(dismissedBlocked.message).toContain(status);
       }
     }
+  });
+});
+
+describe("publish poll settings", () => {
+  it("uses defaults for missing, blank, and invalid env values", () => {
+    const defaults = {
+      pollIntervalMs: DEFAULT_PUBLISH_POLL_INTERVAL_MS,
+      pollTimeoutMs: DEFAULT_PUBLISH_POLL_TIMEOUT_MS,
+    };
+    expect(loadPublishPollSettings({})).toEqual(defaults);
+    expect(
+      loadPublishPollSettings({
+        KINTSUGI_PUBLISH_POLL_INTERVAL_MS: "  ",
+        KINTSUGI_PUBLISH_POLL_TIMEOUT_MS: "not-a-number",
+      }),
+    ).toEqual(defaults);
+    expect(
+      loadPublishPollSettings({
+        KINTSUGI_PUBLISH_POLL_INTERVAL_MS: "0",
+        KINTSUGI_PUBLISH_POLL_TIMEOUT_MS: "-5",
+      }),
+    ).toEqual(defaults);
+  });
+
+  it("parses positive numeric overrides", () => {
+    expect(
+      loadPublishPollSettings({
+        KINTSUGI_PUBLISH_POLL_INTERVAL_MS: " 250 ",
+        KINTSUGI_PUBLISH_POLL_TIMEOUT_MS: "4000",
+      }),
+    ).toEqual({ pollIntervalMs: 250, pollTimeoutMs: 4000 });
   });
 });
 

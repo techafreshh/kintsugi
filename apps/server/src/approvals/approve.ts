@@ -114,8 +114,21 @@ export async function approvePatch(
     }
   }
 
-  const snapshotVersionId =
-    extractWorkflowVersionId(liveWorkflow) ?? context.snapshotVersionId;
+  const existingArtifactKey =
+    typeof context.snapshotArtifactKey === "string" &&
+    context.snapshotArtifactKey.trim() !== ""
+      ? context.snapshotArtifactKey.trim()
+      : null;
+  const existingSnapshotVersionId =
+    typeof context.snapshotVersionId === "string" &&
+    context.snapshotVersionId.trim() !== ""
+      ? context.snapshotVersionId.trim()
+      : null;
+  const hasExistingSnapshot =
+    existingArtifactKey !== null && existingSnapshotVersionId !== null;
+  const snapshotVersionId = hasExistingSnapshot
+    ? existingSnapshotVersionId
+    : (extractWorkflowVersionId(liveWorkflow) ?? context.snapshotVersionId);
   let patched = extractPatchedWorkflow(context.patch, liveWorkflow);
   if (patched === null && context.workflowObjectKey !== null) {
     const workflowArtifact = await runtime.readArtifact(context.workflowObjectKey);
@@ -128,40 +141,44 @@ export async function approvePatch(
     patched = isRecord(liveWorkflow) ? liveWorkflow : {};
   }
 
-  const capturedAt = nowIso(runtime.clock);
   const artifactId = snapshotArtifactId(context.id);
-  const artifactKey = snapshotArtifactKey(input.tenantId, context.id);
-  const snapshotDocument = buildSnapshotDocument({
-    tenantId: input.tenantId,
-    patchId: context.id,
-    failureId: context.failureId,
-    workflowId: context.workflowId,
-    instanceId: context.instanceId,
-    workflow: liveWorkflow ?? patched,
-    versionId: snapshotVersionId,
-    capturedAt,
-  });
-  if (runtime.artifactWriter !== undefined) {
-    try {
-      await Promise.resolve(
-        runtime.artifactWriter.store({
-          tenantId: input.tenantId,
-          id: artifactId,
-          data: JSON.stringify(snapshotDocument),
-          contentType: "application/json",
-        }),
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return {
-        status: "upstream_error",
-        code: "snapshot_failed",
-        message: `failed to store workflow snapshot: ${message}`,
-        httpStatus: 500,
-        patchId: context.id,
-        failureId: context.failureId,
-        context,
-      };
+  const artifactKey = hasExistingSnapshot
+    ? existingArtifactKey
+    : snapshotArtifactKey(input.tenantId, context.id);
+  if (!hasExistingSnapshot) {
+    const capturedAt = nowIso(runtime.clock);
+    const snapshotDocument = buildSnapshotDocument({
+      tenantId: input.tenantId,
+      patchId: context.id,
+      failureId: context.failureId,
+      workflowId: context.workflowId,
+      instanceId: context.instanceId,
+      workflow: liveWorkflow ?? patched,
+      versionId: snapshotVersionId,
+      capturedAt,
+    });
+    if (runtime.artifactWriter !== undefined) {
+      try {
+        await Promise.resolve(
+          runtime.artifactWriter.store({
+            tenantId: input.tenantId,
+            id: artifactId,
+            data: JSON.stringify(snapshotDocument),
+            contentType: "application/json",
+          }),
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          status: "upstream_error",
+          code: "snapshot_failed",
+          message: `failed to store workflow snapshot: ${message}`,
+          httpStatus: 500,
+          patchId: context.id,
+          failureId: context.failureId,
+          context,
+        };
+      }
     }
   }
 
@@ -196,6 +213,9 @@ export async function approvePatch(
     ...(runtime.pollIntervalMs === undefined
       ? {}
       : { pollIntervalMs: runtime.pollIntervalMs }),
+    ...(runtime.pollTimeoutMs === undefined
+      ? {}
+      : { pollTimeoutMs: runtime.pollTimeoutMs }),
     ...(runtime.maxPolls === undefined ? {} : { maxPolls: runtime.maxPolls }),
     now: runtime.clock,
   });
