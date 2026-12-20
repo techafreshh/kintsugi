@@ -128,9 +128,11 @@ export function createDiagnosisRepository(
         const inserted = await client.query(
           `INSERT INTO diagnoses (
              tenant_id, failure_id, failure_class, summary, root_cause,
-             confidence, rule_hits, evidence
+             confidence, rule_hits, evidence, model, mode, affected_nodes,
+             recommended_fix, complex
            ) VALUES (
-             $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb
+             $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11::jsonb,
+             $12, $13
            )
            RETURNING id`,
           [
@@ -142,6 +144,11 @@ export function createDiagnosisRepository(
             result.confidence,
             JSON.stringify(result.rule_hits),
             JSON.stringify(result.evidence),
+            input.model ?? null,
+            input.mode ?? null,
+            JSON.stringify(input.affectedNodes ?? []),
+            input.recommendedFix ?? null,
+            input.complex ?? false,
           ],
         );
         const insertedRow = inserted.rows[0];
@@ -177,6 +184,8 @@ export function createDiagnosisRepository(
               stage: "diagnosis",
               failure_class: result.failure_class,
               rule_hits: result.rule_hits,
+              model: input.model ?? null,
+              mode: input.mode ?? null,
             }),
           ],
         );

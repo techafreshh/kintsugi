@@ -26,7 +26,11 @@ function isPlainRecord(value: unknown): value is UnknownRecord {
 }
 
 function normalizeKey(key: string): string {
-  return key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
 }
 
 function isSecretKey(key: string): boolean {
@@ -34,6 +38,30 @@ function isSecretKey(key: string): boolean {
   if (normalized === "authorization") return true;
   return SECRET_KEY_PATTERN.test(normalized);
 }
+
+function isSecretLabel(value: unknown): boolean {
+  if (typeof value !== "string" || value.trim() === "") return false;
+  return isSecretKey(value);
+}
+
+/** Shared predicate for prompt/trace scrubbers that need secret field names. */
+export function isSecretFieldName(key: string): boolean {
+  return isSecretKey(key);
+}
+
+/** Shared predicate for objects carrying a secret header/parameter label. */
+export function isSecretLabelValue(value: unknown): boolean {
+  return isSecretLabel(value);
+}
+
+const SECRET_VALUE_FIELDS = new Set([
+  "value",
+  "values",
+  "default_value",
+  "defaultvalue",
+  "secret_value",
+  "secretvalue",
+]);
 
 /** Sanitizes and redacts one untrusted string without throwing. */
 export function redactText(value: unknown): string {
@@ -82,10 +110,17 @@ function redactValue(value: unknown, ancestors: WeakSet<object>): unknown {
     ancestors.add(value);
     try {
       const copy: UnknownRecord = {};
+      const secretLabeled = ["name", "key", "header", "headerName", "header_name"].some(
+        (labelKey) => isSecretLabel(value[labelKey]),
+      );
       for (const [key, entry] of Object.entries(value)) {
         const normalized = normalizeKey(key);
         if (normalized === "credentials") continue;
         if (isSecretKey(key)) {
+          copy[key] = REDACTED;
+          continue;
+        }
+        if (secretLabeled && SECRET_VALUE_FIELDS.has(normalized)) {
           copy[key] = REDACTED;
           continue;
         }

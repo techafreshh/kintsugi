@@ -18,6 +18,7 @@ import type {
   FailureMutationOutcome,
   FailureRecord,
   FailureService,
+  LlmTrace,
 } from "../failures/index.js";
 import { isFailureId } from "../failures/index.js";
 import type { AppEnv } from "./types.js";
@@ -80,7 +81,33 @@ function serializeDiagnosis(diagnosis: FailureDiagnosis): Record<string, unknown
     rule_hits: diagnosis.ruleHits ?? [],
     evidence,
     evidence_pointers: evidence,
+    model: diagnosis.model ?? null,
+    mode: diagnosis.mode ?? null,
+    affected_nodes: diagnosis.affectedNodes ?? [],
+    recommended_fix: diagnosis.recommendedFix ?? null,
+    complex: diagnosis.complex ?? false,
     created_at: diagnosis.createdAt,
+  };
+}
+
+function serializeTrace(trace: LlmTrace): Record<string, unknown> {
+  return {
+    id: trace.id,
+    tenant_id: trace.tenantId,
+    failure_id: trace.failureId,
+    diagnosis_id: trace.diagnosisId,
+    stage: trace.stage,
+    model: trace.model,
+    mode: trace.mode,
+    duration_ms: trace.durationMs,
+    tokens_in: trace.tokensIn,
+    tokens_out: trace.tokensOut,
+    cost: trace.cost,
+    prompt: trace.prompt,
+    response: trace.response,
+    parsed_verdict: trace.parsedVerdict ?? null,
+    error: trace.error,
+    created_at: trace.createdAt,
   };
 }
 
@@ -131,6 +158,8 @@ export function serializeFailureListEntry(
 
 export function serializeFailureDetail(entry: FailureDetailEntry): Record<string, unknown> {
   const events = entry.auditEvents;
+  const traces = entry.traces ?? [];
+  const serializedTraces = traces.map(serializeTrace);
   return {
     ...serializeFailure(entry.failure),
     fingerprint: entry.fingerprint,
@@ -138,6 +167,8 @@ export function serializeFailureDetail(entry: FailureDetailEntry): Record<string
       entry.diagnosis === null ? null : serializeDiagnosis(entry.diagnosis),
     patches: entry.patches.map(serializePatch),
     replays: entry.replays.map(serializeReplay),
+    traces: serializedTraces,
+    llm_traces: serializedTraces,
     audit_summary: {
       total: events.length,
       latest_at: events[0]?.createdAt ?? null,
@@ -221,6 +252,22 @@ export function registerFailureRoutes(
     if (!outcome.ok) return c.json({ error: "not_found" }, 404);
     return c.json(serializeFailureDetail(outcome.failure), 200);
   });
+
+  const handleTraces = async (c: Context<AppEnv>) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const failureId = c.req.param("id");
+    if (failureId === undefined || !isFailureId(failureId)) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const outcome = await failures.detail(auth.tenantId, failureId);
+    if (!outcome.ok) return c.json({ error: "not_found" }, 404);
+    const traces = (outcome.failure.traces ?? []).map(serializeTrace);
+    return c.json({ traces, llm_traces: traces }, 200);
+  };
+
+  app.get("/api/failures/:id/traces", handleTraces);
+  app.get("/api/failures/:id/llm-traces", handleTraces);
 
   app.post("/api/failures/:id/dismiss", async (c) => {
     const auth = requireAuth(c);

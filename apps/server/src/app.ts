@@ -24,6 +24,7 @@ import { loadServerConfig } from "./config.js";
 import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
+import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
@@ -32,11 +33,12 @@ import {
   createInstanceService,
   type InstanceService,
 } from "./instances/service.js";
+import { createLLMPort } from "./llm/index.js";
 import {
-  createDiagnosisService,
   createJsonArtifactReader,
   type DiagnosisService,
 } from "./pipeline/diagnose.js";
+import { createLlmDiagnosisService } from "./pipeline/diagnose-llm.js";
 import { createJobQueue } from "./queue/job-queue.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -82,9 +84,11 @@ function createDefaultDiagnosisService(
   const { databaseUrl } = loadServerConfig();
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
-  return createDiagnosisService({
+  return createLlmDiagnosisService({
     repository: createDiagnosisRepository(pool),
     artifactReader: createJsonArtifactReader(artifacts),
+    llm: createLLMPort(process.env),
+    traces: createLlmTraceRepository(pool),
   });
 }
 

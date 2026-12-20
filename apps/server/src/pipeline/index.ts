@@ -42,6 +42,10 @@ export {
 export {
   createDiagnosisService,
   createJsonArtifactReader,
+  type DiagnosisAdvisor,
+  type DiagnosisAdvisorAccepted,
+  type DiagnosisAdvisorInput,
+  type DiagnosisAdvisorOutcome,
   type DiagnosisArtifactReader,
   type DiagnosisFailureContext,
   type DiagnosisInput,
@@ -53,3 +57,9 @@ export {
   type DiagnosisServiceOptions,
   type JsonArtifactSource,
 } from "./diagnose.js";
+export {
+  createLlmDiagnosisAdvisor,
+  createLlmDiagnosisService,
+  type LlmDiagnosisAdvisorOptions,
+  type LlmDiagnosisServiceOptions,
+} from "./diagnose-llm.js";

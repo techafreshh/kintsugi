@@ -177,7 +177,7 @@ function enrichListRow(row: FailureListRow): FailureListEntry {
 }
 
 function enrichDetail(data: FailureDetailData): FailureDetailEntry {
-  const { diagnosis, patches, replays, auditEvents, ...failure } = data;
+  const { diagnosis, patches, replays, auditEvents, traces, ...failure } = data;
   const fingerprint = computeFailureFingerprint({
     workflowId: failure.workflowId,
     lastNode: extractLastNodeName(failure.timeline, failure.payload),
@@ -187,7 +187,15 @@ function enrichDetail(data: FailureDetailData): FailureDetailEntry {
       failure.errorMessage,
     ),
   });
-  return { failure, fingerprint, diagnosis, patches, replays, auditEvents };
+  return {
+    failure,
+    fingerprint,
+    diagnosis,
+    patches,
+    replays,
+    auditEvents,
+    traces: traces ?? [],
+  };
 }
 
 function mutationOutcome(
