@@ -27,10 +27,10 @@ import { tenantScope } from "../tenant.js";
 const FAILURE_COLUMNS = `id, tenant_id, instance_id, workflow_id, execution_id,
   status, payload, error_message, artifact_key, payload_object_key, timeline,
   timeline_object_key, execution_object_key, workflow_object_key,
-  capture_completed_at, created_at, updated_at`;
+  capture_completed_at, patch_refusal_reason, created_at, updated_at`;
 
-const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, patch,
-  created_at, updated_at`;
+const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, risk_level,
+  patch, created_at, updated_at`;
 
 const REPLAY_COLUMNS = `id, tenant_id, failure_id, patch_id, status, result,
   created_at`;
@@ -120,6 +120,7 @@ function mapFailure(row: Record<string, unknown>): FailureRecord {
     errorMessage: nullableString(row.error_message),
     payload: parseJson(row.payload, {}),
     captureCompletedAt: toNullableIso(row.capture_completed_at),
+    patchRefusalReason: nullableString(row.patch_refusal_reason),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
@@ -132,6 +133,7 @@ function mapPatch(row: Record<string, unknown>): FailurePatch {
     failureId: nullableString(row.failure_id),
     diagnosisId: nullableString(row.diagnosis_id),
     status: String(row.status ?? "proposed"),
+    riskLevel: nullableString(row.risk_level),
     patch: parseJson(row.patch, {}),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),

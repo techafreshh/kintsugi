@@ -38,6 +38,8 @@ export interface FailureView {
   workflow_object_key: string | null;
   error_message: string | null;
   payload: unknown;
+  patch_refusal_reason: string | null;
+  refusal_reason: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,6 +65,8 @@ export function serializeFailure(record: FailureRecord): FailureView {
     workflow_object_key: record.workflowObjectKey,
     error_message: record.errorMessage,
     payload: record.payload,
+    patch_refusal_reason: record.patchRefusalReason ?? null,
+    refusal_reason: record.patchRefusalReason ?? null,
     created_at: record.createdAt,
     updated_at: record.updatedAt,
   };
@@ -111,14 +115,25 @@ function serializeTrace(trace: LlmTrace): Record<string, unknown> {
   };
 }
 
-function serializePatch(patch: FailurePatch): Record<string, unknown> {
+export function serializePatch(patch: FailurePatch): Record<string, unknown> {
+  const rich =
+    typeof patch.patch === "object" && patch.patch !== null && !Array.isArray(patch.patch)
+      ? (patch.patch as Record<string, unknown>)
+      : {};
+  const risk = patch.riskLevel ?? (typeof rich.risk_level === "string" ? rich.risk_level : null);
   return {
     id: patch.id,
     tenant_id: patch.tenantId,
     failure_id: patch.failureId,
     diagnosis_id: patch.diagnosisId,
     status: patch.status,
+    risk_level: risk,
+    risk,
     patch: patch.patch,
+    ops: rich.ops ?? null,
+    diff: rich.diff ?? null,
+    changed_nodes: rich.changed_nodes ?? rich.changedNodes ?? [],
+    affected_nodes: rich.affected_nodes ?? rich.affectedNodes ?? [],
     created_at: patch.createdAt,
     updated_at: patch.updatedAt,
   };

@@ -10,6 +10,7 @@ import { loadServerConfig } from "../config.js";
 import { createCaptureRepository } from "../db/capture-repository.js";
 import { createDiagnosisRepository } from "../db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
+import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
 import { createInstanceRepository } from "../db/instance-repository.js";
 import { createPool } from "../db/pool.js";
 import { createInstanceN8nClient } from "../n8n/index.js";
@@ -18,6 +19,7 @@ import {
   createCaptureService,
   createLlmDiagnosisService,
   createJsonArtifactReader,
+  createPatchPlanService,
   type CaptureClientResolver,
 } from "../pipeline/index.js";
 import {
@@ -101,7 +103,15 @@ export async function startWorker(
     llm: createLLMPort(env),
     traces: createLlmTraceRepository(appPool),
   });
-  const captureHandler = createCaptureJobHandler(captureService, diagnosisService);
+  const patchPlanningService = createPatchPlanService({
+    repository: createPatchPlanRepository(appPool),
+    artifactReader: createJsonArtifactReader(artifacts),
+  });
+  const captureHandler = createCaptureJobHandler(
+    captureService,
+    diagnosisService,
+    patchPlanningService,
+  );
 
   let stopPromise: Promise<void> | null = null;
   const stop = (): Promise<void> => {

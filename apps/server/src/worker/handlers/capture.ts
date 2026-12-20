@@ -9,25 +9,31 @@ import {
   type CaptureService,
 } from "../../pipeline/capture.js";
 import type { DiagnosisService } from "../../pipeline/diagnose.js";
+import type { PatchPlanService } from "../../pipeline/patch-plan.js";
 import type { ConsumerHandler } from "./types.js";
 
 export function createCaptureJobHandler(
   capture: CaptureService,
   diagnosis?: DiagnosisService,
+  patchPlanning?: PatchPlanService,
 ): ConsumerHandler {
   return async (jobs) => {
     for (const job of jobs) {
       const input = parseCaptureJobData(job.data ?? {});
       const outcome = await capture.capture(input);
-      if (
-        diagnosis !== undefined &&
-        (outcome.status === "captured" ||
-          outcome.status === "already_captured")
-      ) {
-        await diagnosis.diagnose({
+      const captured =
+        outcome.status === "captured" || outcome.status === "already_captured";
+      if (diagnosis !== undefined && captured) {
+        const diagnosed = await diagnosis.diagnose({
           tenantId: input.tenantId,
           failureId: input.failureId,
         });
+        if (patchPlanning !== undefined && diagnosed.status === "diagnosed") {
+          await patchPlanning.plan({
+            tenantId: input.tenantId,
+            failureId: input.failureId,
+          });
+        }
       }
     }
   };

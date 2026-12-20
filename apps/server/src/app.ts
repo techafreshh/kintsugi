@@ -10,6 +10,7 @@ import { registerFailureRoutes } from "./api/failures.js";
 import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
+import { registerPatchRoutes } from "./api/patches.js";
 import type { AppEnv } from "./api/types.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
@@ -25,6 +26,7 @@ import { createAuthRepository } from "./db/auth-repository.js";
 import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
+import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
@@ -39,6 +41,10 @@ import {
   type DiagnosisService,
 } from "./pipeline/diagnose.js";
 import { createLlmDiagnosisService } from "./pipeline/diagnose-llm.js";
+import {
+  createPatchPlanService,
+  type PatchPlanService,
+} from "./pipeline/patch-plan.js";
 import { createJobQueue } from "./queue/job-queue.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
@@ -52,6 +58,9 @@ export interface CreateAppOptions {
   capture?: WebhookCaptureService;
   failures?: FailureService;
   diagnosis?: DiagnosisService;
+  patchPlanning?: PatchPlanService;
+  patch?: PatchPlanService;
+  patchPlan?: PatchPlanService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -92,6 +101,18 @@ function createDefaultDiagnosisService(
   });
 }
 
+function createDefaultPatchPlanningService(
+  artifacts: ArtifactStore,
+): PatchPlanService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createPatchPlanService({
+    repository: createPatchPlanRepository(pool),
+    artifactReader: createJsonArtifactReader(artifacts),
+  });
+}
+
 function createDefaultCaptureService(
   instances: InstanceService,
   artifacts: ArtifactStore,
@@ -121,6 +142,11 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.capture ?? createDefaultCaptureService(instances, artifacts);
   const failures = options.failures ?? createDefaultFailureService();
   const diagnosis = options.diagnosis ?? createDefaultDiagnosisService(artifacts);
+  const patchPlanning =
+    options.patchPlanning ??
+    options.patch ??
+    options.patchPlan ??
+    createDefaultPatchPlanningService(artifacts);
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -137,6 +163,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerArtifactRoutes(app, artifacts);
   registerInstanceRoutes(app, instances);
   registerFailureRoutes(app, failures, diagnosis);
+  registerPatchRoutes(app, patchPlanning, failures);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {

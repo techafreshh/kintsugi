@@ -53,6 +53,7 @@ export interface FailureRecord {
   errorMessage: string | null;
   payload: unknown;
   captureCompletedAt: string | null;
+  patchRefusalReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -81,6 +82,7 @@ export interface FailurePatch {
   failureId: string | null;
   diagnosisId: string | null;
   status: string;
+  riskLevel?: string | null;
   patch: unknown;
   createdAt: string;
   updatedAt: string;

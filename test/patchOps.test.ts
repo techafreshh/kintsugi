@@ -189,6 +189,57 @@ describe("acceptance: renames are disallowed outright", () => {
   });
 });
 
+describe("acceptance: set_expression on an existing leaf", () => {
+  it("writes an expression leaf only and leaves unrelated nodes untouched", () => {
+    const workflow: Workflow = {
+      nodes: [
+        { ...named("Set1"), parameters: { value: "={{ $json.old }}", keep: true } },
+        named("Other", { parameters: { value: "unchanged" } }),
+      ],
+      connections: {},
+    };
+    const before = JSON.parse(JSON.stringify(workflow)) as Workflow;
+    const after = applyPatchOps(workflow, [
+      {
+        op: "set_expression",
+        path: "nodes.Set1.parameters.value",
+        value: "={{ $json.new_value }}",
+      },
+    ]);
+    expect((after.nodes as Node[])[0]).toMatchObject({
+      parameters: { value: "={{ $json.new_value }}", keep: true },
+    });
+    expect((after.nodes as Node[])[1]).toMatchObject({ parameters: { value: "unchanged" } });
+    expect(workflow).toEqual(before);
+  });
+
+  it("accepts expression as a value alias", () => {
+    const after = applyPatchOps(withParams("1"), [
+      {
+        op: "set_expression",
+        path: "nodes.Set1.parameters.value",
+        expression: "={{ $json.value }}",
+      },
+    ]);
+    expect((after.nodes as Node[])[0]).toMatchObject({
+      parameters: { value: "={{ $json.value }}", keep: true },
+    });
+  });
+
+  it("rejects unresolved paths and rename leaves", () => {
+    expect(() =>
+      applyPatchOps(withParams("1"), [
+        { op: "set_expression", path: "nodes.Set1.parameters.missing", value: "x" },
+      ]),
+    ).toThrowError(/unknown path/);
+    expect(() =>
+      applyPatchOps(withParams("1"), [
+        { op: "set_expression", path: "nodes.Set1.name", value: "Renamed" },
+      ]),
+    ).toThrowError(/rename/);
+  });
+});
+
 describe("set_retry", () => {
   it("writes retryOnFail and retries on the addressed node only", () => {
     const after = applyPatchOps(chain(), [
