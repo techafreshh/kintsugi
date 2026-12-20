@@ -2,6 +2,7 @@
 export {
   CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
+  REPLAY_QUEUE,
   SKELETON_QUEUE,
   buildIdempotencyKey,
   createQueueDefinitions,

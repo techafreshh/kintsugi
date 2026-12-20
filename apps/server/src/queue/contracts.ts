@@ -7,6 +7,7 @@
 export const SKELETON_QUEUE = "skeleton";
 export const DEAD_LETTER_QUEUE = "dead-letter";
 export const CAPTURE_QUEUE = "capture";
+export const REPLAY_QUEUE = "replay";
 
 export const DEFAULT_RETRY_LIMIT = 2;
 export const DEFAULT_RETRY_DELAY_SECONDS = 1;
@@ -172,6 +173,14 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
     },
     {
       name: CAPTURE_QUEUE,
+      policy: "standard",
+      deadLetter: DEAD_LETTER_QUEUE,
+      retryLimit: settings.retryLimit,
+      retryDelay: settings.retryDelaySeconds,
+      retryBackoff: settings.retryBackoff,
+    },
+    {
+      name: REPLAY_QUEUE,
       policy: "standard",
       deadLetter: DEAD_LETTER_QUEUE,
       retryLimit: settings.retryLimit,

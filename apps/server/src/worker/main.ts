@@ -11,6 +11,7 @@ import { createCaptureRepository } from "../db/capture-repository.js";
 import { createDiagnosisRepository } from "../db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
+import { createReplayRepository } from "../db/replay-repository.js";
 import { createInstanceRepository } from "../db/instance-repository.js";
 import { createPool } from "../db/pool.js";
 import { createInstanceN8nClient } from "../n8n/index.js";
@@ -31,10 +32,16 @@ import {
 import {
   CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
+  REPLAY_QUEUE,
   SKELETON_QUEUE,
 } from "../queue/contracts.js";
+import { createReplayService } from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
-import { createCaptureJobHandler, createConsumers } from "./handlers/index.js";
+import {
+  createCaptureJobHandler,
+  createConsumers,
+  createReplayJobHandler,
+} from "./handlers/index.js";
 
 export interface WorkerHandle {
   queue: JobQueue;
@@ -112,6 +119,13 @@ export async function startWorker(
     diagnosisService,
     patchPlanningService,
   );
+  const replayService = createReplayService({
+    repository: createReplayRepository(appPool),
+    artifacts: {
+      store: (input) => artifacts.store(input),
+    },
+  });
+  const replayHandler = createReplayJobHandler(replayService);
 
   let stopPromise: Promise<void> | null = null;
   const stop = (): Promise<void> => {
@@ -130,6 +144,7 @@ export async function startWorker(
     await queue.start({ attempts: options.startAttempts ?? 10 });
     for (const consumer of createConsumers(queue.store, {
       capture: captureHandler,
+      replay: replayHandler,
     })) {
       await queue.boss.work(consumer.queue, consumer.options, consumer.handler);
     }
@@ -171,7 +186,7 @@ if (isMainModule()) {
       process.once("SIGINT", () => shutdown("SIGINT"));
       process.once("SIGTERM", () => shutdown("SIGTERM"));
       console.log(
-        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE})`,
+        `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE}, ${REPLAY_QUEUE})`,
       );
     },
     (error: unknown) => {

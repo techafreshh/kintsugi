@@ -11,6 +11,7 @@ import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
 import { registerPatchRoutes } from "./api/patches.js";
+import { registerReplayRoutes } from "./api/replays.js";
 import type { AppEnv } from "./api/types.js";
 import { ArtifactStore } from "./artifacts/store.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
@@ -27,6 +28,7 @@ import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
+import { createReplayRepository } from "./db/replay-repository.js";
 import { createFailureService, type FailureService } from "./failures/index.js";
 import { createInstanceRepository } from "./db/instance-repository.js";
 import { createFailuresRepository } from "./db/repositories/failures.js";
@@ -46,6 +48,11 @@ import {
   type PatchPlanService,
 } from "./pipeline/patch-plan.js";
 import { createJobQueue } from "./queue/job-queue.js";
+import {
+  createReplayEnqueuer,
+  createReplayService,
+  type ReplayService,
+} from "./replay/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
 
 export interface CreateAppOptions {
@@ -61,6 +68,8 @@ export interface CreateAppOptions {
   patchPlanning?: PatchPlanService;
   patch?: PatchPlanService;
   patchPlan?: PatchPlanService;
+  replay?: ReplayService;
+  replays?: ReplayService;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -113,6 +122,20 @@ function createDefaultPatchPlanningService(
   });
 }
 
+function createDefaultReplayService(artifacts: ArtifactStore): ReplayService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  const queue = createJobQueue({ databaseUrl });
+  return createReplayService({
+    repository: createReplayRepository(pool),
+    artifacts: {
+      store: (input) => artifacts.store(input),
+    },
+    enqueue: createReplayEnqueuer(queue),
+  });
+}
+
 function createDefaultCaptureService(
   instances: InstanceService,
   artifacts: ArtifactStore,
@@ -147,6 +170,8 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.patch ??
     options.patchPlan ??
     createDefaultPatchPlanningService(artifacts);
+  const replay =
+    options.replay ?? options.replays ?? createDefaultReplayService(artifacts);
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -164,6 +189,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerInstanceRoutes(app, instances);
   registerFailureRoutes(app, failures, diagnosis);
   registerPatchRoutes(app, patchPlanning, failures);
+  registerReplayRoutes(app, replay);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {

@@ -14,13 +14,13 @@ import {
   type FailureListRow,
   type FailurePatch,
   type FailureRecord,
-  type FailureReplay,
   type FailureRepository,
   type StatusTransitionInput,
   type StatusTransitionResult,
 } from "../../failures/index.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "../diagnosis-mappers.js";
 import { listLlmTracesForFailure } from "../llm-trace-repository.js";
+import { mapReplayRow, REPLAY_COLUMNS } from "../replay-mappers.js";
 import type { TenantClient, TenantPool } from "../tenant-context.js";
 import { tenantScope } from "../tenant.js";
 
@@ -31,9 +31,6 @@ const FAILURE_COLUMNS = `id, tenant_id, instance_id, workflow_id, execution_id,
 
 const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, risk_level,
   patch, created_at, updated_at`;
-
-const REPLAY_COLUMNS = `id, tenant_id, failure_id, patch_id, status, result,
-  created_at`;
 
 const AUDIT_COLUMNS = `id, tenant_id, actor, action, payload, created_at`;
 
@@ -140,18 +137,6 @@ function mapPatch(row: Record<string, unknown>): FailurePatch {
   };
 }
 
-function mapReplay(row: Record<string, unknown>): FailureReplay {
-  return {
-    id: String(row.id),
-    tenantId: String(row.tenant_id),
-    failureId: nullableString(row.failure_id),
-    patchId: nullableString(row.patch_id),
-    status: String(row.status ?? "pending"),
-    result: parseJson(row.result, {}),
-    createdAt: toIso(row.created_at),
-  };
-}
-
 function mapAuditEvent(row: Record<string, unknown>): FailureAuditEvent {
   return {
     id: String(row.id),
@@ -215,7 +200,7 @@ async function loadDetail(
         ? null
         : mapDiagnosis(diagnosisResult.rows[0]),
     patches: patchesResult.rows.map(mapPatch),
-    replays: replaysResult.rows.map(mapReplay),
+    replays: replaysResult.rows.map(mapReplayRow),
     auditEvents: auditResult.rows.map(mapAuditEvent),
     traces,
   };
