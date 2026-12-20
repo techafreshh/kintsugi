@@ -49,6 +49,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `skeleton`, `button`, and `tabs` primitives plus the shared read-only
     failure detail cards for the public `/demo` screen; no new installs,
     registry components, or token changes.
+  - issue #110: reused the existing `card`, `button`, `badge`, and `alert`
+    primitives for the public `/` landing page and `/docs` quickstart; added
+    a system serif reading token in `globals.css`/`DESIGN.md`; no new
+    installs, registry components, or color-token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

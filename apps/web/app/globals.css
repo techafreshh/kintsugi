@@ -5,6 +5,7 @@
 
 @theme inline {
   --font-sans: var(--font-sans-stack);
+  --font-serif: var(--font-serif-stack);
   --font-heading: var(--font-sans-stack);
   --font-mono: var(--font-mono-stack);
 
@@ -53,6 +54,8 @@
 :root {
   --font-sans-stack: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
+  --font-serif-stack: ui-serif, Georgia, Cambria, "Times New Roman", Times,
+    serif;
   --font-mono-stack: ui-monospace, SFMono-Regular, Menlo, Consolas,
     "Liberation Mono", monospace;
 

@@ -55,6 +55,9 @@ radius, `xl` = radius+4px. No token outside this table is introduced ad hoc.
 
 - **UI sans stack:** `ui-sans-serif, system-ui, -apple-system, "Segoe UI",
   Roboto, "Helvetica Neue", Arial, sans-serif`. No web-font downloads.
+- **Serif stack (long-form docs reading):** `ui-serif, Georgia, Cambria,
+  "Times New Roman", Times, serif` via `--font-serif` for `/docs` prose and
+  headings; UI chrome stays sans and identifiers/code stay mono.
 - **Mono stack:** `ui-monospace, SFMono-Regular, Menlo, Consolas,
   "Liberation Mono", monospace` for execution data, IDs, counts, JSON, logs.
 - Scale: page title 20–24px (`text-xl`/`text-2xl`, semibold, `text-balance`);
@@ -67,9 +70,13 @@ radius, `xl` = radius+4px. No token outside this table is introduced ad hoc.
 - 4px spacing grid: Tailwind's default `--spacing` (4px) is the only rhythm.
   Common steps: 4 / 8 / 12 / 16 / 24 / 32px.
 - Max content width `1440px`, centered.
-- **Primary navigation (exact labels, fixed order):** Overview (`/`),
+- **Primary navigation (exact labels, fixed order):** Overview (`/app`),
   Failures (`/failures`), Instances (`/instances`), Audit (`/audit`),
-  Reports (`/reports`), Settings (`/settings`).
+  Reports (`/reports`), Settings (`/settings`). The authenticated Overview
+  lives at `/app`; `/` is the public landing page.
+- **Public navigation (exact labels, fixed order):** Sign in (`/login`), Demo
+  (`/demo`), Benchmark (`/bench`), Docs (`/docs`). Public pages (`/`, `/docs`)
+  compose `PublicShell` without the auth shell, tenant context, or auth gate.
 
 ## Components
 

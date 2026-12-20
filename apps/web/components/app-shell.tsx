@@ -27,7 +27,7 @@ export function AppShell({
       <header className="min-w-0 border-b border-border bg-card px-4 py-3 md:border-b-0 md:border-r md:px-4 md:py-4">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 md:mb-6 md:flex-col md:items-start md:gap-1">
           <Link
-            href="/"
+            href="/app"
             className="inline-flex items-center gap-2 rounded-md text-sm font-semibold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card"
           >
             <span
