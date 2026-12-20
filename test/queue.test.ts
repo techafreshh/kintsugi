@@ -21,6 +21,7 @@ import {
   resolveIdempotencyKey,
 } from "../apps/server/src/queue/contracts.js";
 import { createQueueStore, type QueueStore } from "../apps/server/src/queue/store.js";
+import { createReplayEnqueuer } from "../apps/server/src/replay/index.js";
 import { createDeadLetterHandler } from "../apps/server/src/worker/handlers/dead-letter.js";
 import { createSkeletonHandler } from "../apps/server/src/worker/handlers/skeleton.js";
 import type { MetadataJob } from "../apps/server/src/worker/handlers/types.js";
@@ -464,6 +465,34 @@ describeLive("durable queue against live Postgres", () => {
         [SKELETON_QUEUE, key],
       ),
     ).toBe(1);
+  }, 30_000);
+
+  it("enqueues distinct durable replay jobs for two replays of the same failure", async () => {
+    const enqueuer = createReplayEnqueuer(worker!.queue);
+    const failureId = randomUUID();
+    const tenantId = randomUUID();
+    const patchId = randomUUID();
+    const firstReplay = randomUUID();
+    const secondReplay = randomUUID();
+    const base = { tenantId, patchId, failureId };
+    await enqueuer.enqueue({ ...base, replayId: firstReplay, runnerType: "runner" });
+    await enqueuer.enqueue({ ...base, replayId: secondReplay, runnerType: "test-run" });
+
+    const keys = [
+      `${failureId}:replay:${firstReplay}`,
+      `${failureId}:replay:${secondReplay}`,
+    ];
+    const result = await adminPool!.query(
+      `SELECT singleton_key FROM pgboss.job
+       WHERE name = $1 AND singleton_key = ANY($2::text[])
+       ORDER BY singleton_key`,
+      [REPLAY_QUEUE, keys],
+    );
+    expect(result.rows.map((row) => row.singleton_key)).toEqual([...keys].sort());
+
+    await expect(
+      enqueuer.enqueue({ ...base, replayId: firstReplay, runnerType: "runner" }),
+    ).rejects.toThrow(/not enqueued/);
   }, 30_000);
 
   it("retries a failing job with failTimes and completes after the configured retry", async () => {

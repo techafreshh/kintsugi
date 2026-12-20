@@ -100,9 +100,12 @@ export function serializeReplay(
     runner_type: runnerType,
     strategy: runnerType,
     assertions,
-    failed_assertions: assertions
-      .filter((assertion) => !assertion.passed)
-      .map((assertion) => assertion.name),
+    failed_assertions:
+      outcome === "failed"
+        ? assertions
+            .filter((assertion) => !assertion.passed)
+            .map((assertion) => assertion.name)
+        : [],
     outcome,
     mocked_calls: mockedCalls,
     violations,

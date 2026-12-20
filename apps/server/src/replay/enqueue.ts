@@ -1,7 +1,8 @@
 /**
  * Replay queue adapter (issue #97): starts the durable queue once and
- * enqueues each replay job under the shared `failure_id:stage:attempt`
- * idempotency key. Queue wiring lives under `src/queue/`.
+ * enqueues each replay job under a per-replay idempotency key so repeated
+ * replay requests for the same failure still schedule a durable job. Queue
+ * wiring lives under `src/queue/`.
  */
 import type { JobQueue } from "../queue/index.js";
 import { REPLAY_QUEUE } from "../queue/contracts.js";
@@ -24,6 +25,7 @@ export function createReplayEnqueuer(queue: JobQueue): ReplayEnqueuer {
     async enqueue(job: ReplayJob): Promise<void> {
       await ensureStarted();
       const failureKey = job.failureId ?? job.patchId;
+      const idempotencyKey = `${failureKey}:replay:${job.replayId}`;
       const data: Record<string, unknown> = {
         tenantId: job.tenantId,
         replayId: job.replayId,
@@ -33,13 +35,17 @@ export function createReplayEnqueuer(queue: JobQueue): ReplayEnqueuer {
         strategy: job.strategy ?? job.runnerType,
         assertions: job.assertions ?? [],
       };
-      await queue.enqueue({
+      const jobId = await queue.enqueue({
         queue: REPLAY_QUEUE,
         failureId: failureKey,
         stage: "replay",
         attempt: 0,
+        idempotencyKey,
         data,
       });
+      if (jobId === null) {
+        throw new Error(`replay job ${job.replayId} was not enqueued`);
+      }
     },
   };
 }

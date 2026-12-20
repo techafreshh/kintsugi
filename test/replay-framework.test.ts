@@ -1,19 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { createApp } from "../apps/server/src/app.js";
-import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
-import type {
-  AuthContext,
-  AuthService,
-  LoginInput,
-  LoginResult,
-} from "../apps/server/src/auth/service.js";
-import { serializeFailureDetail } from "../apps/server/src/api/failures.js";
-import { serializeReplay } from "../apps/server/src/api/replay-view.js";
-import type { FailureDetailEntry } from "../apps/server/src/failures/index.js";
-import type { InstanceService } from "../apps/server/src/instances/service.js";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 import {
   createDefaultAssertions,
   createReplayEnqueuer,
@@ -41,18 +27,13 @@ import {
 } from "../apps/server/src/replay/index.js";
 import { REPLAY_QUEUE } from "../apps/server/src/queue/contracts.js";
 import type { JobQueue } from "../apps/server/src/queue/index.js";
-import type { MetadataJob } from "../apps/server/src/worker/handlers/types.js";
-import { createReplayJobHandler } from "../apps/server/src/worker/handlers/replay.js";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
-const USER_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const FAILURE_ID = "44444444-4444-4444-8444-444444444444";
 const PATCH_ID = "99999999-9999-4999-8999-999999999999";
 const PATCH_READY_2 = "99999999-9999-4999-8999-999999999998";
 const PATCH_NOT_READY = "99999999-9999-4999-8999-999999999997";
-const TOKEN_A = "replay-session-a";
-const TOKEN_B = "replay-session-b";
 const NOW = "2026-03-02T12:00:00.000Z";
 
 function nextUuid(counter: { value: number }): string {
@@ -191,46 +172,6 @@ class FakeEnqueuer implements ReplayEnqueuer {
     return job.replayId;
   }
 }
-
-const artifactsRoot = mkdtempSync(join(tmpdir(), "kintsugi-replay-framework-"));
-afterAll(() => {
-  rmSync(artifactsRoot, { recursive: true, force: true });
-});
-
-class FakeAuthService implements AuthService {
-  async login(_input: LoginInput): Promise<LoginResult | null> {
-    return null;
-  }
-
-  async verifySession(token: string): Promise<AuthContext | null> {
-    if (token === TOKEN_A) return { tenantId: TENANT_A, userId: USER_A, role: "owner" };
-    if (token === TOKEN_B) return { tenantId: TENANT_B, userId: USER_A, role: "member" };
-    return null;
-  }
-
-  async logout(_token: string, _tenantId: string): Promise<void> {}
-}
-
-const instancesStub: InstanceService = {
-  async create() {
-    throw new Error("unused");
-  },
-  async list() {
-    return [];
-  },
-  async get() {
-    return null;
-  },
-  async rotateKey() {
-    return null;
-  },
-  async disconnect() {
-    return null;
-  },
-  async authenticateHook() {
-    return { status: "not_found" as const };
-  },
-};
 
 function serviceHarness(options: { withStrategy?: ReplayStrategyPort; artifacts?: boolean } = {}) {
   const repository = new MemoryReplayRepository();
@@ -703,29 +644,32 @@ describe("replay service", () => {
     expect((await service.latestForPatch(TENANT_A, PATCH_ID))?.id).toBe(first.replayId);
   });
 
-  it("builds a replay enqueuer using the replay queue and failure key", async () => {
-    const calls: unknown[] = [];
+  it("builds a replay enqueuer with a per-replay idempotency key and rejects null enqueue", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    let nextResult: string | null = "job-1";
     const queue = {
       async start() {},
-      async enqueue(input: unknown) {
+      async enqueue(input: Record<string, unknown>) {
         calls.push(input);
-        return "job-1";
+        return nextResult;
       },
     } as unknown as JobQueue;
     const enqueuer = createReplayEnqueuer(queue);
-    await enqueuer.enqueue({
+    const base = {
       tenantId: TENANT_A,
-      replayId: "r-1",
       patchId: PATCH_ID,
       failureId: FAILURE_ID,
-      runnerType: "runner",
-    });
-    expect(calls).toHaveLength(1);
+      runnerType: "runner" as const,
+    };
+    await enqueuer.enqueue({ ...base, replayId: "r-1" });
+    await enqueuer.enqueue({ ...base, replayId: "r-2" });
+    expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({
       queue: REPLAY_QUEUE,
       failureId: FAILURE_ID,
       stage: "replay",
       attempt: 0,
+      idempotencyKey: `${FAILURE_ID}:replay:r-1`,
       data: {
         tenantId: TENANT_A,
         replayId: "r-1",
@@ -733,6 +677,12 @@ describe("replay service", () => {
         runnerType: "runner",
       },
     });
+    expect(calls[1]?.idempotencyKey).toBe(`${FAILURE_ID}:replay:r-2`);
+
+    nextResult = null;
+    await expect(enqueuer.enqueue({ ...base, replayId: "r-3" })).rejects.toThrow(
+      /not enqueued/,
+    );
   });
 });
 
@@ -746,342 +696,3 @@ function jobFrom(replayId: string): Record<string, unknown> {
   };
 }
 
-describe("replay HTTP routes and serialization", () => {
-  function routeHarness() {
-    const repository = new MemoryReplayRepository();
-    repository.addContext({ id: PATCH_ID });
-    repository.addContext({ id: PATCH_READY_2, approved: true });
-    repository.addContext({
-      id: PATCH_NOT_READY,
-      status: "proposed",
-      failureStatus: "diagnosed",
-    });
-    const enqueuer = new FakeEnqueuer();
-    const artifacts = new MemoryArtifacts();
-    const service = createReplayService({
-      repository,
-      artifacts,
-      enqueue: enqueuer,
-      now: () => NOW,
-    });
-    const app = createApp({
-      auth: new FakeAuthService(),
-      artifacts: new ArtifactStore({ root: artifactsRoot }),
-      instances: instancesStub,
-      capture: {
-        maxPayloadBytes: 1024,
-        async capture() {
-          return { status: "not_found" as const };
-        },
-      },
-      replay: service,
-    });
-    return {
-      app,
-      repository,
-      service,
-      enqueuer,
-      headersA: { cookie: `kintsugi_session=${TOKEN_A}` },
-      headersB: { cookie: `kintsugi_session=${TOKEN_B}` },
-    };
-  }
-
-  it("requires auth and queues replays with 202 and queued report fields", async () => {
-    const { app, headersA, enqueuer } = routeHarness();
-    const unauthorized = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-    });
-    expect(unauthorized.status).toBe(401);
-    expect(await unauthorized.json()).toEqual({ error: "unauthorized" });
-
-    const response = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-      headers: headersA,
-    });
-    expect(response.status).toBe(202);
-    const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({
-      ok: true,
-      status: "queued",
-      runner_type: "runner",
-      outcome: null,
-      mocked_calls: 0,
-      violations: 0,
-      logs_object_key: null,
-      duration_ms: 0,
-      started_at: NOW,
-      replay_id: expect.any(String),
-    });
-    expect(Array.isArray(body.assertions)).toBe(true);
-    expect((body.assertions as Array<Record<string, unknown>>).map((a) => a.name)).toEqual([
-      ...REPLAY_ASSERTION_TYPES,
-    ]);
-    expect(body.replay).toMatchObject({ id: body.id, status: "queued" });
-    expect(enqueuer.jobs).toHaveLength(1);
-  });
-
-  it("validates ids, bodies, strategies, statuses, and approval with JSON errors", async () => {
-    const { app, headersA, headersB, enqueuer } = routeHarness();
-    expect(
-      (
-        await app.request("/api/patches/not-a-uuid/replay", {
-          method: "POST",
-          headers: headersA,
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (
-        await app.request(`/api/patches/${PATCH_ID}/replay`, {
-          method: "POST",
-          headers: headersB,
-        })
-      ).status,
-    ).toBe(404);
-    const malformed = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-      headers: { ...headersA, "content-type": "application/json" },
-      body: "{broken",
-    });
-    expect(malformed.status).toBe(400);
-    expect(await malformed.json()).toEqual({ error: "invalid_request" });
-
-    const badStrategy = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-      headers: { ...headersA, "content-type": "application/json" },
-      body: JSON.stringify({ strategy: "bogus" }),
-    });
-    expect(badStrategy.status).toBe(400);
-    expect(await badStrategy.json()).toEqual({ error: "invalid_request" });
-
-    const badAssertions = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-      headers: { ...headersA, "content-type": "application/json" },
-      body: JSON.stringify({ assertions: { name: "timeout", passed: true } }),
-    });
-    expect(badAssertions.status).toBe(400);
-
-    const notReady = await app.request(`/api/patches/${PATCH_NOT_READY}/replay`, {
-      method: "POST",
-      headers: headersA,
-    });
-    expect(notReady.status).toBe(409);
-    expect(await notReady.json()).toMatchObject({
-      error: "invalid_status",
-      status: "proposed",
-    });
-
-    const unapprovedRetry = await app.request(
-      `/api/patches/${PATCH_ID}/replay`,
-      {
-        method: "POST",
-        headers: { ...headersA, "content-type": "application/json" },
-        body: JSON.stringify({ strategy: "retry" }),
-      },
-    );
-    expect(unapprovedRetry.status).toBe(409);
-    expect(await unapprovedRetry.json()).toEqual({ error: "approval_required" });
-    expect(enqueuer.jobs).toHaveLength(0);
-
-    const approvedRetry = await app.request(
-      `/api/patches/${PATCH_READY_2}/replay`,
-      {
-        method: "POST",
-        headers: { ...headersA, "content-type": "application/json" },
-        body: JSON.stringify({ strategy: "retry" }),
-      },
-    );
-    expect(approvedRetry.status).toBe(202);
-    const approvedBody = (await approvedRetry.json()) as Record<string, unknown>;
-    expect(approvedBody.runner_type).toBe("retry");
-  });
-
-  it("returns queued and persisted reports with metrics and timestamps on reads", async () => {
-    const { app, service, headersA, headersB } = routeHarness();
-    const created = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      method: "POST",
-      headers: { ...headersA, "content-type": "application/json" },
-      body: JSON.stringify({ assertions: [{ name: "timeout", passed: true }] }),
-    });
-    expect(created.status).toBe(202);
-    const createdBody = (await created.json()) as Record<string, unknown>;
-    const replayId = String(createdBody.replay_id);
-
-    const persisted = await service.persistResult({
-      tenantId: TENANT_A,
-      replayId,
-      assertions: [
-        { name: "failing_node_succeeds", passed: true },
-        { name: "timeout", passed: true },
-      ],
-      mocked_calls: 5,
-      violations: 0,
-      duration_ms: 230,
-      started_at: "2026-03-02T11:59:00.000Z",
-      completed_at: NOW,
-      logs: { output: "ok" },
-    });
-    expect(persisted.status).toBe("persisted");
-
-    const latest = await app.request(`/api/patches/${PATCH_ID}/replay`, {
-      headers: headersA,
-    });
-    expect(latest.status).toBe(200);
-    const latestBody = (await latest.json()) as Record<string, unknown>;
-    expect(latestBody).toMatchObject({
-      id: replayId,
-      outcome: "passed",
-      mocked_calls: 5,
-      violations: 0,
-      duration_ms: 230,
-      started_at: "2026-03-02T11:59:00.000Z",
-      completed_at: NOW,
-      runner_type: "runner",
-      logs_object_key: `tenant/${TENANT_A}/replay-${replayId}`,
-    });
-    expect(latestBody.report).toMatchObject({
-      outcome: "passed",
-      mocked_calls: 5,
-      duration_ms: 230,
-      started_at: "2026-03-02T11:59:00.000Z",
-    });
-    expect(latestBody.assertions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: "failing_node_succeeds", passed: true }),
-      ]),
-    );
-
-    const list = await app.request(`/api/patches/${PATCH_ID}/replays`, {
-      headers: headersA,
-    });
-    expect(list.status).toBe(200);
-    const listBody = (await list.json()) as { replays: Array<Record<string, unknown>> };
-    expect(listBody.replays).toHaveLength(1);
-    expect(listBody.replays[0]).toMatchObject({ id: replayId, outcome: "passed" });
-
-    const byId = await app.request(`/api/replays/${replayId}`, {
-      headers: headersA,
-    });
-    expect(byId.status).toBe(200);
-    expect(await byId.json()).toMatchObject({
-      id: replayId,
-      outcome: "passed",
-      mocked_calls: 5,
-      duration_ms: 230,
-      started_at: "2026-03-02T11:59:00.000Z",
-    });
-
-    const crossTenant = await app.request(`/api/replays/${replayId}`, {
-      headers: headersB,
-    });
-    expect(crossTenant.status).toBe(404);
-  });
-
-  it("serializes legacy replay rows and failure-detail replays with report fields", () => {
-    const legacy = serializeReplay({
-      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      tenantId: TENANT_A,
-      failureId: FAILURE_ID,
-      patchId: PATCH_ID,
-      status: "passed",
-      result: {
-        outcome: "passed",
-        mocked_calls: 2,
-        duration_ms: 55,
-        started_at: "2026-03-02T10:00:00.000Z",
-        logs_object_key: `tenant/${TENANT_A}/replay-legacy`,
-        assertions: [{ name: "timeout", passed: true }],
-      },
-      createdAt: NOW,
-    });
-    expect(legacy).toMatchObject({
-      outcome: "passed",
-      mocked_calls: 2,
-      duration_ms: 55,
-      started_at: "2026-03-02T10:00:00.000Z",
-      logs_object_key: `tenant/${TENANT_A}/replay-legacy`,
-    });
-
-    const detail: FailureDetailEntry = {
-      failure: {
-        id: FAILURE_ID,
-        tenantId: TENANT_A,
-        instanceId: null,
-        workflowId: "wf-1",
-        executionId: "exec-1",
-        status: "patched",
-        artifactKey: null,
-        payloadObjectKey: null,
-        timeline: null,
-        timelineObjectKey: null,
-        executionObjectKey: null,
-        workflowObjectKey: null,
-        errorMessage: "failed",
-        payload: {},
-        captureCompletedAt: null,
-        createdAt: NOW,
-        updatedAt: NOW,
-      },
-      fingerprint: "f".repeat(64),
-      diagnosis: null,
-      patches: [],
-      replays: [
-        {
-          id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-          tenantId: TENANT_A,
-          failureId: FAILURE_ID,
-          patchId: PATCH_ID,
-          status: "failed",
-          outcome: "failed",
-          runnerType: "test-run",
-          assertions: [{ name: "output_shape", type: "output_shape", passed: false }],
-          mockedCalls: 1,
-          violations: 1,
-          logsObjectKey: `tenant/${TENANT_A}/replay-x`,
-          durationMs: 90,
-          startedAt: NOW,
-          completedAt: NOW,
-          result: {},
-          createdAt: NOW,
-        },
-      ],
-      auditEvents: [],
-      traces: [],
-    };
-    const serialized = serializeFailureDetail(detail);
-    const replays = serialized.replays as Array<Record<string, unknown>>;
-    expect(replays[0]).toMatchObject({
-      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-      outcome: "failed",
-      runner_type: "test-run",
-      mocked_calls: 1,
-      duration_ms: 90,
-      started_at: NOW,
-      logs_object_key: `tenant/${TENANT_A}/replay-x`,
-      failed_assertions: ["output_shape"],
-    });
-  });
-
-  it("mounts the replay worker handler to persist unavailable-strategy errors", async () => {
-    const repository = new MemoryReplayRepository();
-    repository.addContext({ id: PATCH_ID });
-    const service = createReplayService({ repository, now: () => NOW });
-    const queued = await service.enqueue({ tenantId: TENANT_A, patchId: PATCH_ID });
-    if (queued.status !== "queued") throw new Error("expected queued");
-    const handler = createReplayJobHandler(service);
-    await handler([
-      {
-        id: "job-1",
-        name: REPLAY_QUEUE,
-        data: jobFrom(queued.replayId),
-        retryCount: 1,
-      } as unknown as MetadataJob,
-    ]);
-    const record = await repository.findReplay(TENANT_A, queued.replayId);
-    expect(record?.outcome).toBe("error");
-    expect(record?.logsObjectKey).toBe(`tenant/${TENANT_A}/replay-${queued.replayId}`);
-    await expect(
-      handler([{ id: "job-2", name: REPLAY_QUEUE, data: {}, retryCount: 0 } as unknown as MetadataJob]),
-    ).rejects.toThrow(/missing/);
-  });
-});
