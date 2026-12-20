@@ -36,6 +36,8 @@ import {
   publicationStatusSchema,
   publishWorkflowInputSchema,
   publishWorkflowResultSchema,
+  testRunSchema,
+  testRunsListSchema,
   workflowHistorySchema,
   workflowSchema,
   workflowVersionSchema,
@@ -44,6 +46,8 @@ import {
   type PublishWorkflowBody,
   type PublishWorkflowInput,
   type PublishWorkflowResult,
+  type TestRun,
+  type TestRunsList,
   type Workflow,
   type WorkflowHistory,
   type WorkflowUpdatePayload,
@@ -85,6 +89,12 @@ export interface WriteOptions {
 export interface WorkflowHistoryOptions {
   limit?: number;
   cursor?: string;
+}
+
+export interface ListTestRunsOptions {
+  limit?: number;
+  cursor?: string;
+  status?: string;
 }
 
 class RequestTimeoutError extends Error {
@@ -301,6 +311,78 @@ export class N8nClient {
       method: "GET",
       path: `/api/v1/workflows/${encodedWorkflow}/versions/${encodedVersion}`,
       schema: workflowVersionSchema,
+    });
+  }
+
+  async createTestRun(
+    workflowId: string | number,
+    input: Record<string, unknown> = {},
+    options?: WriteOptions,
+  ): Promise<TestRun> {
+    const encoded = encodeId(workflowId, "workflowId");
+    if (
+      typeof input !== "object" ||
+      input === null ||
+      Array.isArray(input)
+    ) {
+      throw new TypeError("test run body must be an object");
+    }
+    return this.#request({
+      method: "POST",
+      path: `/api/v1/workflows/${encoded}/test-runs`,
+      body: input,
+      write: true,
+      idempotencyKey: options?.idempotencyKey,
+      schema: testRunSchema,
+    });
+  }
+
+  async getTestRun(
+    workflowId: string | number,
+    runId: string | number,
+  ): Promise<TestRun> {
+    const encodedWorkflow = encodeId(workflowId, "workflowId");
+    const encodedRun = encodeId(runId, "runId");
+    return this.#request({
+      method: "GET",
+      path: `/api/v1/workflows/${encodedWorkflow}/test-runs/${encodedRun}`,
+      schema: testRunSchema,
+    });
+  }
+
+  async listTestRuns(
+    workflowId: string | number,
+    options: ListTestRunsOptions = {},
+  ): Promise<TestRunsList> {
+    const encoded = encodeId(workflowId, "workflowId");
+    const query: Array<[string, string]> = [];
+    if (options.limit !== undefined) {
+      if (
+        typeof options.limit !== "number" ||
+        !Number.isInteger(options.limit) ||
+        options.limit <= 0
+      ) {
+        throw new TypeError("test run limit must be a positive integer");
+      }
+      query.push(["limit", String(options.limit)]);
+    }
+    if (options.cursor !== undefined) {
+      if (typeof options.cursor !== "string" || options.cursor === "") {
+        throw new TypeError("test run cursor must be a non-empty string");
+      }
+      query.push(["cursor", options.cursor]);
+    }
+    if (options.status !== undefined) {
+      if (typeof options.status !== "string" || options.status.trim() === "") {
+        throw new TypeError("test run status must be a non-empty string");
+      }
+      query.push(["status", options.status.trim()]);
+    }
+    return this.#request({
+      method: "GET",
+      path: `/api/v1/workflows/${encoded}/test-runs`,
+      query,
+      schema: testRunsListSchema,
     });
   }
 

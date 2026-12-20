@@ -710,6 +710,142 @@ describe("secret hygiene and instance credentials", () => {
   });
 });
 
+describe("test runs", () => {
+  it("creates a test run with the patched workflow body and idempotency header", async () => {
+    const client = makeClient({ apiKey: "test-run-key" });
+    stub.setHandler((req, res) => {
+      if (req.method === "POST" && req.url === "/api/v1/workflows/wf-1/test-runs") {
+        return respond(res, 201, { id: "run-1", status: "new", createdAt: "2026-01-01T00:00:00.000Z" });
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const workflow = {
+      nodes: [{ name: "Evaluation", type: "n8n-nodes-base.evaluationTrigger" }],
+      connections: {},
+    };
+    const run = await client.createTestRun(
+      "wf-1",
+      { ...workflow, workflow, workflowId: "wf-1" },
+      { idempotencyKey: "test-run-1" },
+    );
+    expect(run.id).toBe("run-1");
+    expect(run.status).toBe("new");
+    expect(stub.requests).toHaveLength(1);
+    expect(stub.requests[0]?.headers["x-n8n-api-key"]).toBe("test-run-key");
+    expect(stub.requests[0]?.headers["idempotency-key"]).toBe("test-run-1");
+    expect(JSON.parse(stub.requests[0]?.body ?? "")).toEqual({
+      ...workflow,
+      workflow,
+      workflowId: "wf-1",
+    });
+  });
+
+  it("accepts sparse and direct report test-run responses", async () => {
+    const client = makeClient();
+    stub.setHandler((req, res) => {
+      if (req.url === "/api/v1/workflows/wf-1/test-runs/run-1") {
+        return respond(res, 200, { id: "run-1", status: "completed" });
+      }
+      if (req.url === "/api/v1/workflows/wf-1/test-runs/run-2") {
+        return respond(res, 200, {
+          id: "run-2",
+          outcome: "passed",
+          assertions: [{ name: "timeout", passed: true }],
+          extra: "kept",
+        });
+      }
+      if (req.method === "POST" && req.url === "/api/v1/workflows/wf-1/test-runs") {
+        return respond(res, 201, { status: "completed", finalResult: "success" });
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const sparse = await client.getTestRun("wf-1", "run-1");
+    expect(sparse).toMatchObject({ id: "run-1", status: "completed" });
+    const report = await client.getTestRun("wf-1", "run-2");
+    expect(report).toMatchObject({
+      id: "run-2",
+      outcome: "passed",
+      extra: "kept",
+    });
+    const created = await client.createTestRun("wf-1");
+    expect(created.status).toBe("completed");
+  });
+
+  it("gets and lists test runs with encoded ids and query parameters", async () => {
+    const client = makeClient();
+    stub.setHandler((req, res) => {
+      if (req.method === "GET" && req.url === "/api/v1/workflows/wf%2F1/test-runs/run%201") {
+        return respond(res, 200, { id: "run 1", status: "completed" });
+      }
+      if (
+        req.method === "GET" &&
+        req.url === "/api/v1/workflows/wf-1/test-runs?limit=5&cursor=next-1&status=completed"
+      ) {
+        return respond(res, 200, {
+          data: [{ id: "run-1", status: "completed" }],
+          nextCursor: "next-2",
+        });
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const run = await client.getTestRun("wf/1", "run 1");
+    expect(run.id).toBe("run 1");
+    const list = await client.listTestRuns("wf-1", {
+      limit: 5,
+      cursor: "next-1",
+      status: "completed",
+    });
+    expect(list.data.map((entry) => entry.id)).toEqual(["run-1"]);
+    expect(list.nextCursor).toBe("next-2");
+  });
+
+  it("retries createTestRun 429s through the n8n client retry policy", async () => {
+    const sleeps: number[] = [];
+    const client = makeClient({
+      maxRetries: 2,
+      retryBaseDelayMs: 100,
+      retryMaxDelayMs: 2000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+    let calls = 0;
+    stub.setHandler((req, res) => {
+      calls += 1;
+      if (calls < 3) return respond(res, 429, { message: "rate limited" });
+      if (req.method === "POST" && req.url === "/api/v1/workflows/wf-1/test-runs") {
+        return respond(res, 201, { id: "run-1", status: "completed" });
+      }
+      return respond(res, 500, { message: "unexpected" });
+    });
+    const run = await client.createTestRun(
+      "wf-1",
+      { workflow: { nodes: [] }, workflowId: "wf-1" },
+      { idempotencyKey: "retry-key" },
+    );
+    expect(run.id).toBe("run-1");
+    expect(stub.requests).toHaveLength(3);
+    expect(sleeps).toEqual([100, 200]);
+    for (const request of stub.requests) {
+      expect(request.headers["idempotency-key"]).toBe("retry-key");
+      expect(JSON.parse(request.body)).toEqual({
+        workflow: { nodes: [] },
+        workflowId: "wf-1",
+      });
+    }
+  });
+
+  it("rejects invalid test-run ids, bodies, and list options", async () => {
+    const client = makeClient();
+    await expect(client.createTestRun("wf-1", [] as unknown as Record<string, unknown>)).rejects.toBeInstanceOf(TypeError);
+    await expect(client.createTestRun("", {})).rejects.toBeInstanceOf(TypeError);
+    await expect(client.getTestRun("wf-1", "")).rejects.toBeInstanceOf(TypeError);
+    await expect(client.listTestRuns("wf-1", { limit: 0 })).rejects.toBeInstanceOf(TypeError);
+    await expect(client.listTestRuns("wf-1", { cursor: "" })).rejects.toBeInstanceOf(TypeError);
+    await expect(client.listTestRuns("wf-1", { status: " " })).rejects.toBeInstanceOf(TypeError);
+  });
+});
+
 describe("transport and helpers", () => {
   it("wraps network failures in a sanitized N8nTransportError", async () => {
     const client = new N8nClient({

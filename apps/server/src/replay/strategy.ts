@@ -64,6 +64,8 @@ export interface ReplayStrategyInput {
   patchId: string;
   failureId: string | null;
   runnerType: ReplayStrategy;
+  instanceId?: string | null;
+  workflowId?: string | null;
   patch: unknown;
   assertions: unknown[];
   startedAt: string;

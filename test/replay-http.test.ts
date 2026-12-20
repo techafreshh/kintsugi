@@ -715,4 +715,69 @@ describe("replay HTTP routes and serialization", () => {
       handler([{ id: "job-2", name: REPLAY_QUEUE, data: {}, retryCount: 0 } as unknown as MetadataJob]),
     ).rejects.toThrow(/missing/);
   });
+
+  it("preflights test-run enqueue: triggerless returns 409 with no job, trigger queues 202 test-run", async () => {
+    const TRIGGERLESS_PATCH = "99999999-9999-4999-8999-999999999990";
+    const TRIGGER_PATCH = "99999999-9999-4999-8999-999999999991";
+    const { app, repository, enqueuer, headersA } = routeHarness();
+    repository.addContext({
+      id: TRIGGERLESS_PATCH,
+      workflowId: "wf-1",
+      instanceId: "instance-1",
+      patch: {
+        patched_workflow: {
+          nodes: [{ name: "Set", type: "n8n-nodes-base.set" }],
+          connections: {},
+        },
+      },
+    });
+    repository.addContext({
+      id: TRIGGER_PATCH,
+      workflowId: "wf-1",
+      instanceId: "instance-1",
+      patch: {
+        patched_workflow: {
+          nodes: [{ name: "Evaluation", type: "n8n-nodes-base.evaluationTrigger" }],
+          connections: {},
+        },
+      },
+    });
+
+    const blocked = await app.request(
+      `/api/patches/${TRIGGERLESS_PATCH}/replay`,
+      {
+        method: "POST",
+        headers: { ...headersA, "content-type": "application/json" },
+        body: JSON.stringify({ strategy: "test-run" }),
+      },
+    );
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({
+      error: "evaluation_trigger_missing",
+      detail: "workflow has no configured evaluation trigger",
+    });
+    expect(enqueuer.jobs).toHaveLength(0);
+    expect(await repository.findLatestReplayForPatch(TENANT_A, TRIGGERLESS_PATCH)).toBeNull();
+
+    const queued = await app.request(`/api/patches/${TRIGGER_PATCH}/replay`, {
+      method: "POST",
+      headers: { ...headersA, "content-type": "application/json" },
+      body: JSON.stringify({ strategy: "test-run" }),
+    });
+    expect(queued.status).toBe(202);
+    const queuedBody = (await queued.json()) as Record<string, unknown>;
+    expect(queuedBody).toMatchObject({
+      ok: true,
+      status: "queued",
+      runner_type: "test-run",
+      outcome: null,
+    });
+    expect(
+      (queuedBody.assertions as Array<Record<string, unknown>>).map(
+        (assertion) => assertion.name,
+      ),
+    ).toEqual([...REPLAY_ASSERTION_TYPES]);
+    expect(enqueuer.jobs).toHaveLength(1);
+    expect(enqueuer.jobs[0]?.runnerType).toBe("test-run");
+  });
 });

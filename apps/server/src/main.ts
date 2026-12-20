@@ -82,6 +82,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     artifacts: {
       store: (input) => artifacts.store(input),
     },
+    artifactReader: createJsonArtifactReader(artifacts),
     enqueue: createReplayEnqueuer(queue),
   });
   const app = createApp({
