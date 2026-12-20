@@ -10,12 +10,12 @@ import type {
   ApprovalSentBackInput,
 } from "../approvals/types.js";
 import {
-  insertAudit,
   lockFailure,
   lockPatch,
   okOrMissing,
   upsertApproval,
 } from "./approval-publish-ops.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import { loadApprovalContext } from "./patch-context-reader.js";
 import type { TenantClient } from "./tenant-context.js";
 
@@ -99,10 +99,10 @@ export async function markRolledBackOp(
       WHERE id = $1`,
     [approvalId, input.rolledBackAt, input.publishedVersionId],
   );
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
-    action: "status_transition",
+    action: "rollback",
     payload: {
       failure_id: patch.failureId,
       patch_id: input.patchId,
@@ -156,7 +156,7 @@ export async function markSentBackOp(
     actor: input.actor,
     decidedAt: new Date().toISOString(),
   });
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
     action: "approval_sent_back",
@@ -209,7 +209,7 @@ export async function markDismissedOp(
     actor: input.actor,
     decidedAt: new Date().toISOString(),
   });
-  await insertAudit(client, {
+  await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
     action: "status_transition",

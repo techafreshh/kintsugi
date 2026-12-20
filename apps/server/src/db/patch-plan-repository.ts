@@ -16,6 +16,7 @@ import type {
   StoredPatchRecord,
 } from "../pipeline/patch-plan.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "./diagnosis-mappers.js";
 import type { TenantClient, TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
@@ -118,37 +119,6 @@ async function latestPatch(
   return row === undefined ? null : mapPatchRow(row);
 }
 
-async function insertTransitionAudit(
-  client: TenantClient,
-  input: {
-    tenantId: string;
-    failureId: string;
-    from: string;
-    to: string;
-    patchId: string;
-    riskLevel: string;
-    sequence: number;
-  },
-): Promise<void> {
-  await client.query(
-    `INSERT INTO audit_events (tenant_id, actor, action, payload, created_at)
-     VALUES ($1, 'patch', 'status_transition', $2::jsonb,
-             now() + ($3 * interval '1 millisecond'))`,
-    [
-      input.tenantId,
-      JSON.stringify({
-        failure_id: input.failureId,
-        from: input.from,
-        to: input.to,
-        stage: "patch",
-        patch_id: input.patchId,
-        risk_level: input.riskLevel,
-      }),
-      input.sequence,
-    ],
-  );
-}
-
 export function createPatchPlanRepository(
   pool: TenantPool,
 ): PatchPlanRepository {
@@ -248,14 +218,18 @@ export function createPatchPlanRepository(
              WHERE id = $1`,
             [input.failureId],
           );
-          await insertTransitionAudit(client, {
+          await appendAuditEvent(client, {
             tenantId: input.tenantId,
-            failureId: input.failureId,
-            from: "diagnosed",
-            to: "patching",
-            patchId: record.id,
-            riskLevel: input.riskLevel,
-            sequence: 0,
+            actor: "patch",
+            action: "status_transition",
+            payload: {
+              failure_id: input.failureId,
+              from: "diagnosed",
+              to: "patching",
+              stage: "patch",
+              patch_id: record.id,
+              risk_level: input.riskLevel,
+            },
           });
           from = "patching";
         }
@@ -265,14 +239,18 @@ export function createPatchPlanRepository(
            WHERE id = $1`,
           [input.failureId],
         );
-        await insertTransitionAudit(client, {
+        await appendAuditEvent(client, {
           tenantId: input.tenantId,
-          failureId: input.failureId,
-          from,
-          to: "patched",
-          patchId: record.id,
-          riskLevel: input.riskLevel,
-          sequence: currentStatus === "diagnosed" ? 1 : 0,
+          actor: "patch",
+          action: "status_transition",
+          payload: {
+            failure_id: input.failureId,
+            from,
+            to: "patched",
+            stage: "patch",
+            patch_id: record.id,
+            risk_level: input.riskLevel,
+          },
         });
         return { status: "recorded", patch: record, failureStatus: "patched" };
       });
@@ -305,22 +283,20 @@ export function createPatchPlanRepository(
            WHERE id = $1`,
           [input.failureId, input.reason],
         );
-        await client.query(
-          `INSERT INTO audit_events (tenant_id, actor, action, payload)
-           VALUES ($1, 'patch', 'patch_refused', $2::jsonb)`,
-          [
-            input.tenantId,
-            JSON.stringify({
-              failure_id: input.failureId,
-              reason: input.reason,
-              refusal_reason: input.reason,
-              stage: "patch",
-              diagnosis_id: input.diagnosisId,
-              risk_level: input.riskLevel,
-              ...input.details,
-            }),
-          ],
-        );
+        await appendAuditEvent(client, {
+          tenantId: input.tenantId,
+          actor: "patch",
+          action: "patch_refused",
+          payload: {
+            failure_id: input.failureId,
+            reason: input.reason,
+            refusal_reason: input.reason,
+            stage: "patch",
+            diagnosis_id: input.diagnosisId,
+            risk_level: input.riskLevel,
+            ...input.details,
+          },
+        });
         return { status: "recorded" };
       });
     },

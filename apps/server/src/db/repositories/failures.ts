@@ -18,6 +18,7 @@ import {
   type StatusTransitionInput,
   type StatusTransitionResult,
 } from "../../failures/index.js";
+import { appendAuditEvent } from "../audit-repository.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "../diagnosis-mappers.js";
 import { listLlmTracesForFailure } from "../llm-trace-repository.js";
 import { mapReplayRow, REPLAY_COLUMNS } from "../replay-mappers.js";
@@ -330,19 +331,17 @@ export function createFailuresRepository(
         );
         if (updated.rows[0] === undefined) return { status: "not_found" };
 
-        await client.query(
-          `INSERT INTO audit_events (tenant_id, actor, action, payload)
-           VALUES ($1, 'api', 'status_transition', $2::jsonb)`,
-          [
-            input.tenantId,
-            JSON.stringify({
-              failure_id: input.failureId,
-              from: currentStatus,
-              to: input.nextStatus,
-              stage: input.stage,
-            }),
-          ],
-        );
+        await appendAuditEvent(client, {
+          tenantId: input.tenantId,
+          actor: "api",
+          action: "status_transition",
+          payload: {
+            failure_id: input.failureId,
+            from: currentStatus,
+            to: input.nextStatus,
+            stage: input.stage,
+          },
+        });
 
         const detail = await loadDetail(client, input.failureId);
         if (detail === null) return { status: "not_found" };

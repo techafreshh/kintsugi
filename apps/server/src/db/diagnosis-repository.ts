@@ -15,6 +15,7 @@ import type {
   DiagnosisRepository,
 } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import type { TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -172,23 +173,21 @@ export function createDiagnosisRepository(
            WHERE id = $1`,
           [input.failureId],
         );
-        await client.query(
-          `INSERT INTO audit_events (tenant_id, actor, action, payload)
-           VALUES ($1, 'diagnosis', 'status_transition', $2::jsonb)`,
-          [
-            input.tenantId,
-            JSON.stringify({
-              failure_id: input.failureId,
-              from: "diagnosing",
-              to: "diagnosed",
-              stage: "diagnosis",
-              failure_class: result.failure_class,
-              rule_hits: result.rule_hits,
-              model: input.model ?? null,
-              mode: input.mode ?? null,
-            }),
-          ],
-        );
+        await appendAuditEvent(client, {
+          tenantId: input.tenantId,
+          actor: "diagnosis",
+          action: "status_transition",
+          payload: {
+            failure_id: input.failureId,
+            from: "diagnosing",
+            to: "diagnosed",
+            stage: "diagnosis",
+            failure_class: result.failure_class,
+            rule_hits: result.rule_hits,
+            model: input.model ?? null,
+            mode: input.mode ?? null,
+          },
+        });
         return {
           status: "recorded",
           diagnosisId,

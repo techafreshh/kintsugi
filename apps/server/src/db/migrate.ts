@@ -8,6 +8,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { backfillAuditChain } from "./audit-backfill.js";
 
 export interface MigrationFile {
   name: string;
@@ -64,10 +65,22 @@ async function appliedNames(client: MigrationClient): Promise<Set<string>> {
   return new Set(result.rows.map((row) => String(row.name)));
 }
 
+const POST_MIGRATION_STEPS: Record<
+  string,
+  (client: MigrationClient) => Promise<void>
+> = {
+  // Chains pre-0014 approval/audit rows inside the same migration transaction.
+  "0014_audit_chain.sql": async (client) => {
+    await backfillAuditChain(client);
+  },
+};
+
 async function applyOne(client: MigrationClient, migration: MigrationFile): Promise<void> {
   await client.query("BEGIN");
   try {
     await client.query(migration.sql);
+    const step = POST_MIGRATION_STEPS[migration.name];
+    if (step !== undefined) await step(client);
     await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [migration.name]);
     await client.query("COMMIT");
   } catch (error) {

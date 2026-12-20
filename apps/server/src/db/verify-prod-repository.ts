@@ -10,6 +10,7 @@ import type {
   VerifyRecordOutcome,
   VerifyVerifiedInput,
 } from "../verify-prod/types.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import {
   canonicalStatus,
   mapVerifyContextRow,
@@ -153,29 +154,26 @@ export function createVerifyProdRepository(
                    AND failure_id = $4::uuid)`,
           [input.patchId, input.verifiedAt, input.mttrMs, failureId],
         );
-        await client.query(
-          `INSERT INTO audit_events (tenant_id, actor, action, payload)
-           VALUES ($1, $2, 'status_transition', $3::jsonb)`,
-          [
-            input.tenantId,
-            input.actor ?? "verify-prod",
-            JSON.stringify({
-              failure_id: failureId,
-              patch_id: input.patchId,
-              action: "verify",
-              event: "post_publish_verified",
-              from: failureStatus ?? currentStatus,
-              to: "verified",
-              stage: "verify",
-              verified_execution_id: input.verifiedExecutionId,
-              execution_id: input.verifiedExecutionId,
-              verified_at: input.verifiedAt,
-              mttr_ms: input.mttrMs,
-              mttr_seconds: mttrSeconds,
-              actor: input.actor ?? "verify-prod",
-            }),
-          ],
-        );
+        await appendAuditEvent(client, {
+          tenantId: input.tenantId,
+          actor: input.actor ?? "verify-prod",
+          action: "status_transition",
+          payload: {
+            failure_id: failureId,
+            patch_id: input.patchId,
+            action: "verify",
+            event: "post_publish_verified",
+            from: failureStatus ?? currentStatus,
+            to: "verified",
+            stage: "verify",
+            verified_execution_id: input.verifiedExecutionId,
+            execution_id: input.verifiedExecutionId,
+            verified_at: input.verifiedAt,
+            mttr_ms: input.mttrMs,
+            mttr_seconds: mttrSeconds,
+            actor: input.actor ?? "verify-prod",
+          },
+        });
         return okOrMissing(await loadVerifyContext(client, input.patchId));
       });
     },
