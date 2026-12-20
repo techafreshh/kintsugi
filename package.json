@@ -16,6 +16,8 @@
     "postbuild": "rm -rf dist/public && mkdir -p dist/public && cp -r apps/web/out/. dist/public/",
     "start": "node dist/src/receiver/app.js",
     "start:api": "node apps/server/dist/main.js",
+    "start:runner": "node runner/dist/main.js serve",
+    "runner": "node runner/dist/main.js",
     "worker": "node apps/server/dist/worker/main.js",
     "start:web": "npm run start -w @kintsugi/web",
     "start:runner": "node runner/dist/main.js serve",

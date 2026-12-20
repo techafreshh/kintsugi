@@ -8,6 +8,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { runCli } from "./cli.js";
 import { startRunnerServer } from "./server.js";
+import { installShutdownHandlers } from "./shutdown.js";
 
 export interface MainOptions {
   env?: NodeJS.ProcessEnv;
@@ -67,12 +68,8 @@ export async function main(options: MainOptions = {}): Promise<number> {
     env,
     ...(port !== undefined ? { port } : {}),
   });
+  installShutdownHandlers(running);
   console.log(`kintsugi runner listening on ${running.url}`);
-  const shutdown = (): void => {
-    void running.close().then(() => process.exit(0));
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
   return 0;
 }
 
