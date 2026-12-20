@@ -18,7 +18,8 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const PATCH_CONTEXT_SQL = `SELECT p.id, p.tenant_id, p.failure_id, p.status AS patch_status,
-       p.patch, f.status AS failure_status,
+       p.patch, f.status AS failure_status, f.payload AS failure_payload,
+       f.payload_object_key, f.execution_object_key, f.workflow_object_key,
        EXISTS (
          SELECT 1
          FROM approvals a
@@ -93,6 +94,10 @@ export function createReplayRepository(pool: TenantPool): ReplayRepository {
           approved,
           failureStatus,
           patch: parseJson(row.patch, {}),
+          failurePayload: parseJson(row.failure_payload, {}),
+          payloadObjectKey: nullableString(row.payload_object_key),
+          executionObjectKey: nullableString(row.execution_object_key),
+          workflowObjectKey: nullableString(row.workflow_object_key),
         };
       });
     },

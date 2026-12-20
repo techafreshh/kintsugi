@@ -68,6 +68,19 @@ export interface ReplayStrategyInput {
   assertions: unknown[];
   startedAt: string;
   failureStatus?: string | null;
+  artifactReader?: {
+    read(key: string): Promise<unknown | null> | unknown | null;
+  };
+  workflow?: unknown;
+  payload?: unknown;
+  execution?: unknown;
+  cassette?: unknown;
+  limits?: unknown;
+  failurePayload?: unknown;
+  payloadObjectKey?: string | null;
+  executionObjectKey?: string | null;
+  workflowObjectKey?: string | null;
+  patchContext?: unknown;
   [key: string]: unknown;
 }
 

@@ -35,7 +35,12 @@ import {
   REPLAY_QUEUE,
   SKELETON_QUEUE,
 } from "../queue/contracts.js";
-import { createReplayService } from "../replay/index.js";
+import {
+  createReplayService,
+  createRunnerClient,
+  createRunnerStrategies,
+  loadRunnerClientConfig,
+} from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
 import {
   createCaptureJobHandler,
@@ -119,11 +124,22 @@ export async function startWorker(
     diagnosisService,
     patchPlanningService,
   );
+  const artifactReader = createJsonArtifactReader(artifacts);
+  const runnerConfig = loadRunnerClientConfig(env);
+  const runnerStrategies = runnerConfig.url === ""
+    ? undefined
+    : createRunnerStrategies({
+        client: createRunnerClient({ env }),
+        artifactReader,
+      });
   const replayService = createReplayService({
     repository: createReplayRepository(appPool),
     artifacts: {
       store: (input) => artifacts.store(input),
     },
+    ...(runnerStrategies === undefined
+      ? {}
+      : { strategies: runnerStrategies, artifactReader }),
   });
   const replayHandler = createReplayJobHandler(replayService);
 

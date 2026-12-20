@@ -59,6 +59,12 @@ export interface ReplayReport {
   logs_object_key: string | null;
   error: string | null;
   logs?: unknown;
+  nodeResults?: unknown;
+  node_results?: unknown;
+  nodes?: unknown;
+  backend?: string | null;
+  cleanup?: unknown;
+  caps?: unknown;
 }
 
 export interface ReplayReportOptions {
@@ -242,6 +248,17 @@ export function buildReplayReport(
     error,
   };
   if (logs !== undefined) report.logs = logs;
+  const nodeResults = firstDefined(record, ["nodeResults", "node_results", "nodes"]);
+  if (nodeResults !== undefined) {
+    const redactedNodes = redactJson(nodeResults);
+    report.nodeResults = redactedNodes;
+    report.node_results = redactedNodes;
+    report.nodes = redactedNodes;
+  }
+  const backend = firstText(record, ["backend"]);
+  if (backend !== null) report.backend = backend;
+  if (record.cleanup !== undefined) report.cleanup = redactJson(record.cleanup);
+  if (record.caps !== undefined) report.caps = redactJson(record.caps);
   return report;
 }
 
@@ -274,6 +291,9 @@ export function serializeReplayLogs(
     started_at: base.started_at ?? base.startedAt ?? null,
     completed_at: base.completed_at ?? base.completedAt ?? null,
     error: base.error ?? null,
+    node_results: base.node_results ?? base.nodeResults ?? [],
+    backend: base.backend ?? null,
+    cleanup: base.cleanup ?? null,
     logs: base.logs ?? null,
   };
   for (const [key, value] of Object.entries(context)) {

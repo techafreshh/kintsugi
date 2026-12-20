@@ -18,6 +18,8 @@
     "start:api": "node apps/server/dist/main.js",
     "worker": "node apps/server/dist/worker/main.js",
     "start:web": "npm run start -w @kintsugi/web",
+    "start:runner": "node runner/dist/main.js serve",
+    "runner": "node runner/dist/main.js",
     "dev": "npm run dev:web",
     "dev:web": "npm run dev -w @kintsugi/web",
     "migrate": "node apps/server/dist/db/migrate-cli.js",
