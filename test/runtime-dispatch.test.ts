@@ -162,8 +162,9 @@ describe("unified path dispatch", () => {
       ),
   };
 
-  it("classifies only /healthz, /api, /api/*, and /hooks/* as v2", () => {
+  it("classifies only /healthz, /metrics, /api, /api/*, and /hooks/* as v2", () => {
     expect(isV2Path("/healthz")).toBe(true);
+    expect(isV2Path("/metrics")).toBe(true);
     expect(isV2Path("/api")).toBe(true);
     expect(isV2Path("/api/demo")).toBe(true);
     expect(isV2Path("/hooks/abc")).toBe(true);
@@ -172,11 +173,20 @@ describe("unified path dispatch", () => {
     expect(isV2Path("/error-hook")).toBe(false);
     expect(isV2Path("/apiary")).toBe(false);
     expect(isV2Path("/hooks")).toBe(false);
+    expect(isV2Path("/metrics/")).toBe(false);
+    expect(isV2Path("/metricsx")).toBe(false);
   });
 
   it("routes v2 paths to the v2 app and preserves status/headers/body", async () => {
     const dispatcher = createUnifiedDispatcher(v2, legacy);
-    for (const path of ["/healthz", "/api/auth/login", "/api/demo", "/api", "/hooks/token"]) {
+    for (const path of [
+      "/healthz",
+      "/metrics",
+      "/api/auth/login",
+      "/api/demo",
+      "/api",
+      "/hooks/token",
+    ]) {
       const response = await dispatcher.fetch(new Request(`http://localhost${path}`));
       expect(response.status).toBe(201);
       expect(response.headers.get("x-handler")).toBe("v2");
@@ -186,7 +196,15 @@ describe("unified path dispatch", () => {
 
   it("routes legacy and unknown paths to the fallback app verbatim", async () => {
     const dispatcher = createUnifiedDispatcher(v2, legacy);
-    for (const path of ["/", "/dashboard", "/error-hook", "/missing", "/apiary"]) {
+    for (const path of [
+      "/",
+      "/dashboard",
+      "/error-hook",
+      "/missing",
+      "/apiary",
+      "/metrics/",
+      "/metricsx",
+    ]) {
       const response = await dispatcher.fetch(new Request(`http://localhost${path}`));
       expect(response.status).toBe(202);
       expect(response.headers.get("x-handler")).toBe("legacy");

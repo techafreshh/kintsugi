@@ -14,6 +14,7 @@ import { registerFailureRoutes } from "./api/failures.js";
 import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
+import { registerMetrics } from "./api/metrics.js";
 import { registerPatchRoutes } from "./api/patches.js";
 import { registerReplayRoutes } from "./api/replays.js";
 import { registerReportRoutes } from "./api/reports.js";
@@ -62,6 +63,10 @@ import {
   type InstanceService,
 } from "./instances/service.js";
 import { createLLMPort } from "./llm/index.js";
+import {
+  createMetricsRegistry,
+  type MetricsRegistry,
+} from "./metrics/index.js";
 import {
   createJsonArtifactReader,
   type DiagnosisService,
@@ -115,6 +120,7 @@ export interface CreateAppOptions {
   audit?: AuditService;
   demo?: DemoService;
   reports?: ReportsService;
+  metrics?: MetricsRegistry;
   publicUrl?: string | null;
 }
 
@@ -330,6 +336,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const audit = options.audit ?? createDefaultAuditService();
   const demo = options.demo ?? createDefaultDemoService(failures);
   const reports = options.reports ?? createDefaultReportsService();
+  const metrics = options.metrics ?? createMetricsRegistry();
   const publicUrl =
     options.publicUrl === undefined
       ? loadServerConfig().publicUrl
@@ -339,6 +346,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     await next();
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
   });
+  registerMetrics(app, metrics);
   app.use("/api/*", createAuthMiddleware(auth));
   registerHealthRoute(app);
   registerAuthRoutes(

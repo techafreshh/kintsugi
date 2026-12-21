@@ -106,9 +106,11 @@ black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts
    `KINTSUGI_ENCRYPTION_KEY`, then run `docker compose up --build`. Compose
    starts `db`, one-shot `migrate`, `api`, `worker`, and `web`.
 2. Open the web app at `http://127.0.0.1:3000/` and probe the API at
-   `http://127.0.0.1:8080/healthz` (`200 {"ok":true}`). Same-origin API
+   `http://127.0.0.1:8080/healthz` (`200 {"ok":true}`) and
+   `http://127.0.0.1:8080/metrics` (Prometheus text counters). Same-origin API
    calls from the web origin are proxied: `http://127.0.0.1:3000/api/demo`
-   reaches the API, so `/demo` loads its data through that proxy.
+   and `http://127.0.0.1:3000/metrics` reach the API, so `/demo` loads its
+   data and scrapes work through that proxy.
 3. Public pages: `/`, `/docs`, `/demo`, `/bench`, `/login`, `/signup` (alias
    `/register`).
 4. Create a workspace at `/signup` (`POST /api/auth/register`) or sign in at
@@ -156,6 +158,7 @@ in the external submission.
 | CLI `fix` / `seed-demo` and demo seeding | Tests + CLI | [test/cli-fix.test.ts](../test/cli-fix.test.ts), [test/seedDemo.test.ts](../test/seedDemo.test.ts), [test/demo-seed.test.ts](../test/demo-seed.test.ts); `./bin/kintsugi fix <event-id>`, `./bin/kintsugi seed-demo`, `npm run demo:seed` |
 | Auth, roles, tenant isolation, and abuse resistance | Tests | [test/auth-api.test.ts](../test/auth-api.test.ts), [test/registration.test.ts](../test/registration.test.ts), [test/accounts-api.test.ts](../test/accounts-api.test.ts), [test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts), [test/tenant-isolation.test.ts](../test/tenant-isolation.test.ts), [apps/server/test/security/prompt-injection.test.ts](../apps/server/test/security/prompt-injection.test.ts), [apps/server/test/security/tenant-isolation.test.ts](../apps/server/test/security/tenant-isolation.test.ts), [apps/server/test/security/unauthenticated-mutations.test.ts](../apps/server/test/security/unauthenticated-mutations.test.ts), [apps/server/test/security/webhook-abuse.test.ts](../apps/server/test/security/webhook-abuse.test.ts); `npm test -- security` |
 | Reliability: crash recovery, duplicate webhook, idempotent publish | Tests | [apps/server/test/reliability/capture-crash.test.ts](../apps/server/test/reliability/capture-crash.test.ts), [apps/server/test/reliability/duplicate-webhook.test.ts](../apps/server/test/reliability/duplicate-webhook.test.ts), [apps/server/test/reliability/idempotent-publish.test.ts](../apps/server/test/reliability/idempotent-publish.test.ts); `npm test -- reliability` |
+| Metrics endpoint (`GET /metrics` Prometheus-style counters) | Tests + URL | [test/metrics.test.ts](../test/metrics.test.ts), [test/runtime-dispatch.test.ts](../test/runtime-dispatch.test.ts), [test/runtime-unified.test.ts](../test/runtime-unified.test.ts), [test/api-shutdown.test.ts](../test/api-shutdown.test.ts), [test/web-api-proxy.test.ts](../test/web-api-proxy.test.ts); `curl -i http://127.0.0.1:8080/metrics`, `GET /metrics` |
 | Hash-chained audit log and verification | Tests + URL | [test/audit-chain.test.ts](../test/audit-chain.test.ts), [test/audit-api.test.ts](../test/audit-api.test.ts), [test/runtime-unified.test.ts](../test/runtime-unified.test.ts); `GET /api/audit`, `GET /api/audit/verify`, `/app/audit`, `/audit` |
 | Weekly reports and CSV export | Tests + URL | [test/reports-domain.test.ts](../test/reports-domain.test.ts), [test/reports-api.test.ts](../test/reports-api.test.ts), [test/reports-runtime-contract.test.ts](../test/reports-runtime-contract.test.ts); `GET /api/reports/weekly`, `GET /api/reports/weekly.csv`, `/app/reports`, `/reports` |
 | Public demo workspace | Tests + URL | [test/demo-api.test.ts](../test/demo-api.test.ts), [test/demo-live.test.ts](../test/demo-live.test.ts), [test/web-demo-ui.test.ts](../test/web-demo-ui.test.ts); `/demo`, `GET /api/demo`, `GET /api/demo/failures/:id` |

@@ -1,6 +1,6 @@
 /**
  * Dependency-free reverse proxy from the standalone web export host to the
- * Kintsugi API. Forwards `/api`, `/api/*`, `/hooks`, and `/hooks/*` for every
+ * Kintsugi API. Forwards `/api`, `/api/*`, `/hooks`, `/hooks/*`, and `/metrics` for every
  * HTTP method while preserving method, path+query, body, end-to-end headers
  * (including the inbound `Host` so API-built hook URLs point back at the web
  * origin), status, and response headers.
@@ -11,6 +11,7 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "../../../packages/shared/src/security.ts";
+import { METRICS_PATH } from "../../../packages/shared/src/metrics.ts";
 
 export const DEFAULT_API_PROXY_TARGET = "http://127.0.0.1:8080";
 
@@ -57,9 +58,10 @@ export function resolveApiProxyTarget(env = process.env) {
   return DEFAULT_API_PROXY_TARGET;
 }
 
-/** Exact or slash-delimited `/api` and `/hooks` paths belong to the API. */
+/** Exact `/metrics` or exact/slash-delimited `/api` and `/hooks` paths belong to the API. */
 export function isApiProxyPath(pathname) {
   return (
+    pathname === METRICS_PATH ||
     pathname === "/api" ||
     pathname.startsWith("/api/") ||
     pathname === "/hooks" ||
