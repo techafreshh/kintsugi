@@ -9,7 +9,7 @@ API, Next.js app). Read this before editing.
 | Path | Responsibility |
 |---|---|
 | `packages/shared/` | Framework-free shared contracts (`@kintsugi/shared`): `/healthz` shape, CSP builder (`security.ts`), session cookie contract (`session.ts`: cookie/hint names, presence helpers, hint `Set-Cookie`), and the static-host detail-shell route resolver (`static-routes.ts`). No Node I/O, no dependencies. |
-| `packages/core/` | Pure domain modules moved out of legacy `src/` (`sanitize`, `redact`, `workflowDiff`, `workflowView`, `connections`, `patchOps`, `tier`; `@kintsugi/core`). No Node I/O, no framework imports. |
+| `packages/core/` | Pure domain modules moved out of legacy `src/` (`sanitize`, `redact`, `workflowDiff`, `workflowView` with `workflowViewTypes`/`workflowViewSanitize`/`workflowViewInputs`/`workflowViewAnalysis`, `connections`, `patchOps` with `patchTypes`/`patchNodePath`, `tier`; `@kintsugi/core`). No Node I/O, no framework imports; every core source file stays within the 400-line soft budget. |
 | `apps/server/src/main.ts` | Thin v2 API entrypoint: compose config + `createApp()` + serve, returning an idempotent async drain (server → queue → pool) and installing SIGINT/SIGTERM shutdown handlers in its direct-execution guard. No route definitions. |
 | `apps/server/src/app.ts` | Composes route registration and JSON 404/500 fallbacks. |
 | `apps/server/src/shutdown.ts` | Single-flight API signal shutdown policy and bounded HTTP server close (`installShutdownHandlers`, `closeServer`, issue #304). Node types only; no framework/SQL imports. |
