@@ -75,6 +75,7 @@ describe("operator environment variables", () => {
   const keys = [
     "POSTGRES_HOST",
     "WEB_PORT",
+    "KINTSUGI_API_URL",
     "KINTSUGI_BACKUP_DIR",
     "RESTIC_REPOSITORY",
     "RESTIC_PASSWORD",

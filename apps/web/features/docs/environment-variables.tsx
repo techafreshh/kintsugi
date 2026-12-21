@@ -116,6 +116,11 @@ const ENVIRONMENT_VARIABLES: readonly EnvironmentVariable[] = [
       "Static web export root hosted by the receiver; defaults to the built export.",
   },
   {
+    name: "KINTSUGI_API_URL",
+    purpose:
+      "API origin that the standalone web export host proxies /api and /hooks requests to; blank defaults to http://127.0.0.1:8080 and compose sets http://api:8080.",
+  },
+  {
     name: "DASHBOARD_TOKEN",
     purpose:
       "Bearer token guarding legacy dashboard mutations; blank disables the check for local use.",

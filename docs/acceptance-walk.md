@@ -106,7 +106,9 @@ black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts
    `KINTSUGI_ENCRYPTION_KEY`, then run `docker compose up --build`. Compose
    starts `db`, one-shot `migrate`, `api`, `worker`, and `web`.
 2. Open the web app at `http://127.0.0.1:3000/` and probe the API at
-   `http://127.0.0.1:8080/healthz` (`200 {"ok":true}`).
+   `http://127.0.0.1:8080/healthz` (`200 {"ok":true}`). Same-origin API
+   calls from the web origin are proxied: `http://127.0.0.1:3000/api/demo`
+   reaches the API, so `/demo` loads its data through that proxy.
 3. Public pages: `/`, `/docs`, `/demo`, `/bench`, `/login`, `/signup` (alias
    `/register`).
 4. Create a workspace at `/signup` (`POST /api/auth/register`) or sign in at
@@ -126,7 +128,8 @@ black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts
    read-only demo endpoints are `GET /api/demo` and
    `GET /api/demo/failures/:id`.
 6. Optionally seed the public demo workspace with `npm run demo:seed`, then
-   open `/demo` or query `/api/demo` to see the fixed demo failures.
+   open `/demo` (which fetches `/api/demo` via the web-origin proxy) or query
+   `/api/demo` directly to see the fixed demo failures.
 
 ### Operator VPS smoke path
 

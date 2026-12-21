@@ -120,11 +120,13 @@ describe("docker-compose core stack", () => {
     expect(api).toContain("service_completed_successfully");
   });
 
-  it("web builds the web Dockerfile, publishes loopback 3000, and healthchecks /", () => {
+  it("web builds the web Dockerfile, publishes loopback 3000, healthchecks /, and proxies /api to the API", () => {
     const web = service("web");
     expect(web).toContain("dockerfile: apps/web/Dockerfile");
     expect(web).toContain("127.0.0.1:${WEB_PORT:-3000}:3000");
     expect(web).toContain("http://127.0.0.1:3000/");
+    expect(web).toContain("KINTSUGI_API_URL: http://api:8080");
+    expect(web).toMatch(/depends_on:\s*\n\s+api:\s*\n\s+condition: service_healthy/);
   });
 
   it("ops uptime sidecar targets the API health endpoint and mounts scripts read-only", () => {

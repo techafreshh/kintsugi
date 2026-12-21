@@ -24,6 +24,11 @@ import {
   isAuthenticatedPagePath,
   resolveFailureDetailShell,
 } from "../../../packages/shared/src/static-routes.ts";
+import {
+  createApiProxy,
+  isApiProxyPath,
+  resolveApiProxyTarget,
+} from "./api-proxy.mjs";
 
 const DEFAULT_ROOT = fileURLToPath(new URL("../out/", import.meta.url));
 
@@ -83,17 +88,10 @@ function resolveFile(root, pathname) {
 }
 
 /** Serve exported files for one request; 404 plain text for anything missing. */
-export function createExportServer(root = DEFAULT_ROOT) {
+export function createExportServer(root = DEFAULT_ROOT, env = process.env) {
   const resolvedRoot = resolve(root);
+  const proxyApi = createApiProxy(resolveApiProxyTarget(env));
   return createServer((req, res) => {
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405, {
-        "content-type": "text/plain; charset=utf-8",
-        [CONTENT_SECURITY_POLICY_HEADER]: API_CONTENT_SECURITY_POLICY,
-      });
-      res.end("Method Not Allowed");
-      return;
-    }
     let pathname;
     try {
       pathname = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -103,6 +101,18 @@ export function createExportServer(root = DEFAULT_ROOT) {
         [CONTENT_SECURITY_POLICY_HEADER]: API_CONTENT_SECURITY_POLICY,
       });
       res.end("Bad Request");
+      return;
+    }
+    if (isApiProxyPath(pathname)) {
+      proxyApi(req, res);
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, {
+        "content-type": "text/plain; charset=utf-8",
+        [CONTENT_SECURITY_POLICY_HEADER]: API_CONTENT_SECURITY_POLICY,
+      });
+      res.end("Method Not Allowed");
       return;
     }
     if (isAuthenticatedPagePath(pathname)) {
@@ -162,7 +172,7 @@ export function createExportServer(root = DEFAULT_ROOT) {
 /** Bind the export server to `$PORT` (default 3000) on all interfaces. */
 export function startExportServer(env = process.env) {
   const port = Number.parseInt(env.PORT?.trim() || "", 10) || 3000;
-  const server = createExportServer(resolveExportRoot(env));
+  const server = createExportServer(resolveExportRoot(env), env);
   server.listen(port, "0.0.0.0", () => {
     console.log(`kintsugi web export listening on port ${port}`);
   });

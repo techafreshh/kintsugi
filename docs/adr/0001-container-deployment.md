@@ -23,9 +23,16 @@ laptop without committed secrets or hand-built images.
   and exposes port 3000.
 - `docker-compose.yml` defines the unprofiled core stack: `db` (Postgres 16),
   one-shot `migrate` (`depends_on db: service_healthy`), `api` and `worker`
-  (`depends_on migrate: service_completed_successfully`), and `web`.
-  Migrations are a dedicated service instead of running inside API/worker so
-  replicas never race and restarts do not re-run schema work.
+  (`depends_on migrate: service_completed_successfully`), and `web`
+  (`depends_on api: service_healthy`). Migrations are a dedicated service
+  instead of running inside API/worker so replicas never race and restarts do
+  not re-run schema work.
+- The standalone web export host (`serve-export.mjs` via `api-proxy.mjs`)
+  streams `/api` and `/hooks` requests to `KINTSUGI_API_URL`, preserving the
+  inbound `Host` header and request/response bodies, and maps unreachable
+  upstreams to `502 {"error":"bad_gateway"}`. Compose sets
+  `KINTSUGI_API_URL=http://api:8080` on `web`; `/healthz` stays local so the
+  static readiness contract and page guards are unchanged.
 - All published host ports bind to `127.0.0.1`: API `${PORT:-8080}:8080`,
   web `${WEB_PORT:-3000}:3000`, Postgres `${POSTGRES_PORT:-5432}:5432`, and
   dev-profile extras. No external Docker network is required.
@@ -44,6 +51,10 @@ laptop without committed secrets or hand-built images.
 - `docker compose up --build` starts a working stack after
   `POSTGRES_PASSWORD` is set in `.env` or the environment; `GET /healthz`
   returns `{"ok":true}` on the API and `GET /` serves the web export.
+- The browser can fetch same-origin API URLs from the web origin: `GET
+  http://127.0.0.1:3000/api/demo` reaches the API through the web proxy, so
+  `/demo` loads the seeded demo workspace without a separate gateway or
+  reverse-proxy container.
 - Server and web images share Node 22.23.4 tags at or above the security
   advisory baseline and run as non-root.
 - Operators must ensure the host `data/artifacts` directory is writable by

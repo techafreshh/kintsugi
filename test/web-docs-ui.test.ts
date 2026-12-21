@@ -158,6 +158,7 @@ describe("public docs route and feature contracts", () => {
       "LLM_PROVIDER",
       "KINTSUGI_RUNNER_URL",
       "KINTSUGI_ARTIFACTS_DIR",
+      "KINTSUGI_API_URL",
     ]) {
       expect(env, name).toContain(name);
     }
