@@ -182,6 +182,73 @@ describe("runner HTTP server health and auth", () => {
     }
   });
 
+  it("ignores query-string tokens while preserving header auth", async () => {
+    let starts = 0;
+    const backend = {
+      name: "fake",
+      async start() {
+        starts += 1;
+        return {
+          backend: "fake",
+          nodeResults: [],
+          mockedCalls: 0,
+          violations: 0,
+        };
+      },
+    };
+    const running = await startRunnerServer({
+      config: localConfig(),
+      backend,
+    });
+    try {
+      const job = jobFixture();
+      const token = signRunnerJobToken(job, { secret: SECRET, ttlSeconds: 300 });
+      const encoded = encodeURIComponent(token);
+      for (const url of [
+        `${running.url}/jobs?token=${encoded}`,
+        `${running.url}/run?jobToken=${encoded}`,
+        `${running.url}/replay?token=${encoded}`,
+        `${running.url}/execute?jobToken=${encoded}`,
+      ]) {
+        const response = await requestJson(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ job }),
+        });
+        expect(response.status).toBe(401);
+        expect(response.body).toEqual({
+          error: "unauthorized",
+          reason: "missing_token",
+          status: 401,
+        });
+      }
+      expect(starts).toBe(0);
+    } finally {
+      await running.close();
+    }
+
+    const authorizedServer = await startRunnerServer({ config: localConfig() });
+    try {
+      const job = jobFixture();
+      const token = signRunnerJobToken(job, { secret: SECRET, ttlSeconds: 300 });
+      const authorized = await requestJson(
+        `${authorizedServer.url}/jobs?token=leaked-value`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ job }),
+        },
+      );
+      expect(authorized.status).toBe(200);
+      expect((authorized.body as Record<string, unknown>).outcome).toBe("passed");
+    } finally {
+      await authorizedServer.close();
+    }
+  });
+
   it("rejects a bad header token with 401 before reading an oversized body", async () => {
     const running = await startRunnerServer({
       config: localConfig({ maxBodyBytes: 200 }),
