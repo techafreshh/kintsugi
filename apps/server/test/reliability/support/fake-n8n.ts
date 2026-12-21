@@ -33,6 +33,8 @@ export interface FakeN8nSnapshot {
   workflowReads: number;
   workflowUpdates: number;
   publicationStatusReads: number;
+  testRunCreates: number;
+  testRunReads: number;
   invalidAuth: number;
   currentVersionId: string;
   activeVersionId: string;
@@ -41,10 +43,17 @@ export interface FakeN8nSnapshot {
   requests: FakeN8nRequest[];
 }
 
+export interface FakeN8nFailureOptions {
+  statusCode?: number;
+  message?: string;
+}
+
 export interface FakeN8nOptions {
   apiKey: string;
   workflowId?: string;
   publishDelayMs?: number;
+  evaluationTrigger?: boolean;
+  failure?: FakeN8nFailureOptions;
 }
 
 export interface FakeN8n {
@@ -76,10 +85,59 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const HTTP_STATUS_TEXT: Readonly<Record<number, string>> = {
+  400: "Bad Request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  409: "Conflict",
+  413: "Payload Too Large",
+  422: "Unprocessable Entity",
+  429: "Too Many Requests",
+  500: "Internal Server Error",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+};
+
 function createWorkflowFixture(
   workflowId: string,
   versionId: string,
+  evaluationTrigger = false,
 ): UnknownRecord {
+  const nodes: UnknownRecord[] = [
+    {
+      id: "node-webhook",
+      name: "Webhook",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2,
+      position: [0, 0],
+      parameters: { path: "reliability", httpMethod: "POST" },
+    },
+    {
+      id: "node-http",
+      name: "HTTP Request",
+      type: "n8n-nodes-base.httpRequest",
+      typeVersion: 4.2,
+      position: [220, 0],
+      parameters: {
+        method: "GET",
+        url: "https://api.example.test/orders",
+        options: {},
+      },
+      credentials: { http: { id: "cred-1", name: "Orders API" } },
+    },
+  ];
+  if (evaluationTrigger) {
+    nodes.push({
+      id: "node-evaluation",
+      name: "Evaluation",
+      type: "n8n-nodes-base.evaluationTrigger",
+      typeVersion: 1,
+      position: [440, 0],
+      parameters: {},
+    });
+  }
   return {
     id: workflowId,
     name: "Reliability Orders",
@@ -87,29 +145,7 @@ function createWorkflowFixture(
     versionId,
     activeVersionId: versionId,
     versionCounter: 1,
-    nodes: [
-      {
-        id: "node-webhook",
-        name: "Webhook",
-        type: "n8n-nodes-base.webhook",
-        typeVersion: 2,
-        position: [0, 0],
-        parameters: { path: "reliability", httpMethod: "POST" },
-      },
-      {
-        id: "node-http",
-        name: "HTTP Request",
-        type: "n8n-nodes-base.httpRequest",
-        typeVersion: 4.2,
-        position: [220, 0],
-        parameters: {
-          method: "GET",
-          url: "https://api.example.test/orders",
-          options: {},
-        },
-        credentials: { http: { id: "cred-1", name: "Orders API" } },
-      },
-    ],
+    nodes,
     connections: {
       Webhook: {
         main: [[{ node: "HTTP Request", type: "main", index: 0 }]],
@@ -119,10 +155,28 @@ function createWorkflowFixture(
   };
 }
 
+function failureFixtureDetails(
+  failure: FakeN8nFailureOptions | undefined,
+): { statusCode: number; message: string; error: string } {
+  const statusCode = failure?.statusCode ?? 401;
+  const message =
+    failure?.message ??
+    (statusCode === 401
+      ? "Request failed with status code 401"
+      : `Request failed with status code ${statusCode}`);
+  return {
+    statusCode,
+    message,
+    error: HTTP_STATUS_TEXT[statusCode] ?? message,
+  };
+}
+
 function createExecutionFixture(
   executionId: string,
   workflowId: string,
+  failure?: FakeN8nFailureOptions,
 ): UnknownRecord {
+  const details = failureFixtureDetails(failure);
   return {
     id: executionId,
     workflowId,
@@ -138,9 +192,18 @@ function createExecutionFixture(
           "HTTP Request": [
             {
               executionStatus: "error",
-              error: { message: "Request failed with status code 401" },
+              error: { message: details.message },
               data: {
-                main: [[{ json: { statusCode: 401, error: "Unauthorized" } }]],
+                main: [
+                  [
+                    {
+                      json: {
+                        statusCode: details.statusCode,
+                        error: details.error,
+                      },
+                    },
+                  ],
+                ],
               },
             },
           ],
@@ -148,6 +211,21 @@ function createExecutionFixture(
       },
     },
     credentials: { shared: { id: "exec-cred" } },
+  };
+}
+
+function createTestRunFixture(
+  runId: string,
+  workflowId: string,
+): UnknownRecord {
+  return {
+    id: runId,
+    workflowId,
+    status: "completed",
+    outcome: "passed",
+    finalResult: "success",
+    assertions: [],
+    metrics: { mockedCalls: 2, violations: 0, durationMs: 120 },
   };
 }
 
@@ -244,6 +322,8 @@ export async function startFakeN8n(
   let workflowReads = 0;
   let workflowUpdates = 0;
   let publicationStatusReads = 0;
+  let testRunCreates = 0;
+  let testRunReads = 0;
   let invalidAuth = 0;
   let holdNextCount = 0;
   let versionCounter = 1;
@@ -251,7 +331,11 @@ export async function startFakeN8n(
   let activeVersionId = "v1";
   let publishedVersionId: string | null = null;
   let publicationStatus = "not_published";
-  let liveWorkflow: UnknownRecord = createWorkflowFixture(workflowId, "v1");
+  let liveWorkflow: UnknownRecord = createWorkflowFixture(
+    workflowId,
+    "v1",
+    options.evaluationTrigger === true,
+  );
   versions.set("v1", liveWorkflow);
 
   function currentWorkflow(): UnknownRecord {
@@ -363,7 +447,11 @@ export async function startFakeN8n(
         waiter?.(executionId);
         await gate;
       }
-      respond(res, 200, createExecutionFixture(executionId, workflowId));
+      respond(
+        res,
+        200,
+        createExecutionFixture(executionId, workflowId, options.failure),
+      );
       return;
     }
 
@@ -400,6 +488,48 @@ export async function startFakeN8n(
           requestedVersion,
         );
         respond(res, outcome.status, outcome.body);
+        return;
+      }
+      if (method === "POST" && workflowPath.suffix === "/test-runs") {
+        const body = await readJsonBody(req);
+        if (!body.ok) {
+          respond(res, body.status, { message: "invalid body" });
+          return;
+        }
+        testRunCreates += 1;
+        respond(
+          res,
+          201,
+          createTestRunFixture(`test-run-${testRunCreates}`, workflowId),
+        );
+        return;
+      }
+      if (method === "GET" && workflowPath.suffix === "/test-runs") {
+        testRunReads += 1;
+        respond(res, 200, {
+          data: [createTestRunFixture("test-run-1", workflowId)],
+          nextCursor: null,
+        });
+        return;
+      }
+      if (
+        method === "GET" &&
+        workflowPath.suffix.startsWith("/test-runs/")
+      ) {
+        testRunReads += 1;
+        const rawRunId = workflowPath.suffix.slice("/test-runs/".length);
+        let runId = "";
+        try {
+          runId = decodeURIComponent(rawRunId);
+        } catch {
+          respond(res, 400, { message: "bad test run id" });
+          return;
+        }
+        if (runId === "") {
+          respond(res, 404, { message: "test run not found" });
+          return;
+        }
+        respond(res, 200, createTestRunFixture(runId, workflowId));
         return;
       }
       if (method === "GET" && workflowPath.suffix.startsWith("/versions/")) {
@@ -519,6 +649,8 @@ export async function startFakeN8n(
       workflowReads,
       workflowUpdates,
       publicationStatusReads,
+      testRunCreates,
+      testRunReads,
       invalidAuth,
       currentVersionId,
       activeVersionId,

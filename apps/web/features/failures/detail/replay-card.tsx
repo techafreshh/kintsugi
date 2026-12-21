@@ -37,8 +37,10 @@ import type { FailureDetailReplay } from "./types";
  */
 export function ReplayCard({
   replays,
+  action,
 }: {
   replays: readonly FailureDetailReplay[];
+  action?: React.ReactNode;
 }): React.ReactElement {
   const defaultReplay =
     replays.length > 0 ? replays[replays.length - 1] : null;
@@ -59,6 +61,11 @@ export function ReplayCard({
         </CardDescription>
       </CardHeader>
       <CardPanel className="min-w-0 p-0">
+        {action !== undefined && action !== null ? (
+          <div className="border-b border-border px-4 py-3 sm:px-6">
+            {action}
+          </div>
+        ) : null}
         {replays.length === 0 || defaultReplay === null ? (
           <SectionEmptyState message="No replay has been recorded yet. Queue a replay to verify assertions and mock counts." />
         ) : (

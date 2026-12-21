@@ -1,6 +1,13 @@
 /** Same-origin failure detail transport for the browser screen (no React imports). */
 import { parseFailureDetail } from "@/features/failures/detail/parse";
 import type { FailureDetail, FetchFailureDetailResult } from "./types.js";
+import { firstString, isRecord, trimmedString } from "@/features/failures/detail/parse-values";
+import {
+  REPLAY_MALFORMED_MESSAGE,
+  REPLAY_NETWORK_MESSAGE,
+  replayQueueErrorMessage,
+  type ReplayQueueStrategy,
+} from "@/features/failures/detail/replay-actions";
 
 const JSON_HEADERS = { accept: "application/json" };
 
@@ -50,4 +57,74 @@ export async function fetchFailureDetail(
     };
   }
   return { ok: true, detail };
+}
+
+export type ReplayQueueError =
+  | "network"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "invalid"
+  | "server"
+  | "malformed";
+
+export type QueueReplayResult =
+  | { ok: true; replayId: string; runnerType: string | null }
+  | { ok: false; error: ReplayQueueError; message: string };
+
+function errorKindFor(status: number): ReplayQueueError {
+  if (status === 400) return "invalid";
+  if (status === 401) return "unauthorized";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  if (status === 409) return "conflict";
+  return "server";
+}
+
+/** POSTs one replay strategy for a patch and maps 202/error responses. */
+export async function queueReplay(
+  patchId: string,
+  strategy: ReplayQueueStrategy,
+  fetchFn: typeof fetch = fetch,
+): Promise<QueueReplayResult> {
+  let response: Response;
+  try {
+    response = await fetchFn(
+      `/api/patches/${encodeURIComponent(patchId)}/replay`,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { ...JSON_HEADERS, "content-type": "application/json" },
+        body: JSON.stringify({ strategy }),
+      },
+    );
+  } catch {
+    return { ok: false, error: "network", message: REPLAY_NETWORK_MESSAGE };
+  }
+  const body = await readJson(response);
+  const record = isRecord(body) ? body : {};
+  const code = trimmedString(record.error);
+  if (response.status === 202) {
+    const nested = isRecord(record.replay) ? record.replay : null;
+    const replayId =
+      (nested === null
+        ? null
+        : firstString(nested, ["id", "replay_id", "replayId"])) ??
+      firstString(record, ["id", "replay_id", "replayId"]);
+    if (replayId === null) {
+      return { ok: false, error: "malformed", message: REPLAY_MALFORMED_MESSAGE };
+    }
+    const runnerType =
+      (nested === null
+        ? null
+        : firstString(nested, ["runner_type", "runnerType", "strategy"])) ??
+      firstString(record, ["runner_type", "runnerType", "strategy"]);
+    return { ok: true, replayId, runnerType };
+  }
+  return {
+    ok: false,
+    error: errorKindFor(response.status),
+    message: replayQueueErrorMessage(response.status, code),
+  };
 }
