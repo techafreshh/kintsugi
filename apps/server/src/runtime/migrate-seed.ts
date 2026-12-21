@@ -3,6 +3,7 @@
  * migrations with the existing privileged runner and optionally seed the
  * idempotent public demo workspace on one admin pool.
  */
+import type { Pool as PgPool } from "pg";
 import { createAdminPool } from "../db/pool.js";
 import {
   loadMigrations,
@@ -18,6 +19,12 @@ export interface PrepareRuntimeDatabaseOptions {
   databaseUrl: string;
   seedDemo: boolean;
   logger?: Logger;
+}
+
+export interface SeedDemoWorkspaceOptions {
+  databaseUrl: string;
+  logger?: Logger;
+  connectionTimeoutMillis?: number;
 }
 
 export interface RuntimeDatabasePreparation {
@@ -37,6 +44,43 @@ export function parseSeedDemoSetting(
     value === "off" ||
     value === "no"
   );
+}
+
+async function seedDemoOnPool(
+  pool: PgPool,
+  logger?: Logger,
+): Promise<DemoSeedSummary> {
+  const seeder = createDemoSeeder({
+    repository: createDemoRepository(pool),
+  });
+  const seed = await seeder.run();
+  logger?.info("kintsugi demo workspace ready", {
+    tenant_slug: seed.tenantSlug,
+    failures: seed.counts.failures,
+    instances: seed.counts.instances,
+  });
+  return seed;
+}
+
+/** Idempotently seeds the fixed public demo workspace on a short-lived admin pool. */
+export async function seedDemoWorkspace(
+  options: SeedDemoWorkspaceOptions,
+): Promise<DemoSeedSummary> {
+  const { databaseUrl, logger, connectionTimeoutMillis = 2000 } = options;
+  const pool = createAdminPool(databaseUrl, {
+    connectionTimeoutMillis,
+    max: 1,
+  });
+  pool.on("error", (error: unknown) => {
+    logger?.warn("kintsugi runtime admin pool error", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+  try {
+    return await seedDemoOnPool(pool, logger);
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
 }
 
 export async function prepareRuntimeDatabase(
@@ -61,18 +105,9 @@ export async function prepareRuntimeDatabase(
       applied: migrations.applied.length,
       pending: migrations.pending.length,
     });
-    let seed: DemoSeedSummary | null = null;
-    if (seedDemo) {
-      const seeder = createDemoSeeder({
-        repository: createDemoRepository(pool),
-      });
-      seed = await seeder.run();
-      logger?.info("kintsugi demo workspace ready", {
-        tenant_slug: seed.tenantSlug,
-        failures: seed.counts.failures,
-        instances: seed.counts.instances,
-      });
-    }
+    const seed = seedDemo
+      ? await seedDemoOnPool(pool, logger)
+      : null;
     return { migrations, seed };
   } finally {
     await pool.end().catch(() => undefined);

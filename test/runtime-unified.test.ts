@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DEMO_FAILURE_VERIFIED_ID } from "../apps/server/src/demo/ids.js";
+import {
+  DEMO_FAILURE_DIAGNOSED_ID,
+  DEMO_FAILURE_PATCHED_ID,
+  DEMO_FAILURE_VERIFIED_ID,
+} from "../apps/server/src/demo/ids.js";
 
 /**
  * Unified runtime integration (issue #339): the real receiver source entrypoint
@@ -178,6 +182,11 @@ describe("unified receiver runtime", () => {
       join(webRoot, "audit", "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi audit</title></head><body>audit log shell</body></html>",
     );
+    mkdirSync(join(webRoot, "demo"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "demo", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi demo</title></head><body>Public demo Demo data</body></html>",
+    );
     const spawned = spawnReceiver({
       ...process.env,
       PORT: String(port),
@@ -185,7 +194,7 @@ describe("unified receiver runtime", () => {
       KINTSUGI_DB_PATH: ":memory:",
       KINTSUGI_EMBEDDED_POSTGRES: "1",
       KINTSUGI_PG_DATA_DIR: "",
-      KINTSUGI_SEED_DEMO: "1",
+      KINTSUGI_SEED_DEMO: "",
       DATABASE_URL: "",
       POSTGRES_HOST: "127.0.0.1",
       POSTGRES_PORT: String(pgPort),
@@ -222,22 +231,69 @@ describe("unified receiver runtime", () => {
       expect(demoResponse.status).toBe(200);
       const demo = (await demoResponse.json()) as {
         ok: boolean;
-        failures: Array<{ id: string }>;
+        tenant: { slug: string; name: string };
+        failures: Array<{ id: string; status: string }>;
       };
       expect(demo.ok).toBe(true);
+      expect(demo.tenant.slug).toBe("demo");
       expect(demo.failures).toHaveLength(3);
+      expect(
+        Object.fromEntries(
+          demo.failures.map((failure) => [failure.id, failure.status]),
+        ),
+      ).toEqual({
+        [DEMO_FAILURE_VERIFIED_ID]: "verified",
+        [DEMO_FAILURE_PATCHED_ID]: "patched",
+        [DEMO_FAILURE_DIAGNOSED_ID]: "diagnosed",
+      });
 
       const detailResponse = await fetch(
         `${base}/api/demo/failures/${DEMO_FAILURE_VERIFIED_ID}`,
       );
       expect(detailResponse.status).toBe(200);
-      const detail = (await detailResponse.json()) as { ok: boolean; id: string };
+      const detail = (await detailResponse.json()) as {
+        ok: boolean;
+        id: string;
+        diagnosis: { failure_class: string };
+        patches: unknown[];
+        replays: unknown[];
+      };
       expect(detail.ok).toBe(true);
       expect(detail.id).toBe(DEMO_FAILURE_VERIFIED_ID);
+      expect(detail.diagnosis.failure_class).toBe("rate_limit");
+      expect(detail.patches).toHaveLength(1);
+      expect(detail.replays).toHaveLength(1);
+      const detailText = JSON.stringify(detail);
+      for (const forbidden of [
+        "tenant_id",
+        "artifact_key",
+        "audit_summary",
+        '"traces"',
+        '"llm_traces"',
+      ]) {
+        expect(detailText, forbidden).not.toContain(forbidden);
+      }
+
+      const unknownDetail = await fetch(
+        `${base}/api/demo/failures/00000000-0000-4000-8000-000000000099`,
+      );
+      expect(unknownDetail.status).toBe(404);
+      expect(await unknownDetail.json()).toEqual({ error: "not_found" });
 
       const demoPost = await fetch(`${base}/api/demo`, { method: "POST" });
       expect(demoPost.status).toBe(405);
       expect(await demoPost.json()).toEqual({ error: "method_not_allowed" });
+
+      for (const demoPath of ["/demo", "/demo/"]) {
+        const demoHtml = await fetch(`${base}${demoPath}`, {
+          redirect: "manual",
+        });
+        expect(demoHtml.status, demoPath).toBe(200);
+        expect(demoHtml.headers.get("content-type") ?? "", demoPath).toContain(
+          "text/html",
+        );
+        expect(await demoHtml.text(), demoPath).toContain("Demo data");
+      }
 
       for (const path of [
         "/api/failures",

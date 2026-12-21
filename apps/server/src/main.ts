@@ -10,15 +10,30 @@ import { createApp } from "./app.js";
 import { loadServerConfig } from "./config.js";
 import { createLogger } from "./logging/index.js";
 import { composeApiDependencies } from "./runtime/compose.js";
+import {
+  parseSeedDemoSetting,
+  seedDemoWorkspace,
+} from "./runtime/migrate-seed.js";
 import { closeServer, installShutdownHandlers } from "./shutdown.js";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<void> {
+export async function startApi(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<() => Promise<void>> {
   const config = loadServerConfig(env);
   const logger = createLogger({ service: "api" });
+  if (parseSeedDemoSetting(env)) {
+    try {
+      await seedDemoWorkspace({ databaseUrl: config.databaseUrl, logger });
+    } catch (error) {
+      logger.warn(`kintsugi demo workspace seed skipped: ${errorMessage(error)}`, {
+        error: errorMessage(error),
+      });
+    }
+  }
   const { appOptions, queue, pool } = composeApiDependencies({ env, logger });
   const app = createApp(appOptions);
   const server = serve({ fetch: app.fetch, port: config.port });
@@ -52,16 +67,25 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   const logger = createLogger({ service: "api" });
-  const stop = startApi();
-  installShutdownHandlers(
-    { close: stop },
-    {
-      onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
-      onError: (error) => {
-        logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
-          error: errorMessage(error),
-        });
-      },
+  startApi().then(
+    (stop) => {
+      installShutdownHandlers(
+        { close: stop },
+        {
+          onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
+          onError: (error) => {
+            logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
+              error: errorMessage(error),
+            });
+          },
+        },
+      );
+    },
+    (error: unknown) => {
+      logger.error(`kintsugi api startup failed: ${errorMessage(error)}`, {
+        error: errorMessage(error),
+      });
+      process.exit(1);
     },
   );
 }
