@@ -388,6 +388,13 @@ describeLive("replay reports against live Postgres", () => {
     });
 
     const liveAssertionSecret = "live-assertion-secret";
+    const livePayloadSecrets = [
+      "live-backend-secret",
+      "live-node-secret",
+      "live-node-note-secret",
+      "live-cleanup-secret",
+      "live-caps-secret",
+    ];
     const passed = await service.persistResult({
       tenantId: tenantA,
       replayId,
@@ -408,6 +415,14 @@ describeLive("replay reports against live Postgres", () => {
       duration_ms: 150,
       started_at: "2026-03-03T09:59:00.000Z",
       logs: { token: "live-secret-token", output: "ok" },
+      backend: "password=live-backend-secret",
+      nodeResults: {
+        node: "Set",
+        token: "live-node-secret",
+        note: "token=live-node-note-secret",
+      },
+      cleanup: { note: "password=live-cleanup-secret" },
+      caps: { note: "token=live-caps-secret" },
     });
     expect(passed.status).toBe("persisted");
     if (passed.status !== "persisted") throw new Error("expected persisted");
@@ -433,6 +448,15 @@ describeLive("replay reports against live Postgres", () => {
     );
     expect(JSON.stringify(row?.assertions)).not.toContain(liveAssertionSecret);
     expect(JSON.stringify(row?.result)).not.toContain(liveAssertionSecret);
+    const rowText = JSON.stringify(row);
+    for (const secret of [
+      ...livePayloadSecrets,
+      "live-secret-token",
+      liveAssertionSecret,
+    ]) {
+      expect(rowText).not.toContain(secret);
+    }
+    expect(JSON.stringify(row?.result)).toContain("[REDACTED]");
 
     const artifactBytes = artifacts.read(tenantA, `replay-${replayId}`);
     expect(artifactBytes).not.toBeNull();
@@ -444,8 +468,14 @@ describeLive("replay reports against live Postgres", () => {
       mocked_calls: 3,
       duration_ms: 150,
     });
-    expect(artifactText).not.toContain("live-secret-token");
-    expect(artifactText).not.toContain(liveAssertionSecret);
+    for (const secret of [
+      ...livePayloadSecrets,
+      "live-secret-token",
+      liveAssertionSecret,
+    ]) {
+      expect(artifactText).not.toContain(secret);
+    }
+    expect(artifactText).toContain("[REDACTED]");
     expect(artifacts.exists(tenantB, `replay-${replayId}`)).toBe(false);
 
     const artifactResponse = await app.request(
@@ -460,7 +490,14 @@ describeLive("replay reports against live Postgres", () => {
     });
     expect(read.status).toBe(200);
     const readText = await read.text();
-    expect(readText).not.toContain(liveAssertionSecret);
+    for (const secret of [
+      ...livePayloadSecrets,
+      "live-secret-token",
+      liveAssertionSecret,
+    ]) {
+      expect(readText).not.toContain(secret);
+    }
+    expect(readText).toContain("[REDACTED]");
     const readBody = JSON.parse(readText) as Record<string, unknown>;
     expect(readBody).toMatchObject({
       id: replayId,
@@ -597,5 +634,37 @@ describeLive("replay reports against live Postgres", () => {
     const secretErrorText = await secretErrorRead.text();
     expect(secretErrorText).not.toContain(secretError);
     expect(secretErrorText).toContain("[REDACTED]");
+
+    const secretQueued = await queueReplay(PATCH_READY, {
+      assertions: [
+        {
+          name: "timeout",
+          passed: true,
+          expected: "token=live-queued-expected-secret",
+          message: "token=live-queued-message-secret",
+          extra: { note: "password=live-queued-extra-secret" },
+        },
+      ],
+    });
+    expect(secretQueued.status).toBe(202);
+    const secretQueuedId = String(secretQueued.body.replay_id);
+    const secretQueuedRow = await replayRow(secretQueuedId);
+    const secretQueuedRowText = JSON.stringify(secretQueuedRow);
+    for (const secret of [
+      "live-queued-expected-secret",
+      "live-queued-message-secret",
+      "live-queued-extra-secret",
+    ]) {
+      expect(secretQueuedRowText).not.toContain(secret);
+    }
+    expect(secretQueuedRowText).toContain("[REDACTED]");
+    const secretQueuedRead = await app.request(
+      `/api/replays/${secretQueuedId}`,
+      { headers: headersA() },
+    );
+    expect(secretQueuedRead.status).toBe(200);
+    const secretQueuedText = await secretQueuedRead.text();
+    expect(secretQueuedText).not.toContain("live-queued");
+    expect(secretQueuedText).toContain("[REDACTED]");
   });
 });

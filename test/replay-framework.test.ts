@@ -373,6 +373,18 @@ describe("replay domain contracts", () => {
         },
       ],
       logs: { token: "needs-redaction" },
+      runnerType: "token=runner-secret-value",
+      startedAt: "token=started-secret-value",
+      completedAt: "password=completed-secret-value",
+      logsObjectKey: "token=logs-key-secret-value",
+      backend: "password=backend-secret-value",
+      nodeResults: {
+        node: "Set",
+        token: "node-secret-value",
+        note: "token=node-note-secret-value",
+      },
+      cleanup: { note: "password=cleanup-secret-value" },
+      caps: { maxBytes: 10, note: "token=caps-secret-value" },
     };
     const report = buildReplayReport(input, {
       logsObjectKey: `tenant/${TENANT_A}/replay-redacted`,
@@ -386,11 +398,26 @@ describe("replay domain contracts", () => {
       "extra-secret-value",
       "passed-secret-value",
       "needs-redaction",
+      "runner-secret-value",
+      "started-secret-value",
+      "completed-secret-value",
+      "logs-key-secret-value",
+      "backend-secret-value",
+      "node-secret-value",
+      "node-note-secret-value",
+      "cleanup-secret-value",
+      "caps-secret-value",
     ]) {
       expect(serialized).not.toContain(secret);
     }
+    expect(serialized).toContain("[REDACTED]");
     expect(report.outcome).toBe("error");
     expect(report.error).toContain("[REDACTED]");
+    expect(report.runnerType).toContain("[REDACTED]");
+    expect(report.startedAt).toContain("[REDACTED]");
+    expect(report.completedAt).toContain("[REDACTED]");
+    expect(report.logsObjectKey).toContain("[REDACTED]");
+    expect(report.backend).toContain("[REDACTED]");
     expect(report.assertions).toHaveLength(2);
     expect(report.assertions[0]).toMatchObject({
       name: "output_shape",
@@ -401,6 +428,28 @@ describe("replay domain contracts", () => {
     expect(report.failed_assertions).toEqual(["output_shape"]);
     expect(input.assertions[0]!.expected).toBe("token=expected-secret-value");
     expect(input.error).toBe("runner failed with token=report-error-secret");
+    expect(input.runnerType).toBe("token=runner-secret-value");
+    expect(input.startedAt).toBe("token=started-secret-value");
+    expect(input.logsObjectKey).toBe("token=logs-key-secret-value");
+    expect(input.backend).toBe("password=backend-secret-value");
+
+    const optionFallback = buildReplayReport(
+      {},
+      {
+        runnerType: "token=option-runner-secret-value",
+        startedAt: "token=option-started-secret-value",
+        logsObjectKey: "token=option-logs-key-secret-value",
+      },
+    );
+    const optionText = JSON.stringify(optionFallback);
+    for (const secret of [
+      "option-runner-secret-value",
+      "option-started-secret-value",
+      "option-logs-key-secret-value",
+    ]) {
+      expect(optionText).not.toContain(secret);
+    }
+    expect(optionText).toContain("[REDACTED]");
 
     const failedReport = buildReplayReport({ assertions: input.assertions });
     expect(failedReport.outcome).toBe("failed");
@@ -486,6 +535,49 @@ describe("replay service", () => {
       runnerType: "runner",
     });
     expect(await repository.findReplay(TENANT_A, outcome.replayId)).not.toBeNull();
+  });
+
+  it("redacts queued assertion payloads before writing the row and job", async () => {
+    const { service, repository, enqueuer } = serviceHarness();
+    const queued = await service.enqueue({
+      tenantId: TENANT_A,
+      patchId: PATCH_ID,
+      assertions: [
+        {
+          name: "timeout",
+          passed: true,
+          expected: "token=queued-assertion-secret",
+          message: "password=queued-message-secret",
+          extra: { token: "queued-extra-secret" },
+        },
+        { name: "output_shape", passed: false, expected: "normal-expected" },
+      ],
+    });
+    expect(queued.status).toBe("queued");
+    if (queued.status !== "queued") throw new Error("expected queued");
+    const record = repository.records.get(queued.replayId);
+    expect(record).toBeDefined();
+    const recordText = JSON.stringify(record);
+    const jobText = JSON.stringify(enqueuer.jobs);
+    for (const secret of [
+      "queued-assertion-secret",
+      "queued-message-secret",
+      "queued-extra-secret",
+    ]) {
+      expect(recordText).not.toContain(secret);
+      expect(jobText).not.toContain(secret);
+    }
+    expect(recordText).toContain("[REDACTED]");
+    expect(jobText).toContain("[REDACTED]");
+    expect(record?.assertions.map((assertion) => assertion.name)).toEqual([
+      "timeout",
+      "output_shape",
+    ]);
+    expect(record?.assertions[0]).toMatchObject({ name: "timeout", passed: true });
+    expect(record?.assertions[1]).toMatchObject({
+      name: "output_shape",
+      passed: false,
+    });
   });
 
   it("rejects non-ready patches, malformed assertions, and unapproved retry without writing", async () => {
@@ -592,6 +684,14 @@ describe("replay service", () => {
       ],
       mocked_calls: 2,
       logs: { token: "service-log-secret", output: "ok" },
+      backend: "password=service-backend-secret",
+      nodeResults: {
+        node: "Set",
+        token: "service-node-secret",
+        note: "token=service-node-note-secret",
+      },
+      cleanup: { note: "password=service-cleanup-secret" },
+      caps: { note: "token=service-caps-secret" },
     });
     expect(persisted.status).toBe("persisted");
     if (persisted.status !== "persisted") throw new Error("expected persisted");
@@ -602,6 +702,11 @@ describe("replay service", () => {
       "service-message-secret",
       "service-extra-secret",
       "service-log-secret",
+      "service-backend-secret",
+      "service-node-secret",
+      "service-node-note-secret",
+      "service-cleanup-secret",
+      "service-caps-secret",
     ];
     const record = repository.records.get(queued.replayId);
     expect(record).toBeDefined();
@@ -613,8 +718,10 @@ describe("replay service", () => {
     ]) {
       for (const needle of needles) expect(text).not.toContain(needle);
     }
+    expect(JSON.stringify(persisted.report)).toContain("[REDACTED]");
     expect(persisted.report.outcome).toBe("error");
     expect(persisted.report.error).toContain("[REDACTED]");
+    expect(persisted.report.backend).toContain("[REDACTED]");
     expect(persisted.report.assertions[0]).toMatchObject({
       name: "output_shape",
       passed: false,
@@ -623,6 +730,91 @@ describe("replay service", () => {
       "output_shape",
       "timeout",
     ]);
+  });
+
+  it("redacts strategy-returned and thrown report payloads through the service", async () => {
+    const returned = serviceHarness({
+      withStrategy: {
+        name: "runner",
+        async execute() {
+          return {
+            error: "strategy failed with token=strategy-error-secret",
+            assertions: [
+              {
+                name: "output_shape",
+                passed: false,
+                expected: "token=strategy-expected-secret",
+                actual: "token=strategy-actual-secret",
+                message: "token=strategy-message-secret",
+              },
+              { name: "timeout", passed: true },
+            ],
+            backend: "password=strategy-backend-secret",
+            nodeResults: { node: "Set", token: "strategy-node-secret" },
+            cleanup: { note: "token=strategy-cleanup-secret" },
+            caps: { note: "password=strategy-caps-secret" },
+          };
+        },
+      },
+    });
+    const queued = await returned.service.enqueue({
+      tenantId: TENANT_A,
+      patchId: PATCH_ID,
+    });
+    if (queued.status !== "queued") throw new Error("expected queued");
+    const run = await returned.service.run(jobFrom(queued.replayId));
+    expect(run.status).toBe("persisted");
+    if (run.status !== "persisted") throw new Error("expected persisted");
+    const returnedSecrets = [
+      "strategy-error-secret",
+      "strategy-expected-secret",
+      "strategy-actual-secret",
+      "strategy-message-secret",
+      "strategy-backend-secret",
+      "strategy-node-secret",
+      "strategy-cleanup-secret",
+      "strategy-caps-secret",
+    ];
+    const record = returned.repository.records.get(queued.replayId);
+    expect(record).toBeDefined();
+    for (const text of [
+      JSON.stringify(run.report),
+      JSON.stringify(run.replay),
+      JSON.stringify(record),
+      returned.artifacts!.files.get(run.replay.logsObjectKey!)!.data,
+    ]) {
+      for (const needle of returnedSecrets) expect(text).not.toContain(needle);
+    }
+    expect(JSON.stringify(run.report)).toContain("[REDACTED]");
+    expect(run.report.outcome).toBe("error");
+    expect(run.report.error).toContain("[REDACTED]");
+
+    const throwing = serviceHarness({
+      withStrategy: {
+        name: "runner",
+        async execute() {
+          throw new Error("strategy crashed with token=strategy-thrown-secret");
+        },
+      },
+    });
+    const throwingQueued = await throwing.service.enqueue({
+      tenantId: TENANT_A,
+      patchId: PATCH_ID,
+    });
+    if (throwingQueued.status !== "queued") throw new Error("expected queued");
+    const thrownRun = await throwing.service.run(jobFrom(throwingQueued.replayId));
+    if (thrownRun.status !== "persisted") throw new Error("expected persisted");
+    const thrownRecord = throwing.repository.records.get(throwingQueued.replayId);
+    expect(thrownRecord).toBeDefined();
+    for (const text of [
+      JSON.stringify(thrownRun.report),
+      JSON.stringify(thrownRun.replay),
+      JSON.stringify(thrownRecord),
+      throwing.artifacts!.files.get(thrownRun.replay.logsObjectKey!)!.data,
+    ]) {
+      expect(text).not.toContain("strategy-thrown-secret");
+    }
+    expect(thrownRun.report.error).toContain("[REDACTED]");
   });
 
   it("persists failed outcomes with the failed assertion name and error outcomes", async () => {
