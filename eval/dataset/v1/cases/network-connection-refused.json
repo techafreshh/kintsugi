@@ -1,0 +1,105 @@
+{
+  "version": "v1",
+  "id": "network-connection-refused",
+  "title": "Connection refused on stock lookup is classified as network_error",
+  "fixture": {
+    "rules": {
+      "node": "Fetch Stock",
+      "nodeType": "n8n-nodes-base.httpRequest",
+      "error": "connect ECONNREFUSED 10.0.0.5:443"
+    },
+    "payload": { "invoiceId": "inv-1" },
+    "failingNode": "Fetch Stock",
+    "workflow": {
+      "id": "wf-eval-network",
+      "name": "Stock Lookup",
+      "nodes": [
+        {
+          "id": "webhook-5",
+          "name": "Webhook",
+          "type": "n8n-nodes-base.webhook",
+          "typeVersion": 2,
+          "position": [0, 0],
+          "parameters": { "path": "stock", "httpMethod": "POST" }
+        },
+        {
+          "id": "fetch-stock-1",
+          "name": "Fetch Stock",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [220, 0],
+          "parameters": {
+            "method": "GET",
+            "url": "https://inventory.example.test/stock/inv-1"
+          }
+        },
+        {
+          "id": "format-stock-1",
+          "name": "Format Stock",
+          "type": "n8n-nodes-base.set",
+          "typeVersion": 3.4,
+          "position": [440, 0],
+          "parameters": {
+            "assignments": {
+              "assignments": [
+                {
+                  "id": "sku",
+                  "name": "sku",
+                  "value": "={{ $json.sku }}",
+                  "type": "string"
+                },
+                {
+                  "id": "available",
+                  "name": "available",
+                  "value": "={{ $json.inStock }}",
+                  "type": "boolean"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "connections": {
+        "Webhook": {
+          "main": [[{ "node": "Fetch Stock", "type": "main", "index": 0 }]]
+        },
+        "Fetch Stock": {
+          "main": [[{ "node": "Format Stock", "type": "main", "index": 0 }]]
+        }
+      }
+    },
+    "cassette": [
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://inventory.example.test/stock/inv-1"
+        },
+        "response": {
+          "status": 200,
+          "headers": { "content-type": "application/json" },
+          "body": { "sku": "inv-1", "inStock": true }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "failure_class": "network_error",
+    "patch_valid": true,
+    "allowed_patch_ops": ["set_retry"],
+    "replay_outcome": "passed",
+    "assertions_passed": true
+  },
+  "replay_assertions": [
+    { "name": "failing_node_succeeds" },
+    { "name": "zero_live_outbound_calls" },
+    {
+      "name": "expected_downstream_call_counts",
+      "expected": { "GET:https://inventory.example.test/stock/inv-1": 1 }
+    },
+    {
+      "name": "output_shape",
+      "expected": [{ "sku": "inv-1", "available": true }]
+    },
+    { "name": "timeout", "expected": 10000 }
+  ]
+}

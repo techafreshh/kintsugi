@@ -1,0 +1,69 @@
+{
+  "version": "v1",
+  "id": "property-expression-error",
+  "title": "Undefined property read in a Set expression is classified as expression_error",
+  "fixture": {
+    "rules": {
+      "node": "Format Message",
+      "nodeType": "n8n-nodes-base.set",
+      "error": "Cannot read properties of undefined (reading 'name')"
+    },
+    "payload": { "customer": { "name": "Ada" }, "invoiceId": "inv-1" },
+    "failingNode": "Format Message",
+    "workflow": {
+      "id": "wf-eval-expression-error",
+      "name": "Greeting Formatter",
+      "nodes": [
+        {
+          "id": "webhook-3",
+          "name": "Webhook",
+          "type": "n8n-nodes-base.webhook",
+          "typeVersion": 2,
+          "position": [0, 0],
+          "parameters": { "path": "greeting", "httpMethod": "POST" }
+        },
+        {
+          "id": "format-message-1",
+          "name": "Format Message",
+          "type": "n8n-nodes-base.set",
+          "typeVersion": 3.4,
+          "position": [220, 0],
+          "parameters": {
+            "assignments": {
+              "assignments": [
+                {
+                  "id": "greeting",
+                  "name": "greeting",
+                  "value": "={{ 'Hello ' + $json.customer.name }}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "connections": {
+        "Webhook": {
+          "main": [[{ "node": "Format Message", "type": "main", "index": 0 }]]
+        }
+      }
+    }
+  },
+  "expected": {
+    "failure_class": "expression_error",
+    "patch_valid": true,
+    "allowed_patch_ops": ["set_retry"],
+    "replay_outcome": "passed",
+    "assertions_passed": true
+  },
+  "replay_assertions": [
+    { "name": "failing_node_succeeds" },
+    { "name": "zero_live_outbound_calls" },
+    { "name": "expected_downstream_call_counts", "expected": 0 },
+    {
+      "name": "output_shape",
+      "expected": [{ "greeting": "Hello Ada" }]
+    },
+    { "name": "timeout", "expected": 10000 }
+  ]
+}

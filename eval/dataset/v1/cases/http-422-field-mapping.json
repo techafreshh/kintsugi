@@ -1,0 +1,99 @@
+{
+  "version": "v1",
+  "id": "http-422-field-mapping",
+  "title": "HTTP 422 field mapping failure rewrites the stale Set expression",
+  "fixture": {
+    "rules": {
+      "node": "Map",
+      "nodeType": "n8n-nodes-base.set",
+      "statusCode": 422,
+      "body": {
+        "error": "Unprocessable Entity",
+        "detail": "field email is required"
+      }
+    },
+    "execution": {
+      "id": "exec-113-422",
+      "data": {
+        "resultData": {
+          "runData": {
+            "Map": [
+              {
+                "executionStatus": "success",
+                "data": {
+                  "main": [
+                    [
+                      {
+                        "json": {
+                          "email": "ada@example.test",
+                          "invoiceId": "inv-1"
+                        }
+                      }
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "payload": { "email": "ada@example.test", "invoiceId": "inv-1" },
+    "failingNode": "Map",
+    "workflow": {
+      "id": "wf-eval-field-mapping",
+      "name": "Contact Mapping",
+      "nodes": [
+        {
+          "id": "webhook-2",
+          "name": "Webhook",
+          "type": "n8n-nodes-base.webhook",
+          "typeVersion": 2,
+          "position": [0, 0],
+          "parameters": { "path": "contact", "httpMethod": "POST" }
+        },
+        {
+          "id": "map-1",
+          "name": "Map",
+          "type": "n8n-nodes-base.set",
+          "typeVersion": 3.4,
+          "position": [220, 0],
+          "parameters": {
+            "assignments": {
+              "assignments": [
+                {
+                  "id": "email",
+                  "name": "email",
+                  "value": "={{ $json.old_email }}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "connections": {
+        "Webhook": {
+          "main": [[{ "node": "Map", "type": "main", "index": 0 }]]
+        }
+      }
+    }
+  },
+  "expected": {
+    "failure_class": "field_mapping_or_schema",
+    "patch_valid": true,
+    "allowed_patch_ops": ["set_expression"],
+    "replay_outcome": "passed",
+    "assertions_passed": true
+  },
+  "replay_assertions": [
+    { "name": "failing_node_succeeds" },
+    { "name": "zero_live_outbound_calls" },
+    { "name": "expected_downstream_call_counts", "expected": 0 },
+    {
+      "name": "output_shape",
+      "expected": [{ "email": "ada@example.test" }]
+    },
+    { "name": "timeout", "expected": 10000 }
+  ]
+}

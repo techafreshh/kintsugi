@@ -27,6 +27,7 @@
     "seed:demo": "node apps/server/dist/demo/seed-cli.js",
     "retention": "node apps/server/dist/artifacts/retention-cli.js",
     "typecheck": "tsc --noEmit",
+    "eval": "node --experimental-transform-types --no-warnings --import ./eval/loader.mjs eval/src/cli.ts",
     "test": "vitest run",
     "e2e": "npm run build && playwright install chromium && playwright test"
   },
