@@ -96,6 +96,14 @@ describe("README deployment contract (issue #116)", () => {
     }
   });
 
+  it("documents the stable encryption key required by the API+worker compose deployment", () => {
+    const section = readme.split(/^##\s+Quickstart\s*$/m)[1]?.split(/^##\s+/m)[0] ?? "";
+    expect(section).toContain("KINTSUGI_ENCRYPTION_KEY");
+    const deployment = readme.split(/^##\s+Deployment and operations\s*$/m)[1]?.split(/^##\s+/m)[0] ?? "";
+    expect(deployment).toContain("KINTSUGI_ENCRYPTION_KEY");
+    expect(readFileSync(".env.example", "utf8")).toContain("KINTSUGI_ENCRYPTION_KEY");
+  });
+
   it("marks host-toolchain quickstart steps as an alternative to compose", () => {
     const section = readme.split(/^##\s+Quickstart\s*$/m)[1]?.split(/^##\s+/m)[0] ?? "";
     expect(section).toMatch(/Host-toolchain alternative/i);

@@ -17,7 +17,7 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
 ## Quickstart
 
 1. `git clone https://github.com/techafreshh/kintsugi.git && cd kintsugi`
-2. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env` (there is no default password).
+2. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env` (there is no default password). Also set a stable `KINTSUGI_ENCRYPTION_KEY` in `.env` when running the API and worker together (compose): with it blank each process generates its own ephemeral key, so API-encrypted instance keys fail to decrypt in the worker.
 3. `docker compose up --build`
    - Starts the v2 stack: Postgres 16, one-shot migrations, API on `http://127.0.0.1:8080`, durable worker, and web on `http://127.0.0.1:3000`. Add `-d` to run detached.
 4. `curl -i http://127.0.0.1:8080/healthz` and `curl -i http://127.0.0.1:3000/`
@@ -65,7 +65,7 @@ The repo is an npm workspace: `packages/shared` (framework-free contracts), `pac
 
 ## Deployment and operations
 
-Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and `apps/web/Dockerfile`; `docker-compose.yml` composes the unprofiled core stack plus `dev` and `ops` profiles. Copy `.env.example` to `.env` and set the required `POSTGRES_PASSWORD`; never commit `.env` or key values.
+Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and `apps/web/Dockerfile`; `docker-compose.yml` composes the unprofiled core stack plus `dev` and `ops` profiles. Copy `.env.example` to `.env`, set the required `POSTGRES_PASSWORD`, and set a stable `KINTSUGI_ENCRYPTION_KEY` shared by the API and worker (blank generates a different ephemeral key per process, breaking API-key decryption on the worker); never commit `.env` or key values.
 
 - `docker compose up --build` builds and starts `db` (Postgres 16), one-shot `migrate`, `api` (`127.0.0.1:${PORT:-8080}`), `worker`, and `web` (`127.0.0.1:${WEB_PORT:-3000}`). `migrate` waits for `db` health, and `api`/`worker` wait for `migrate` to complete successfully. Host ports bind to loopback only.
 - `GET http://127.0.0.1:8080/healthz` returns `200 {"ok":true}` without touching Postgres; `GET http://127.0.0.1:3000/` serves the static web export.
@@ -236,9 +236,6 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `RESTIC_SNAPSHOT_ID` | unset (latest) | Explicit full snapshot id restored by `scripts/restore-drill.sh`; a first positional argument also overrides it. |
 | `KINTSUGI_RESTORE_DRILL_FAILURE_ID` | `d2000000-0000-4000-8000-000000000001` | Demo failure row asserted by the restore drill (`status = verified`, non-null `verified_at`). |
 | `KINTSUGI_RESTORE_DRILL_TENANT_ID` | `d0000000-0000-4000-8000-000000000001` | Tenant id set for RLS during the restore-drill verification query. |
-| `KINTSUGI_HEALTH_URL` | `http://127.0.0.1:<PORT>/healthz` | URL checked by the uptime monitor; must return HTTP 200 and JSON `{"ok":true}`. |
-| `KINTSUGI_UPTIME_TIMEOUT_SECONDS` | `5` | Per-request timeout for the uptime check. |
-| `KINTSUGI_UPTIME_INTERVAL_SECONDS` | `60` | Delay between checks in `--loop` mode (compose `ops` sidecar). |
 | `KINTSUGI_VERIFY_PROD_POLL_INTERVAL_SECONDS` | `30` | Delay between durable `verify-prod` polling jobs while a published patch awaits its first successful execution, capped at the remaining 24h verification window; blank or invalid values fall back to `30`. |
 | `KINTSUGI_PUBLISH_POLL_INTERVAL_MS` | `500` | Delay between n8n `publication-status` reads after approve/rollback `POST /publish`; blank or invalid values fall back to `500`. |
 | `KINTSUGI_PUBLISH_POLL_TIMEOUT_MS` | `15000` | Total publication-status polling budget in milliseconds for approve/rollback; an exhausted budget persists `published`/`rolled_back` with `publication_status` `in_progress`, and status-read failures degrade to `unknown`; blank or invalid values fall back to `15000`. |
@@ -253,7 +250,7 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_HOOK_RATE_WINDOW_MS` | `60000` | Hook rate-limit window in milliseconds; blank or invalid values fall back to `60000`. |
 | `KINTSUGI_ARTIFACTS_DIR` | `<cwd>/data/artifacts` | Local volume root for tenant-prefixed artifacts written under `tenant/<tenant_id>/<artifact_id>`; relative paths resolve against the working directory. |
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
-| `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
+| `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key, but the API+worker compose deployment needs one stable shared value so the worker can decrypt API-stored keys. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
 | `KINTSUGI_RUNNER_TOKEN_SECRET` | unset (runner dispatch off without URL) | Shared HMAC secret used by the server to sign short-lived replay job tokens and by the runner to verify them; the runner also reads `RUNNER_TOKEN_SECRET` when this key is blank. |
 | `KINTSUGI_RUNNER_TOKEN_TTL_SECONDS` | `300` | Runner job token lifetime in seconds; `0`/negative values produce immediately expired tokens. |
@@ -316,14 +313,14 @@ One binary, four subcommands (`src/cli.ts`, `bin/kintsugi`):
 
 - Wrong port? Binding precedence is `PORT`, then `KINTSUGI_PORT`, then `8080` — blank or invalid values fall through to the next source instead of crashing, so check for typos (`PORT=abc` silently falls through).
 - Empty feed? Events only appear after `POST /error-hook` fires — `curl` a failing execution payload at it, or run `seed-demo` plus the mock upstream. Unknown routes and ids return JSON `404`, never 5xx, so a `404` means "nothing stored yet", not a crash.
-- Database confusion? The default store is the `kintsugi.db` file in the working directory; set `KINTSUGI_DB_PATH` to share one file between the API and worker (compose mounts `/data/kintsugi.db`). Use `:memory:` only for scratch runs and tests — nothing persists.
+- Database confusion? The v2 stack (`docker compose up --build`) stores state in Postgres on the internal `db` service via `POSTGRES_*`/`DATABASE_URL` — no SQLite file is mounted into compose. The legacy v1 receiver still defaults to `kintsugi.db` in the working directory; set `KINTSUGI_DB_PATH` to share one file between legacy API/worker processes, and use `:memory:` only for scratch runs and tests — nothing persists.
 - Telegram silent? It is off by default: it needs `TELEGRAM_BOT_TOKEN` **and** `TELEGRAM_CHAT_ID` **and** `TELEGRAM_NOTIFIER_ENABLED=true` (exact value, case-insensitive). Anything else means zero outbound calls — check the spelling of `true`.
 - n8n calls failing? Both `N8N_BASE_URL` and `N8N_API_KEY` must be set; either one blank keeps every n8n-backed flow (seeder, `fix`, worker promotion) off. The client appends `/api/v1`, so the base URL must be the instance root.
 - Mutations return `401`? Set `Authorization: Bearer <token>` matching `DASHBOARD_TOKEN`; when the token var is unset, auth is open for local use.
 
 ## Limitations
 
-- Local-first store: the state of record is a single SQLite file (`KINTSUGI_DB_PATH`). No multi-replica or Postgres backend exists; concurrent writers share one file.
+- Legacy v1 local-first store: the v1 entrypoint's state of record is a single SQLite file (`KINTSUGI_DB_PATH`) with no multi-replica support; concurrent v1 writers share one file. The v2 compose stack uses Postgres (`POSTGRES_*`/`DATABASE_URL`) instead.
 - LLM off by default: with no provider key set, the repair pipeline diagnoses and gates without inference — events are stored and classified, but no patch is proposed. Set `LLM_PROVIDER` plus its key (or `KINTSUGI_MOCK_LLM=1` for scratch) to get patches.
 - Sandbox replays the captured failure payload against a workflow copy; external side effects of the original run are not undone, and HTTP egress is allowlist-checked (warn-only), not blocked.
 - The dashboard has no user accounts or roles — one shared `DASHBOARD_TOKEN`, open when unset. Do not expose it to the public internet without a reverse proxy in front.

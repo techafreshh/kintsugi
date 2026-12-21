@@ -148,4 +148,11 @@ describe("entrypoint logging wiring", () => {
     expect(shutdown).toContain('host.on("SIGINT"');
     expect(shutdown).toContain('host.on("SIGTERM"');
   });
+
+  it("routes API shutdown failures through the structured logger", () => {
+    const api = readFileSync("apps/server/src/main.ts", "utf8");
+    expect(api).toMatch(
+      /installShutdownHandlers\([\s\S]*?onError:\s*\(error\)\s*=>\s*\{[\s\S]*?logger\.error\(/,
+    );
+  });
 });

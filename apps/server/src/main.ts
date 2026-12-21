@@ -192,6 +192,13 @@ if (isMainModule()) {
   const stop = startApi();
   installShutdownHandlers(
     { close: stop },
-    { onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`) },
+    {
+      onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
+      onError: (error) => {
+        logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
+          error: errorMessage(error),
+        });
+      },
+    },
   );
 }

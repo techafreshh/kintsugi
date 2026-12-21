@@ -37,6 +37,29 @@ _postgres_host_env() {
   fi
 }
 
+# Builds a target-database connection URI from DATABASE_URL while preserving
+# its query string (TLS/options and other libpq parameters). The password is
+# moved to PGPASSWORD by the caller so it never appears in argv.
+_postgres_host_url_env() {
+  local database="$1"
+  shift
+  local url
+  url="$(DATABASE_URL="$PG_URL" POSTGRES_TARGET_DB="$database" node -e '
+    const u = new URL(process.env.DATABASE_URL);
+    u.pathname = "/" + encodeURIComponent(process.env.POSTGRES_TARGET_DB);
+    u.password = "";
+    process.stdout.write(u.toString());
+  ')" || {
+    echo "postgres: could not build connection URL for database: $database" >&2
+    return 1
+  }
+  if [[ -n "${PG_PASSWORD:-}" ]]; then
+    env PGPASSWORD="$PG_PASSWORD" "$@" --dbname="$url"
+  else
+    "$@" --dbname="$url"
+  fi
+}
+
 # Resolves DATABASE_URL (when non-blank) or POSTGRES_* into PG_* variables.
 postgres_resolve_config() {
   local url="${DATABASE_URL:-}"
@@ -65,7 +88,9 @@ postgres_resolve_config() {
     PG_USER="${parts[2]}"
     PG_PASSWORD="${parts[3]}"
     PG_DATABASE="${parts[4]}"
+    PG_URL="$url"
   else
+    PG_URL=""
     PG_HOST="${POSTGRES_HOST:-127.0.0.1}"
     PG_PORT="${POSTGRES_PORT:-5432}"
     PG_USER="${POSTGRES_USER:-kintsugi}"
@@ -80,8 +105,13 @@ postgres_dump_file() {
   postgres_resolve_config || return 1
   mkdir -p "$(dirname "$output")"
   if command -v pg_dump >/dev/null 2>&1; then
-    _postgres_host_env pg_dump --no-owner --format=plain \
-      --file="$output" --dbname="$PG_DATABASE" || return 1
+    if [[ -n "${PG_URL:-}" ]]; then
+      _postgres_host_url_env "$PG_DATABASE" pg_dump --no-owner --format=plain \
+        --file="$output" || return 1
+    else
+      _postgres_host_env pg_dump --no-owner --format=plain \
+        --file="$output" --dbname="$PG_DATABASE" || return 1
+    fi
   elif _postgres_can_use_docker; then
     _postgres_compose exec -T db pg_dump -U "$PG_USER" -d "$PG_DATABASE" \
       --no-owner --format=plain >"$output" || return 1
@@ -102,8 +132,13 @@ postgres_query() {
   local sql="$2"
   postgres_resolve_config || return 1
   if command -v psql >/dev/null 2>&1; then
-    _postgres_host_env psql -X -q -t -A -v ON_ERROR_STOP=1 \
-      --dbname="$database" --command="$sql" </dev/null
+    if [[ -n "${PG_URL:-}" ]]; then
+      _postgres_host_url_env "$database" psql -X -q -t -A -v ON_ERROR_STOP=1 \
+        --command="$sql" </dev/null
+    else
+      _postgres_host_env psql -X -q -t -A -v ON_ERROR_STOP=1 \
+        --dbname="$database" --command="$sql" </dev/null
+    fi
   elif _postgres_can_use_docker; then
     _postgres_compose exec -T db psql -X -q -t -A -v ON_ERROR_STOP=1 \
       -U "$PG_USER" --dbname="$database" --command="$sql" </dev/null
@@ -132,7 +167,11 @@ postgres_restore_stdin() {
   postgres_resolve_config || return 1
   postgres_ensure_app_role || return 1
   if command -v psql >/dev/null 2>&1; then
-    _postgres_host_env psql -X -q -v ON_ERROR_STOP=1 --dbname="$database"
+    if [[ -n "${PG_URL:-}" ]]; then
+      _postgres_host_url_env "$database" psql -X -q -v ON_ERROR_STOP=1
+    else
+      _postgres_host_env psql -X -q -v ON_ERROR_STOP=1 --dbname="$database"
+    fi
   elif _postgres_can_use_docker; then
     _postgres_compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -U "$PG_USER" --dbname="$database"
   else

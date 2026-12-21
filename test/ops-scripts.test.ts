@@ -241,6 +241,75 @@ describe("postgres backup and restore privileges", () => {
     }
   });
 
+  it("preserves DATABASE_URL query parameters for host pg_dump and psql", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kintsugi-pg-url-query-"));
+    try {
+      const binDir = join(dir, "bin");
+      const dumpArgsFile = join(dir, "dump-args.txt");
+      const psqlArgsFile = join(dir, "psql-args.txt");
+      const pwFile = join(dir, "pw.txt");
+      const outFile = join(dir, "postgres.sql");
+      mkdirSync(binDir, { recursive: true });
+      writeStub(
+        binDir,
+        "pg_dump",
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          `printf '%s\\n' \"$@\" > \"${dumpArgsFile}\"`,
+          `printf '%s' \"\${PGPASSWORD:-}\" > \"${pwFile}\"`,
+          "for arg in \"$@\"; do",
+          "  case \"$arg\" in --file=*) printf 'SELECT 1;\\n' > \"\${arg#--file=}\" ;; esac",
+          "done",
+        ].join("\n"),
+      );
+      writeStub(
+        binDir,
+        "psql",
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          `printf '%s\\n' \"$*\" > \"${psqlArgsFile}\"`,
+        ].join("\n"),
+      );
+      const databaseUrl =
+        "postgres://custom%20user:p%40ss@db.example:6543/custom%20db?sslmode=verify-full&sslrootcert=/tmp/ca.pem&options=-c%20statement_timeout%3D5000";
+      const result = spawnSync(
+        "bash",
+        ["-c", 'source scripts/lib/postgres.sh; postgres_dump_file "$OUT_FILE" && postgres_query "postgres" "SELECT 1"'],
+        {
+          input: "",
+          encoding: "utf8",
+          env: scriptEnv({
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            OUT_FILE: outFile,
+            DATABASE_URL: databaseUrl,
+          }),
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const dumpArgs = readFileSync(dumpArgsFile, "utf8").trim().split("\n");
+      const dumpDb = dumpArgs.find((arg) => arg.startsWith("--dbname="));
+      expect(dumpDb).toBeDefined();
+      expect(dumpDb).not.toContain("p%40ss");
+      const dumpUrl = new URL((dumpDb as string).slice("--dbname=".length));
+      expect(decodeURIComponent(dumpUrl.pathname)).toBe("/custom db");
+      expect(dumpUrl.searchParams.get("sslmode")).toBe("verify-full");
+      expect(dumpUrl.searchParams.get("sslrootcert")).toBe("/tmp/ca.pem");
+      expect(dumpUrl.searchParams.get("options")).toBe("-c statement_timeout=5000");
+      expect(readFileSync(pwFile, "utf8")).toBe("p@ss");
+
+      const psqlArgs = readFileSync(psqlArgsFile, "utf8");
+      expect(psqlArgs).toContain("sslmode=verify-full");
+      expect(psqlArgs).toContain("sslrootcert=/tmp/ca.pem");
+      const psqlDb = /--dbname=(\S+)/.exec(psqlArgs)?.[1];
+      expect(psqlDb).toBeDefined();
+      expect(decodeURIComponent(new URL(psqlDb as string).pathname)).toBe("/postgres");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("backup fails clearly when the artifacts directory is missing", () => {
     const dir = mkdtempSync(join(tmpdir(), "kintsugi-backup-missing-"));
     try {
