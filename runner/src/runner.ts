@@ -1,7 +1,8 @@
 /**
  * Runner orchestration (issue #99): chooses the docker/local/auto backend,
  * enforces configured job limits, guarantees cleanup metadata, and shapes the
- * canonical runner report.
+ * canonical runner report. Auto-fallback failures never escape as raw throws:
+ * they become canonical error reports that keep fallback provenance logs.
  */
 import type { BackendExecutionResult, RunnerBackend } from "./backend.js";
 import { createDockerBackend, type DockerBackendOptions } from "./docker-backend.js";
@@ -20,6 +21,8 @@ export interface RunnerOptions {
   config?: Partial<RunnerConfig>;
   env?: NodeJS.ProcessEnv;
   backend?: RunnerBackend | string;
+  localBackend?: RunnerBackend;
+  dockerBackend?: RunnerBackend;
   commandRunner?: CommandRunnerLike;
   dockerOptions?: Omit<DockerBackendOptions, "config" | "commandRunner">;
   clock?: () => Date | number | string;
@@ -50,6 +53,20 @@ function nowIso(clock: () => Date | number | string): string {
   }
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : new Date().toISOString();
+}
+
+function errorMessage(error: unknown): string {
+  let message = "";
+  try {
+    if (error instanceof Error && typeof error.message === "string") {
+      message = error.message;
+    } else {
+      message = String(error);
+    }
+  } catch {
+    message = "";
+  }
+  return message.trim() === "" ? "runner_error" : message;
 }
 
 function failureResult(
@@ -97,8 +114,8 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   const env = options.env ?? process.env;
   const config: RunnerConfig = { ...loadRunnerConfig(env), ...(options.config ?? {}) };
   const clock = options.clock ?? options.now ?? (() => new Date());
-  const localBackend = createLocalBackend({ config });
-  const dockerBackend = createDockerBackend({
+  const localBackend = options.localBackend ?? createLocalBackend({ config });
+  const dockerBackend = options.dockerBackend ?? createDockerBackend({
     ...(options.dockerOptions ?? {}),
     config,
     env,
@@ -146,27 +163,32 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     context: RunnerRunContext,
     dockerError: unknown,
     deadlineAt: number,
-  ): Promise<{
-    result: BackendExecutionResult;
-    fallbackLogs: Record<string, unknown> | null;
-  }> {
+  ): Promise<BackendExecutionResult> {
+    const dockerMessage =
+      dockerError === null || dockerError === undefined
+        ? null
+        : sanitizeMessage(errorMessage(dockerError));
+    const fallbackLogs = { fallback_from: "docker", docker_error: dockerMessage };
+    let result: BackendExecutionResult;
     try {
-      const result = await localBackend.execute(job, {
+      result = await localBackend.execute(job, {
         limits,
         signal: context.signal,
         deadlineAt,
       });
-      return {
-        result,
-        fallbackLogs: { fallback_from: "docker", docker_error: dockerError ?? null },
-      };
     } catch (fallbackError) {
-      const message = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-      return {
-        result: failureResult("local", sanitizeMessage(message), { ...limits }),
-        fallbackLogs: null,
-      };
+      result = failureResult("local", sanitizeMessage(errorMessage(fallbackError)), {
+        ...limits,
+      });
     }
+    try {
+      result.logs = isRecord(result.logs)
+        ? { ...result.logs, ...fallbackLogs }
+        : fallbackLogs;
+    } catch {
+      // A frozen or hostile result must still produce its canonical report.
+    }
+    return result;
   }
 
   async function run(
@@ -179,6 +201,8 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     const startedMs = Date.now();
     const deadlineAt = startedMs + limits.timeoutMs;
     const backend = await selectBackend();
+    const selectedLocal = backend === localBackend;
+    const canAutoFallback = requestedKind === "auto" && injectedBackend === null;
     let result: BackendExecutionResult | null = null;
     let backendName = backend.name;
     try {
@@ -187,31 +211,14 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         signal: context.signal,
         deadlineAt,
       });
-      if (
-        requestedKind === "auto" &&
-        injectedBackend === null &&
-        result.infrastructureError === true
-      ) {
-        const fallback = await runLocalFallback(job, limits, context, result.error ?? null, deadlineAt);
-        if (fallback.fallbackLogs !== null) {
-          fallback.result.logs = isRecord(fallback.result.logs)
-            ? { ...fallback.result.logs, ...fallback.fallbackLogs }
-            : fallback.fallbackLogs;
-        }
-        result = fallback.result;
+      if (canAutoFallback && !selectedLocal && result.infrastructureError === true) {
+        result = await runLocalFallback(job, limits, context, result.error ?? null, deadlineAt);
         backendName = "local";
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const messageSafe = sanitizeMessage(message);
-      if (requestedKind === "auto" && injectedBackend === null) {
-        const fallback = await runLocalFallback(job, limits, context, messageSafe, deadlineAt);
-        if (fallback.fallbackLogs !== null) {
-          fallback.result.logs = isRecord(fallback.result.logs)
-            ? { ...fallback.result.logs, ...fallback.fallbackLogs }
-            : fallback.fallbackLogs;
-        }
-        result = fallback.result;
+      const messageSafe = sanitizeMessage(errorMessage(error));
+      if (canAutoFallback && !selectedLocal) {
+        result = await runLocalFallback(job, limits, context, messageSafe, deadlineAt);
         backendName = "local";
       } else {
         result = failureResult(backendName, messageSafe, { ...limits });

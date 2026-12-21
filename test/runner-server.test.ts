@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { signRunnerJobToken } from "../apps/server/src/replay/index.js";
 import { runCli } from "../runner/src/cli.js";
 import { createRunnerHttpServer, startRunnerServer } from "../runner/src/server.js";
-import type { Runner } from "../runner/src/runner.js";
+import { createRunner, type Runner } from "../runner/src/runner.js";
 
 const SECRET = "runner-server-secret";
 
@@ -555,6 +555,52 @@ describe("runner HTTP server execution", () => {
         writable: true,
         value: originalFetch,
       });
+    }
+  });
+
+  it("returns HTTP 200 with a canonical error report when auto fallback fails", async () => {
+    const runner = createRunner({
+      env: {},
+      config: localConfig({ backend: "auto" }),
+      dockerBackend: {
+        name: "docker",
+        preflight: async () => true,
+        execute: async () => {
+          throw new Error("docker backend crashed");
+        },
+      },
+      localBackend: {
+        name: "local",
+        execute: async () => {
+          throw new Error("local fallback crashed");
+        },
+      },
+    });
+    const running = await startRunnerServer({
+      config: localConfig({ backend: "auto" }),
+      runner,
+    });
+    try {
+      const job = jobFixture();
+      const token = signRunnerJobToken(job, { secret: SECRET, ttlSeconds: 300 });
+      const response = await requestJson(`${running.url}/jobs`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ job }),
+      });
+      expect(response.status).toBe(200);
+      const report = response.body as Record<string, unknown>;
+      expect(report.outcome).toBe("error");
+      expect(report.backend).toBe("local");
+      expect(report.error).toContain("local fallback crashed");
+      const logs = report.logs as Record<string, unknown>;
+      expect(logs.fallback_from).toBe("docker");
+      expect((report.cleanup as Record<string, unknown>).complete).toBe(true);
+    } finally {
+      await running.close();
     }
   });
 });
