@@ -8,6 +8,7 @@
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
 import type { TestFailureService } from "../capture/index.js";
+import { buildHookUrl } from "../instances/hook-url.js";
 import {
   isInstanceId,
   type InstanceRecord,
@@ -120,42 +121,15 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-function firstHeader(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const first = value.split(",")[0]?.trim();
-  return first === undefined || first === "" ? undefined : first;
-}
-
-function requestOrigin(c: Context<AppEnv>): string {
-  let protocol = "http";
-  let host = "localhost";
-  try {
-    const url = new URL(c.req.url);
-    protocol = url.protocol.replace(/:$/, "");
-    host = url.host;
-  } catch {
-    // Direct app.request() calls still carry a URL; keep the fallback.
-  }
-  const forwardedProto = firstHeader(
-    c.req.header("x-forwarded-proto"),
-  )?.toLowerCase();
-  if (forwardedProto === "http" || forwardedProto === "https") {
-    protocol = forwardedProto;
-  }
-  const forwardedHost = firstHeader(c.req.header("x-forwarded-host"));
-  const headerHost = firstHeader(c.req.header("host"));
-  host = forwardedHost ?? headerHost ?? host;
-  return `${protocol}://${host}`;
-}
-
-function hookUrl(c: Context<AppEnv>, token: string): string {
-  return `${requestOrigin(c)}/hooks/${encodeURIComponent(token)}`;
+export interface InstanceRouteOptions {
+  publicUrl?: string | null;
 }
 
 export function registerInstanceRoutes(
   app: Hono<AppEnv>,
   instances: InstanceService,
   testFailure: TestFailureService,
+  options: InstanceRouteOptions = {},
 ): void {
   app.get("/api/instances", async (c) => {
     const auth = requireAuth(c);
@@ -200,7 +174,11 @@ export function registerInstanceRoutes(
       {
         ...serializeInstance(result.instance),
         created: true,
-        hook_url: hookUrl(c, result.webhookToken),
+        hook_url: buildHookUrl({
+          publicUrl: options.publicUrl ?? null,
+          requestUrl: c.req.url,
+          token: result.webhookToken,
+        }),
         webhook_token: result.webhookToken,
         webhook_secret: result.webhookSecret,
       },

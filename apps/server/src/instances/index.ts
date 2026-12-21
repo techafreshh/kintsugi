@@ -22,3 +22,9 @@ export {
   type ProbeInput,
   type ProbeResult,
 } from "./health.js";
+export {
+  buildHookUrl,
+  directRequestOrigin,
+  normalizePublicBaseUrl,
+  type BuildHookUrlInput,
+} from "./hook-url.js";

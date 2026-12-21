@@ -107,6 +107,7 @@ export interface CreateAppOptions {
   audit?: AuditService;
   demo?: DemoService;
   reports?: ReportsService;
+  publicUrl?: string | null;
 }
 
 function createDefaultAuthService(): AuthService {
@@ -310,6 +311,10 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const audit = options.audit ?? createDefaultAuditService();
   const demo = options.demo ?? createDefaultDemoService(failures);
   const reports = options.reports ?? createDefaultReportsService();
+  const publicUrl =
+    options.publicUrl === undefined
+      ? loadServerConfig().publicUrl
+      : options.publicUrl;
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     await next();
@@ -324,7 +329,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.logoutRateLimiter,
   );
   registerArtifactRoutes(app, artifacts);
-  registerInstanceRoutes(app, instances, testFailure);
+  registerInstanceRoutes(app, instances, testFailure, { publicUrl });
   registerFailureRoutes(app, failures, diagnosis);
   registerPatchRoutes(app, patchPlanning, failures);
   registerReplayRoutes(app, replay);

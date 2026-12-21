@@ -3,12 +3,15 @@
  * `src/config/settings.ts`: blank or invalid values fall back to the default
  * instead of crashing startup.
  */
+import { normalizePublicBaseUrl } from "./instances/hook-url.js";
+
 export const DEFAULT_PORT = 8080;
 export const DEFAULT_DATABASE_URL = "postgres://kintsugi@127.0.0.1:5432/kintsugi";
 
 export interface ServerConfig {
   port: number;
   databaseUrl: string;
+  publicUrl: string | undefined;
 }
 
 /**
@@ -59,9 +62,20 @@ export function resolveDatabaseUrl(env: DatabaseEnv = process.env): string {
   return `postgres://${auth}@${host}:${port}/${database}`;
 }
 
+/**
+ * `KINTSUGI_PUBLIC_URL` is the authoritative public base for v2 hook URLs;
+ * blank or invalid values are treated as unset so startup never fails.
+ */
+export function resolvePublicUrl(
+  env: Partial<Record<"KINTSUGI_PUBLIC_URL", string | undefined>> = process.env,
+): string | undefined {
+  return normalizePublicBaseUrl(env.KINTSUGI_PUBLIC_URL) ?? undefined;
+}
+
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   return {
     port: resolvePort(env),
     databaseUrl: resolveDatabaseUrl(env),
+    publicUrl: resolvePublicUrl(env),
   };
 }

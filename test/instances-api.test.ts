@@ -190,7 +190,10 @@ class FakeCaptureService implements WebhookCaptureService {
   }
 }
 
-function makeRouteApp(capture?: FakeCaptureService): {
+function makeRouteApp(
+  capture?: FakeCaptureService,
+  publicUrl: string | null = null,
+): {
   app: ReturnType<typeof createApp>;
   instances: FakeInstanceService;
   capture: FakeCaptureService;
@@ -201,6 +204,7 @@ function makeRouteApp(capture?: FakeCaptureService): {
     auth: new FakeAuth(),
     instances,
     capture: fakeCapture,
+    publicUrl,
   });
   return { app, instances, capture: fakeCapture };
 }
@@ -344,7 +348,7 @@ describe("POST /api/instances", () => {
       scopes: ["workflow:read", "workflow:execute"],
       health_status: "healthy",
       created: true,
-      hook_url: `https://kintsugi.example/hooks/${WEBHOOK_TOKEN}`,
+      hook_url: `http://localhost/hooks/${WEBHOOK_TOKEN}`,
       webhook_token: WEBHOOK_TOKEN,
       webhook_secret: WEBHOOK_SECRET,
     });
@@ -381,6 +385,63 @@ describe("POST /api/instances", () => {
     });
     expect((await res.json() as Record<string, unknown>).hook_url).toBe(
       `http://localhost/hooks/${WEBHOOK_TOKEN}`,
+    );
+  });
+
+  it("ignores spoofed forwarded headers and uses the direct request origin", async () => {
+    const { app, instances } = makeRouteApp();
+    instances.createResult = {
+      instance: makeRecord(),
+      webhookToken: WEBHOOK_TOKEN,
+      webhookSecret: WEBHOOK_SECRET,
+    };
+    const res = await postJson(
+      app,
+      "http://direct.example:8443/api/instances",
+      {
+        label: "Direct",
+        base_url: "https://n8n.example.test",
+        api_key: PLAINTEXT_KEY,
+      },
+      {
+        ...cookie(TOKEN_A),
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "attacker.example",
+      },
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json() as Record<string, unknown>).hook_url).toBe(
+      `http://direct.example:8443/hooks/${WEBHOOK_TOKEN}`,
+    );
+  });
+
+  it("prefers configured publicUrl over the request origin and forwarded headers", async () => {
+    const { app, instances } = makeRouteApp(
+      undefined,
+      "https://kintsugi.example/",
+    );
+    instances.createResult = {
+      instance: makeRecord(),
+      webhookToken: WEBHOOK_TOKEN,
+      webhookSecret: WEBHOOK_SECRET,
+    };
+    const res = await postJson(
+      app,
+      "http://internal.example:8080/api/instances",
+      {
+        label: "Configured",
+        base_url: "https://n8n.example.test",
+        api_key: PLAINTEXT_KEY,
+      },
+      {
+        ...cookie(TOKEN_A),
+        "x-forwarded-proto": "http",
+        "x-forwarded-host": "attacker.example",
+      },
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json() as Record<string, unknown>).hook_url).toBe(
+      `https://kintsugi.example/hooks/${WEBHOOK_TOKEN}`,
     );
   });
 
@@ -829,6 +890,7 @@ describe("instance lifecycle over the real service", () => {
       auth: new FakeAuth(),
       instances: service,
       capture,
+      publicUrl: null,
     });
     return { app, repository, encryption, enqueued };
   }

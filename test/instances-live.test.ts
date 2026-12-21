@@ -258,7 +258,7 @@ describeLive("instances against live Postgres", () => {
         },
       },
     });
-    app = createApp({ auth, instances, capture });
+    app = createApp({ auth, instances, capture, publicUrl: null });
   }, 30_000);
 
   afterAll(async () => {
