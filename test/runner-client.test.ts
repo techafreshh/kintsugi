@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import {
   RunnerClientError,
@@ -531,6 +532,82 @@ describe("runner HTTP client", () => {
     } finally {
       await running.close();
     }
+  });
+
+  it("bounds a stalled success body to the configured request timeout", async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"outcome":');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      server.close();
+      throw new Error("expected a TCP listener address");
+    }
+    const client = createRunnerClient({
+      url: `http://127.0.0.1:${address.port}`,
+      tokenSecret: SECRET,
+      requestTimeoutMs: 80,
+    });
+    const startedAt = Date.now();
+    try {
+      await expect(client.run(sampleJob())).rejects.toMatchObject({
+        name: "RunnerClientError",
+        code: "timeout",
+        status: null,
+      });
+      expect(Date.now() - startedAt).toBeLessThan(1500);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+  });
+
+  it("maps stalled non-2xx body reads to a typed timeout", async () => {
+    for (const status of [401, 500]) {
+      const client = createRunnerClient({
+        url: "http://runner.local",
+        tokenSecret: SECRET,
+        requestTimeoutMs: 30,
+        fetch: (async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({ start() {} }),
+            { status },
+          )) as typeof fetch,
+      });
+      await expect(client.run(sampleJob())).rejects.toMatchObject({
+        name: "RunnerClientError",
+        code: "timeout",
+        status: null,
+      });
+    }
+  });
+
+  it("allows response bodies that complete within the timeout window", async () => {
+    const client = createRunnerClient({
+      url: "http://runner.local",
+      tokenSecret: SECRET,
+      requestTimeoutMs: 500,
+      fetch: (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              setTimeout(() => {
+                controller.enqueue(
+                  new TextEncoder().encode(JSON.stringify({ outcome: "passed" })),
+                );
+                controller.close();
+              }, 30);
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+    const report = await client.run(sampleJob());
+    expect(report.outcome).toBe("passed");
   });
 
   it("raises typed 401 and network errors without leaking the token or secret", async () => {

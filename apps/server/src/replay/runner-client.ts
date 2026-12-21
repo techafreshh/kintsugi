@@ -145,6 +145,37 @@ function endpointFor(baseUrl: string, options: RunnerClientOptions): string {
   return `${baseUrl}/jobs`;
 }
 
+function runnerTimeoutError(): RunnerClientError {
+  return new RunnerClientError("runner request timed out", {
+    code: "timeout",
+    status: null,
+  });
+}
+
+async function withRequestTimeout<T>(
+  timeoutMs: number,
+  operation: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(runnerTimeoutError());
+      controller.abort();
+    }, Math.max(1, timeoutMs));
+  });
+  try {
+    return await Promise.race([operation(controller.signal), timeout]);
+  } catch (error) {
+    if (timedOut) throw runnerTimeoutError();
+    throw error;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function safeResponseBody(response: Response): Promise<unknown> {
   try {
     const text = await response.text();
@@ -258,63 +289,58 @@ export function createRunnerClient(
     if (Buffer.byteLength(token, "utf8") <= MAX_EMBEDDED_TOKEN_BYTES) {
       headers.authorization = `Bearer ${token}`;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-    let response: Response;
-    try {
-      response = await fetchImpl(endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ job: normalizedJob, token }),
-        signal: controller.signal,
-      });
-    } catch (error) {
-      const aborted =
-        error instanceof Error &&
-        (error.name === "AbortError" || /abort/i.test(error.message));
-      if (aborted) {
-        throw new RunnerClientError("runner request timed out", {
-          code: "timeout",
+    return withRequestTimeout(timeoutMs, async (signal) => {
+      let response: Response;
+      try {
+        response = await fetchImpl(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ job: normalizedJob, token }),
+          signal,
+        });
+      } catch (error) {
+        const aborted =
+          error instanceof Error &&
+          (error.name === "AbortError" || /abort/i.test(error.message));
+        if (aborted) {
+          throw runnerTimeoutError();
+        }
+        let message = error instanceof Error ? error.message : "runner request failed";
+        message = message.replaceAll(token, "[token]");
+        if (config.tokenSecret !== "") {
+          message = message.replaceAll(config.tokenSecret, "[secret]");
+        }
+        throw new RunnerClientError(message, {
+          code: "network_error",
           status: null,
         });
       }
-      let message = error instanceof Error ? error.message : "runner request failed";
-      message = message.replaceAll(token, "[token]");
-      if (config.tokenSecret !== "") {
-        message = message.replaceAll(config.tokenSecret, "[secret]");
+      if (!response.ok) {
+        const body = await safeResponseBody(response);
+        const code = response.status === 401 ? "unauthorized" : "http_error";
+        throw new RunnerClientError(
+          `runner request failed with status ${response.status}`,
+          { code, status: response.status, body },
+        );
       }
-      throw new RunnerClientError(message, {
-        code: "network_error",
-        status: null,
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!response.ok) {
-      const body = await safeResponseBody(response);
-      const code = response.status === 401 ? "unauthorized" : "http_error";
-      throw new RunnerClientError(
-        `runner request failed with status ${response.status}`,
-        { code, status: response.status, body },
-      );
-    }
-    let parsed: unknown;
-    try {
-      const text = await response.text();
-      parsed = text.trim() === "" ? {} : (JSON.parse(text) as unknown);
-    } catch {
-      throw new RunnerClientError("runner returned invalid JSON", {
-        code: "invalid_response",
-        status: response.status,
-      });
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      throw new RunnerClientError("runner returned an invalid report", {
-        code: "invalid_response",
-        status: response.status,
-      });
-    }
-    return parsed as RunnerReport;
+      let parsed: unknown;
+      try {
+        const text = await response.text();
+        parsed = text.trim() === "" ? {} : (JSON.parse(text) as unknown);
+      } catch {
+        throw new RunnerClientError("runner returned invalid JSON", {
+          code: "invalid_response",
+          status: response.status,
+        });
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new RunnerClientError("runner returned an invalid report", {
+          code: "invalid_response",
+          status: response.status,
+        });
+      }
+      return parsed as RunnerReport;
+    });
   }
 
   return {
