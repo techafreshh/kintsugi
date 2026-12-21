@@ -70,6 +70,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - issue #344: reused the existing `card`, `badge`, `alert`, and `button`
     primitives for the failure detail LLM trace and artifacts cards; no new
     installs, registry components, or token changes.
+  - issue #345: reused the existing `select`, `button`, and `alert`
+    primitives for the failure detail replay queue control (`runner`/`test-run`
+    strategy picker, queue action, and success/error feedback); no new
+    installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

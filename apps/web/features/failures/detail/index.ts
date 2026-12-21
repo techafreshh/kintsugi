@@ -1,7 +1,26 @@
 /** Public barrel for the failure detail feature (issue #105). */
 
 export { FailureDetailPage } from "./failure-detail-page";
-export { fetchFailureDetail } from "./client";
+export { fetchFailureDetail, queueReplay } from "./client";
+export type { QueueReplayResult, ReplayQueueError } from "./client";
+export { ReplayQueueControl } from "./replay-control";
+export type { ReplayQueueControlProps } from "./replay-control";
+export {
+  REPLAY_POLL_INTERVAL_MS,
+  REPLAY_POLL_MAX_ATTEMPTS,
+  REPLAY_STRATEGY_CHOICES,
+  hasInFlightReplay,
+  isReplayInFlight,
+  isReplayQueueable,
+  latestPatchForReplay,
+  replayQueueErrorMessage,
+  replayQueueUnavailableReason,
+  replayStrategyLabel,
+} from "./replay-actions";
+export type {
+  ReplayQueueStrategy,
+  ReplayStrategyChoice,
+} from "./replay-actions";
 export { parseFailureDetail } from "./parse";
 export {
   APPROVALS_APP_PATH,

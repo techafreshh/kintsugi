@@ -61,7 +61,9 @@ Expected outcomes, all exit `0`:
    - **Replay:** `POST /api/patches/:id/replay` with `{"strategy":"runner"}`
      returns `202`; the fake runner receives one signed job and
      `GET /api/patches/:id/replay` returns `passed` with five passing
-     assertions, one mocked call, and zero violations.
+     assertions, one mocked call, and zero violations. The failure detail
+     screen also exposes the `Queue replay` control (Runner/Test run) which
+     posts to the same route and polls the report until terminal.
    - **Approval and publish:** `/app/approvals` shows the patch with
      `Replay passed`; Approve & publish posts `POST /api/patches/:id/approve`
      and publishes exactly once (`updateWorkflow=1`, `publishWorkflow=1`,
@@ -135,7 +137,7 @@ in the external submission.
 |---|---|---|
 | Error-hook capture (`POST /error-hook`, `POST /hooks/:token`) | Tests | [test/receiver.test.ts](../test/receiver.test.ts), [test/capture-webhook.test.ts](../test/capture-webhook.test.ts), [test/capture-live.test.ts](../test/capture-live.test.ts), [test/capture-runtime-contract.test.ts](../test/capture-runtime-contract.test.ts); `npm test` |
 | Repair pipeline: capture, diagnosis, patch planning | Tests | [test/pipeline-capture.test.ts](../test/pipeline-capture.test.ts), [test/diagnose.test.ts](../test/diagnose.test.ts), [test/diagnose-rules.test.ts](../test/diagnose-rules.test.ts), [test/diagnose-llm.test.ts](../test/diagnose-llm.test.ts), [test/patch.test.ts](../test/patch.test.ts), [test/patch-plan.test.ts](../test/patch-plan.test.ts), [test/patchOps.test.ts](../test/patchOps.test.ts); `npm test` |
-| Sandbox verification and replay | Tests | [test/sandbox-harness.test.ts](../test/sandbox-harness.test.ts), [test/sandbox-verify.test.ts](../test/sandbox-verify.test.ts), [test/replay-framework.test.ts](../test/replay-framework.test.ts), [test/replay-http.test.ts](../test/replay-http.test.ts), [test/replay-mock-proxy.test.ts](../test/replay-mock-proxy.test.ts); `npm test` |
+| Sandbox verification and replay | Tests | [test/sandbox-harness.test.ts](../test/sandbox-harness.test.ts), [test/sandbox-verify.test.ts](../test/sandbox-verify.test.ts), [test/replay-framework.test.ts](../test/replay-framework.test.ts), [test/replay-http.test.ts](../test/replay-http.test.ts), [test/replay-mock-proxy.test.ts](../test/replay-mock-proxy.test.ts), [test/replay-runtime-contract.test.ts](../test/replay-runtime-contract.test.ts), [test/web-failure-detail-replay-control.test.ts](../test/web-failure-detail-replay-control.test.ts); `npm test` |
 | Customer-side runner and cassette proxy | Tests | [test/runner-server.test.ts](../test/runner-server.test.ts), [test/runner-local-security.test.ts](../test/runner-local-security.test.ts), [test/runner-mock-proxy.test.ts](../test/runner-mock-proxy.test.ts), [test/runner-workflow-transform.test.ts](../test/runner-workflow-transform.test.ts); `npm test` |
 | Deterministic tiers and escalate-only gates | Tests | [test/tier.test.ts](../test/tier.test.ts), [test/gates.test.ts](../test/gates.test.ts); `npm test` |
 | Approval, publish, rollback, and post-publish verification | Tests + E2E | [test/approvals.test.ts](../test/approvals.test.ts), [test/approvals-api.test.ts](../test/approvals-api.test.ts), [test/verify-prod.test.ts](../test/verify-prod.test.ts), [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts); `npm run e2e` |

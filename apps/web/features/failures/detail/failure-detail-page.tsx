@@ -14,7 +14,14 @@ import {
 import { DiagnosisCard } from "./diagnosis-card";
 import { PatchCard } from "./patch-card";
 import { parseFailureIdFromPath } from "./paths";
+import {
+  REPLAY_POLL_INTERVAL_MS,
+  REPLAY_POLL_MAX_ATTEMPTS,
+  hasInFlightReplay,
+  latestPatchForReplay,
+} from "./replay-actions";
 import { ReplayCard } from "./replay-card";
+import { ReplayQueueControl } from "./replay-control";
 import { TimelineCard } from "./timeline-card";
 import { TraceCard } from "./trace-card";
 import type { FailureDetail } from "./types";
@@ -35,6 +42,7 @@ export function FailureDetailPage(): React.ReactElement {
   const [failureId, setFailureId] = useState<string | null>(null);
   const [state, setState] = useState<DetailLoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [pollGeneration, setPollGeneration] = useState(0);
   const requestRef = useRef(0);
 
   useEffect(() => {
@@ -67,7 +75,58 @@ export function FailureDetailPage(): React.ReactElement {
     };
   }, [failureId, reloadKey]);
 
+  useEffect(() => {
+    if (failureId === null || pollGeneration === 0) return;
+    const currentFailureId = failureId;
+    let cancelled = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function pollOnce(): Promise<void> {
+      if (cancelled) return;
+      const requestId = requestRef.current + 1;
+      requestRef.current = requestId;
+      const result = await fetchFailureDetail(currentFailureId);
+      if (cancelled || requestRef.current !== requestId) return;
+      if (result.ok) {
+        setState({ status: "ready", detail: result.detail });
+        if (
+          result.detail.replays.length > 0 &&
+          !hasInFlightReplay(result.detail.replays)
+        ) {
+          return;
+        }
+        scheduleNext();
+        return;
+      }
+      if (result.error === "not_found") {
+        setState({ status: "not_found" });
+        return;
+      }
+      scheduleNext();
+    }
+
+    function scheduleNext(): void {
+      if (cancelled || attempts >= REPLAY_POLL_MAX_ATTEMPTS) return;
+      attempts += 1;
+      timer = setTimeout(() => {
+        void pollOnce();
+      }, REPLAY_POLL_INTERVAL_MS);
+    }
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [failureId, pollGeneration]);
+
   const handleRetry = useCallback((): void => {
+    setReloadKey((value) => value + 1);
+  }, []);
+
+  const handleReplayQueued = useCallback((): void => {
+    setPollGeneration((value) => value + 1);
     setReloadKey((value) => value + 1);
   }, []);
 
@@ -89,7 +148,16 @@ export function FailureDetailPage(): React.ReactElement {
       />
       <TraceCard traces={state.detail.traces} />
       <PatchCard patches={state.detail.patches} />
-      <ReplayCard replays={state.detail.replays} />
+      <ReplayCard
+        replays={state.detail.replays}
+        action={
+          <ReplayQueueControl
+            key={state.detail.id}
+            patch={latestPatchForReplay(state.detail.patches)}
+            onQueued={handleReplayQueued}
+          />
+        }
+      />
       <ArtifactsCard artifacts={state.detail.artifacts} />
     </div>
   );
