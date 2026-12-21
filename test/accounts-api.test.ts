@@ -149,6 +149,14 @@ describe("POST /api/auth/register", () => {
     expect(cookieHeader).toContain("SameSite=Lax");
     expect(cookieHeader).toContain("Max-Age=604800");
     expect(cookieHeader).not.toContain("Secure");
+    const setCookies = res.headers.getSetCookie();
+    expect(setCookies).toHaveLength(2);
+    expect(
+      setCookies.some((value) => value.startsWith(`kintsugi_session=${TOKEN}`)),
+    ).toBe(true);
+    expect(
+      setCookies.some((value) => value.startsWith("kintsugi_session_hint=1")),
+    ).toBe(true);
     expect(await res.json()).toEqual({
       ok: true,
       tenant_id: TENANT_ID,
@@ -185,6 +193,9 @@ describe("POST /api/auth/register", () => {
     );
     expect(res.status).toBe(201);
     expect(res.headers.get("set-cookie")).toContain("Secure");
+    const secureCookies = res.headers.getSetCookie();
+    expect(secureCookies).toHaveLength(2);
+    for (const value of secureCookies) expect(value).toContain("Secure");
     expect(registration.registerInputs).toEqual([
       {
         email: "owner@example.test",

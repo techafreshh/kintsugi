@@ -163,6 +163,11 @@ describe("unified receiver runtime", () => {
       join(webRoot, "app", "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi app</title></head><body>authenticated app shell</body></html>",
     );
+    mkdirSync(join(webRoot, "instances"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "instances", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi instances</title></head><body>instances onboarding shell</body></html>",
+    );
     const spawned = spawnReceiver({
       ...process.env,
       PORT: String(port),
@@ -239,6 +244,11 @@ describe("unified receiver runtime", () => {
       const appRedirect = await fetch(`${base}/app`, { redirect: "manual" });
       expect(appRedirect.status).toBe(302);
       expect(appRedirect.headers.get("location")).toBe("/login");
+      const instancesRedirect = await fetch(`${base}/instances`, {
+        redirect: "manual",
+      });
+      expect(instancesRedirect.status).toBe(302);
+      expect(instancesRedirect.headers.get("location")).toBe("/login");
 
       const appShell = await fetch(`${base}/app`, {
         headers: { cookie: "kintsugi_session_hint=1" },
@@ -285,6 +295,7 @@ describe("unified receiver runtime", () => {
       ): Promise<{
         status: number;
         token: string;
+        cookies: string[];
         json: {
           tenant_id: string;
           tenant_slug: string;
@@ -305,9 +316,15 @@ describe("unified receiver runtime", () => {
           role: string;
           email: string;
         };
+        const cookies = response.headers.getSetCookie();
         const setCookie = response.headers.get("set-cookie") ?? "";
         const match = /kintsugi_session=([^;]+)/.exec(setCookie);
-        return { status: response.status, token: match?.[1] ?? "", json };
+        return {
+          status: response.status,
+          token: match?.[1] ?? "",
+          cookies,
+          json,
+        };
       }
 
       const reservedDemo = await register("/api/auth/register", {
@@ -328,6 +345,17 @@ describe("unified receiver runtime", () => {
       });
       expect(firstTenant.status).toBe(201);
       expect(firstTenant.token).not.toBe("");
+      expect(firstTenant.cookies).toHaveLength(2);
+      expect(
+        firstTenant.cookies.some((value) =>
+          value.startsWith("kintsugi_session="),
+        ),
+      ).toBe(true);
+      expect(
+        firstTenant.cookies.some((value) =>
+          value.startsWith("kintsugi_session_hint=1"),
+        ),
+      ).toBe(true);
       expect(firstTenant.json).toMatchObject({
         tenant_slug: "runtime-one",
         role: "owner",
@@ -385,6 +413,128 @@ describe("unified receiver runtime", () => {
         user_id: firstTenant.json.user_id,
         role: "owner",
       });
+
+      const sessionCookie = `kintsugi_session=${firstTenant.token}`;
+      const instanceList = await fetch(`${base}/api/instances`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(instanceList.status).toBe(200);
+      expect(await instanceList.json()).toEqual({ instances: [] });
+
+      const runtimeApiKey = ["runtime", "-n8n-", "api-key"].join("");
+      const instanceCreate = await fetch(`${base}/api/instances`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: sessionCookie,
+        },
+        body: JSON.stringify({
+          label: "Runtime n8n",
+          base_url: base,
+          api_key: runtimeApiKey,
+        }),
+      });
+      expect(instanceCreate.status).toBe(201);
+      const created = (await instanceCreate.json()) as {
+        id: string;
+        status: string;
+        hook_url: string;
+        webhook_token: string;
+        webhook_secret: string;
+        health_status: string;
+      };
+      expect(created.id).not.toBe("");
+      expect(created.status).toBe("active");
+      expect(created.health_status).toBe("unreachable");
+      expect(created.hook_url).toContain(`/hooks/${created.webhook_token}`);
+      expect(created.webhook_secret).not.toBe("");
+      expect(JSON.stringify(created)).not.toContain(runtimeApiKey);
+
+      const errorWorkflow = await fetch(
+        `${base}/api/instances/${created.id}/error-workflow`,
+        { headers: { cookie: sessionCookie } },
+      );
+      expect(errorWorkflow.status).toBe(200);
+      expect(errorWorkflow.headers.get("content-disposition")).toBe(
+        'attachment; filename="kintsugi-error-workflow.json"',
+      );
+      const workflow = (await errorWorkflow.json()) as {
+        nodes: Array<{ type: string; parameters: Record<string, unknown> }>;
+      };
+      expect(
+        workflow.nodes.some(
+          (node) => node.type === "n8n-nodes-base.errorTrigger",
+        ),
+      ).toBe(true);
+      const placeholderHttp = workflow.nodes.find(
+        (node) => node.type === "n8n-nodes-base.httpRequest",
+      );
+      expect(placeholderHttp?.parameters).toMatchObject({
+        method: "POST",
+        url: `${base}/hooks/REPLACE_WITH_WEBHOOK_TOKEN`,
+      });
+
+      const substitutedWorkflow = await fetch(
+        `${base}/api/instances/${created.id}/error-workflow` +
+          `?token=${created.webhook_token}&secret=${created.webhook_secret}`,
+        { headers: { cookie: sessionCookie } },
+      );
+      expect(substitutedWorkflow.status).toBe(200);
+      const substituted = (await substitutedWorkflow.json()) as {
+        nodes: Array<{ type: string; parameters: Record<string, unknown> }>;
+      };
+      const substitutedHttp = substituted.nodes.find(
+        (node) => node.type === "n8n-nodes-base.httpRequest",
+      );
+      expect(substitutedHttp?.parameters).toMatchObject({
+        url: `http://127.0.0.1:${port}/hooks/${created.webhook_token}`,
+      });
+      const headerParameters = substitutedHttp?.parameters.headerParameters as {
+        parameters: Array<{ name: string; value: string }>;
+      };
+      expect(headerParameters.parameters).toContainEqual({
+        name: "x-kintsugi-secret",
+        value: created.webhook_secret,
+      });
+
+      const rotatedInstance = await fetch(
+        `${base}/api/instances/${created.id}/rotate-key`,
+        { method: "POST", headers: { cookie: sessionCookie } },
+      );
+      expect(rotatedInstance.status).toBe(200);
+      const rotated = (await rotatedInstance.json()) as {
+        rotated: boolean;
+        webhook_secret: string;
+      };
+      expect(rotated.rotated).toBe(true);
+      expect(rotated.webhook_secret).not.toBe(created.webhook_secret);
+
+      const disconnectedInstance = await fetch(
+        `${base}/api/instances/${created.id}`,
+        { method: "DELETE", headers: { cookie: sessionCookie } },
+      );
+      expect(disconnectedInstance.status).toBe(200);
+      expect(await disconnectedInstance.json()).toEqual({
+        ok: true,
+        id: created.id,
+        status: "disconnected",
+      });
+
+      const disconnectedWorkflow = await fetch(
+        `${base}/api/instances/${created.id}/error-workflow`,
+        { headers: { cookie: sessionCookie } },
+      );
+      expect(disconnectedWorkflow.status).toBe(404);
+      expect(await disconnectedWorkflow.json()).toEqual({ error: "not_found" });
+
+      const instancesShell = await fetch(`${base}/instances`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(instancesShell.status).toBe(200);
+      expect(instancesShell.headers.get("set-cookie") ?? "").toContain(
+        "kintsugi_session_hint=1",
+      );
+      expect(await instancesShell.text()).toContain("instances onboarding shell");
 
       const unknownHook = await fetch(`${base}/hooks/unknown`, { method: "POST" });
       expect(unknownHook.status).toBe(404);

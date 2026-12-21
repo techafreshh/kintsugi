@@ -17,6 +17,7 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
   htmlContentSecurityPolicy,
+  isAuthenticatedPagePath,
   resolveFailureDetailShell,
 } from "@kintsugi/shared";
 import { createApp } from "../src/receiver/app.js";
@@ -125,6 +126,63 @@ function waitForListen(child: ChildProcess, needle: string): Promise<void> {
     });
   });
 }
+
+describe("isAuthenticatedPagePath", () => {
+  it("matches authenticated app prefixes exact, trailing-slash, and nested only", () => {
+    for (const pathname of [
+      "/app",
+      "/app/",
+      "/app/failures",
+      "/app/failures/abc-123",
+      "/failures",
+      "/failures/",
+      "/failures/abc",
+      "/instances",
+      "/instances/",
+      "/instances/new",
+      "/audit",
+      "/reports",
+      "/reports/weekly",
+      "/settings",
+      "/settings/",
+    ]) {
+      expect(isAuthenticatedPagePath(pathname), pathname).toBe(true);
+    }
+    for (const pathname of [
+      "",
+      "/",
+      "/login",
+      "/signup",
+      "/register",
+      "/docs",
+      "/demo",
+      "/bench",
+      "/dashboard",
+      "/healthz",
+      "/api/instances",
+      "/hooks/token",
+      "/appx",
+      "/failuresx",
+      "/instancesx",
+      "/audit-log",
+      "/reports-old",
+      "/settings2",
+    ]) {
+      expect(isAuthenticatedPagePath(pathname), pathname).toBe(false);
+    }
+  });
+
+  it("is imported by both static hosts", () => {
+    for (const file of [
+      "src/receiver/web-shell.ts",
+      "apps/web/scripts/serve-export.mjs",
+    ]) {
+      const source = read(file);
+      expect(source, file).toContain("isAuthenticatedPagePath");
+      expect(source, file).not.toContain("isAppPath");
+    }
+  });
+});
 
 describe("resolveFailureDetailShell", () => {
   it("resolves single-segment detail paths, html files, and RSC payloads", () => {

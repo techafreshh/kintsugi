@@ -20,6 +20,7 @@ import {
   readSessionToken,
   serializeSessionCookie,
   sessionHintClearSetCookie,
+  sessionHintSetCookie,
 } from "../auth/session.js";
 import type { AuthContext, AuthService, LoginInput } from "../auth/service.js";
 import { clientAddress } from "./client-ip.js";
@@ -123,6 +124,7 @@ export function registerAuthRoutes(
         secure,
       }),
     );
+    c.header("Set-Cookie", sessionHintSetCookie(secure), { append: true });
     return c.json(authResponse(result.auth), 200);
   });
 

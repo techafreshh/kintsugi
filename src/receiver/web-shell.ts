@@ -11,7 +11,10 @@ import {
   hasSessionHintCookie,
   sessionHintSetCookie,
 } from "../../packages/shared/src/session.js";
-import { resolveFailureDetailShell } from "../../packages/shared/src/static-routes.js";
+import {
+  isAuthenticatedPagePath,
+  resolveFailureDetailShell,
+} from "../../packages/shared/src/static-routes.js";
 import { contentSecurityPolicyForHtml } from "./security-headers.js";
 
 /**
@@ -41,10 +44,6 @@ export function resolveWebRoots(env: NodeJS.ProcessEnv = process.env): string[] 
  * so `/healthz`, `/error-hook`, and `/repair-events*` keep winning; missing
  * files fall through to the app's JSON notFound handler.
  */
-function isAppPath(path: string): boolean {
-  return path === "/app" || path === "/app/" || path.startsWith("/app/");
-}
-
 function requestIsSecure(url: string, forwardedProto: string | undefined): boolean {
   const first = forwardedProto?.split(",")[0]?.trim().toLowerCase();
   if (first === "https") return true;
@@ -62,7 +61,10 @@ export function registerWebShell(app: Hono, roots: readonly string[] = resolveWe
   // expired session (401 -> inline alert) from a signed-out visitor.
   app.use("*", async (c, next) => {
     const method = c.req.method.toUpperCase();
-    if ((method === "GET" || method === "HEAD") && isAppPath(c.req.path)) {
+    if (
+      (method === "GET" || method === "HEAD") &&
+      isAuthenticatedPagePath(c.req.path)
+    ) {
       const cookie = c.req.header("cookie");
       if (!hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
         c.header("Cache-Control", "no-store");

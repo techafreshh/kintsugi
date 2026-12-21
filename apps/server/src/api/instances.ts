@@ -8,7 +8,13 @@
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
 import type { TestFailureService } from "../capture/index.js";
-import { buildHookUrl } from "../instances/hook-url.js";
+import {
+  buildErrorWorkflow,
+  buildHookUrl,
+  ERROR_WORKFLOW_FILENAME,
+  ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+  ERROR_WORKFLOW_TOKEN_PLACEHOLDER,
+} from "../instances/index.js";
 import {
   isInstanceId,
   type InstanceRecord,
@@ -125,6 +131,20 @@ export interface InstanceRouteOptions {
   publicUrl?: string | null;
 }
 
+function queryCredential(
+  c: Context<AppEnv>,
+  keys: readonly string[],
+): string | null {
+  for (const key of keys) {
+    const value = c.req.query(key);
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed !== "") return trimmed;
+    }
+  }
+  return null;
+}
+
 export function registerInstanceRoutes(
   app: Hono<AppEnv>,
   instances: InstanceService,
@@ -194,6 +214,33 @@ export function registerInstanceRoutes(
     const record = await instances.get(auth.tenantId, id);
     if (record === null) return c.json({ error: "not_found" }, 404);
     return c.json(serializeInstance(record), 200);
+  });
+
+  app.get("/api/instances/:id/error-workflow", async (c) => {
+    const auth = requireAuth(c);
+    if (auth === null) return c.json({ error: "unauthorized" }, 401);
+    const id = c.req.param("id");
+    if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
+    const record = await instances.get(auth.tenantId, id);
+    if (record === null || record.status !== "active") {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const token =
+      queryCredential(c, ["token", "webhook_token"]) ??
+      ERROR_WORKFLOW_TOKEN_PLACEHOLDER;
+    const secret =
+      queryCredential(c, ["secret", "webhook_secret"]) ??
+      ERROR_WORKFLOW_SECRET_PLACEHOLDER;
+    const hookUrl = buildHookUrl({
+      publicUrl: options.publicUrl ?? null,
+      requestUrl: c.req.url,
+      token,
+    });
+    c.header(
+      "Content-Disposition",
+      `attachment; filename="${ERROR_WORKFLOW_FILENAME}"`,
+    );
+    return c.json(buildErrorWorkflow(hookUrl, secret), 200);
   });
 
   app.post("/api/instances/:id/rotate-key", async (c) => {

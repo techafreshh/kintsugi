@@ -98,6 +98,14 @@ describe("POST /api/auth/login", () => {
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Max-Age=604800");
     expect(cookie).not.toContain("Secure");
+    const setCookies = res.headers.getSetCookie();
+    expect(setCookies).toHaveLength(2);
+    expect(
+      setCookies.some((value) => value.startsWith(`kintsugi_session=${SESSION_TOKEN}`)),
+    ).toBe(true);
+    expect(
+      setCookies.some((value) => value.startsWith("kintsugi_session_hint=1")),
+    ).toBe(true);
 
     expect(await res.json()).toEqual({
       tenant_id: TENANT_ID,
@@ -118,6 +126,9 @@ describe("POST /api/auth/login", () => {
     expect(res.status).toBe(200);
     expect(auth.loginInputs[0]?.tenantSlug).toBe("acme");
     expect(res.headers.get("set-cookie")).toContain("Secure");
+    const secureCookies = res.headers.getSetCookie();
+    expect(secureCookies).toHaveLength(2);
+    for (const value of secureCookies) expect(value).toContain("Secure");
   });
 
   it("returns 401 JSON with no cookie for wrong credentials", async () => {

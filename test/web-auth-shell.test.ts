@@ -69,6 +69,11 @@ function makeExportFixture(): string {
     join(dir, "failures", "index.html"),
     "<!DOCTYPE html><html><body>Open failure queue</body></html>",
   );
+  mkdirSync(join(dir, "instances"), { recursive: true });
+  writeFileSync(
+    join(dir, "instances", "index.html"),
+    "<!DOCTYPE html><html><body>Instances onboarding wizard</body></html>",
+  );
   writeFileSync(join(dir, "healthz"), '{"ok":true}');
   return dir;
 }
@@ -268,7 +273,7 @@ describe("receiver /app session guard", () => {
     expect(res.headers.get("set-cookie")).toContain(`${SESSION_HINT_COOKIE_NAME}=1`);
   });
 
-  it("serves /app with an existing hint cookie and leaves public routes unchanged", async () => {
+  it("serves /app with an existing hint cookie and keeps public routes open", async () => {
     const app = makeApp([makeExportFixture()]);
     const withHint = await app.request("/app", {
       headers: { cookie: `${SESSION_HINT_COOKIE_NAME}=1` },
@@ -280,11 +285,50 @@ describe("receiver /app session guard", () => {
     const root = await app.request("/");
     expect(root.status).toBe(200);
     expect(await root.text()).toContain("Repair operator console");
-    const failures = await app.request("/failures");
-    expect(failures.status).toBe(200);
     const login = await app.request("/login");
     expect(login.status).toBe(200);
     expect(await login.text()).toContain("Sign in");
+
+    const failures = await app.request("/failures");
+    expect(failures.status).toBe(302);
+    expect(failures.headers.get("location")).toBe("/login");
+    expect(failures.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("guards every authenticated page prefix and serves /instances with a session cookie", async () => {
+    const app = makeApp([makeExportFixture()]);
+    for (const path of [
+      "/app",
+      "/failures",
+      "/instances",
+      "/instances/",
+      "/audit",
+      "/reports",
+      "/settings",
+      "/app/failures/abc",
+    ]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("location"), path).toBe("/login");
+      expect(res.headers.get("cache-control"), path).toBe("no-store");
+    }
+
+    const withSession = await app.request("/instances", {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=opaque-token` },
+    });
+    expect(withSession.status).toBe(200);
+    expect(withSession.headers.get("content-type")).toContain("text/html");
+    expect(withSession.headers.get("set-cookie")).toContain(
+      `${SESSION_HINT_COOKIE_NAME}=1`,
+    );
+    expect(await withSession.text()).toContain("Instances onboarding wizard");
+
+    const withHint = await app.request("/instances", {
+      headers: { cookie: `${SESSION_HINT_COOKIE_NAME}=1` },
+    });
+    expect(withHint.status).toBe(200);
+    expect(withHint.headers.get("set-cookie")).toBeNull();
+    expect(await withHint.text()).toContain("Instances onboarding wizard");
   });
 });
 
@@ -316,6 +360,24 @@ describe("standalone export /app session guard", () => {
     });
     expect(withHint.status).toBe(200);
     expect(await withHint.text()).toContain("Authenticated Overview");
+
+    const instancesDenied = await fetch(
+      `http://127.0.0.1:${port}/instances`,
+      { redirect: "manual" },
+    );
+    expect(instancesDenied.status).toBe(302);
+    expect(instancesDenied.headers.get("location")).toBe("/login");
+    const instancesAllowed = await fetch(
+      `http://127.0.0.1:${port}/instances`,
+      { headers: { cookie: `${SESSION_COOKIE_NAME}=opaque-token` } },
+    );
+    expect(instancesAllowed.status).toBe(200);
+    expect(instancesAllowed.headers.get("set-cookie")).toContain(
+      `${SESSION_HINT_COOKIE_NAME}=1`,
+    );
+    expect(await instancesAllowed.text()).toContain(
+      "Instances onboarding wizard",
+    );
 
     const login = await fetch(`http://127.0.0.1:${port}/login`);
     expect(login.status).toBe(200);

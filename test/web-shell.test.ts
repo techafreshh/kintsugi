@@ -198,7 +198,12 @@ describe("receiver hosts the v2 web shell", () => {
     expect(rootHtml).not.toContain("htmx");
     expect(rootHtml).not.toContain("kintsugi dashboard");
 
-    const failures = await app.request("/failures");
+    const failuresDenied = await app.request("/failures");
+    expect(failuresDenied.status).toBe(302);
+    expect(failuresDenied.headers.get("location")).toBe("/login");
+    const failures = await app.request("/failures", {
+      headers: { cookie: "kintsugi_session_hint=1" },
+    });
     expect(failures.status).toBe(200);
     expect(await failures.text()).toContain("Open failure queue");
   });

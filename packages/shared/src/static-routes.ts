@@ -1,9 +1,10 @@
 /**
- * Shared static-export route contract for the failure detail screen (issue
+ * Shared static-export route contract for both static hosts: authenticated
+ * `(app)` page prefixes (issue #342) and the failure detail shell (issue
  * #105). Dynamic `/app/failures/[id]` routes are exported once under the
- * placeholder id `unknown`; both static hosts resolve any single-segment
- * detail URL (and its HTML/RSC variants) to that shell. Pure string rules: no
- * Node builtins, framework imports, or I/O.
+ * placeholder id `unknown`; both hosts resolve any single-segment detail URL
+ * (and its HTML/RSC variants) to that shell. Pure string rules: no Node
+ * builtins, framework imports, or I/O.
  */
 
 export const FAILURE_DETAIL_SHELL_ID = "unknown";
@@ -21,6 +22,28 @@ const HTML_SUFFIX = "/index.html";
 const INDEX_RSC_SUFFIX = "/index.txt";
 const RSC_EXTENSION = ".txt";
 const NEXT_PAYLOAD_PREFIX = "__next.";
+
+/** Authenticated `(app)` page prefixes guarded by both static hosts. */
+const AUTHENTICATED_PAGE_PREFIXES = [
+  "/app",
+  "/failures",
+  "/instances",
+  "/audit",
+  "/reports",
+  "/settings",
+] as const;
+
+/**
+ * True for authenticated app page paths (exact, trailing-slash, or nested)
+ * such as `/app`, `/failures`, `/instances`, `/audit`, `/reports`, and
+ * `/settings`; false for public routes, API/hook paths, and near-prefixes.
+ */
+export function isAuthenticatedPagePath(pathname: string): boolean {
+  if (typeof pathname !== "string" || pathname === "") return false;
+  return AUTHENTICATED_PAGE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 /** True when a decoded URL segment is safe as a single failure id. */
 function isSafeIdSegment(value: string): boolean {

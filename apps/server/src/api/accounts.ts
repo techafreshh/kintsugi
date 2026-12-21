@@ -14,7 +14,11 @@ import type {
   CreateUserInput,
   RegistrationService,
 } from "../auth/registration.js";
-import { isSecureRequest, serializeSessionCookie } from "../auth/session.js";
+import {
+  isSecureRequest,
+  serializeSessionCookie,
+  sessionHintSetCookie,
+} from "../auth/session.js";
 import type { AuthContext } from "../auth/service.js";
 import { clientAddress } from "./client-ip.js";
 import type { AppEnv } from "./types.js";
@@ -186,6 +190,7 @@ export function registerAccountRoutes(
         secure,
       }),
     );
+    c.header("Set-Cookie", sessionHintSetCookie(secure), { append: true });
     return c.json(
       {
         ok: true,
