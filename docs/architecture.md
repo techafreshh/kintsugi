@@ -53,10 +53,13 @@ idempotent failure row and enqueues a durable `capture` job. The worker fetches
 execution and workflow data through the tenant's decrypted n8n credentials,
 redacts and sanitizes everything, stores deterministic artifacts, diagnoses
 with deterministic rules first (LLM port only when rules are inconclusive),
-plans a minimal allowlisted patch, and runs the replay strategy. A passing
-replay unlocks approval and publish; a follow-up successful execution marks the
-failure `verified` with MTTR. Every transition is written to the hash-chained
-audit log.
+plans a minimal allowlisted patch, and runs the replay strategy. The capture
+job chains into patch planning, so a non-refused conclusive diagnosis advances
+through `patching` to `patched`, while a refused diagnosis remains `diagnosed`
+with `patch_refusal_reason` and no patch row. A passing replay unlocks
+approval and publish; a follow-up successful execution marks the failure
+`verified` with MTTR. Every transition is written to the hash-chained audit
+log.
 
 ## Lifecycle
 
