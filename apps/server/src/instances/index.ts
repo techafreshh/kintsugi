@@ -28,3 +28,12 @@ export {
   normalizePublicBaseUrl,
   type BuildHookUrlInput,
 } from "./hook-url.js";
+export {
+  buildErrorWorkflow,
+  ERROR_WORKFLOW_FILENAME,
+  ERROR_WORKFLOW_NAME,
+  ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+  ERROR_WORKFLOW_TOKEN_PLACEHOLDER,
+  ERROR_TRIGGER_NODE_NAME,
+  HTTP_REQUEST_NODE_NAME,
+} from "./error-workflow.js";
