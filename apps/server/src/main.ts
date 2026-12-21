@@ -16,6 +16,7 @@ import {
   createWebhookCaptureService,
 } from "./capture/index.js";
 import { loadServerConfig } from "./config.js";
+import { createLogger } from "./logging/index.js";
 import { createApprovalRepository } from "./db/approval-repository.js";
 import { createAuditRepository } from "./db/audit-repository.js";
 import { createAuthRepository } from "./db/auth-repository.js";
@@ -58,6 +59,7 @@ function errorMessage(error: unknown): string {
 
 export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<void> {
   const config = loadServerConfig(env);
+  const logger = createLogger({ service: "api" });
   const pool = createPool(config.databaseUrl);
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
@@ -76,7 +78,9 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<vo
     databaseUrl: config.databaseUrl,
     env,
     onError: (error) => {
-      console.error(`kintsugi queue error: ${errorMessage(error)}`);
+      logger.error(`kintsugi queue error: ${errorMessage(error)}`, {
+        error: errorMessage(error),
+      });
     },
   });
   const captureRepository = createCaptureRepository(pool);
@@ -156,9 +160,11 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<vo
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {
-    console.error(`kintsugi queue start failed: ${errorMessage(error)}`);
+    logger.error(`kintsugi queue start failed: ${errorMessage(error)}`, {
+      error: errorMessage(error),
+    });
   });
-  console.log(`kintsugi api listening on :${config.port}`);
+  logger.info(`kintsugi api listening on :${config.port}`, { port: config.port });
   let stopPromise: Promise<void> | null = null;
   return () => {
     if (stopPromise !== null) return stopPromise;
@@ -182,9 +188,17 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
+  const logger = createLogger({ service: "api" });
   const stop = startApi();
   installShutdownHandlers(
     { close: stop },
-    { onSignal: (signal) => console.log(`kintsugi api stopping (${signal})`) },
+    {
+      onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
+      onError: (error) => {
+        logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
+          error: errorMessage(error),
+        });
+      },
+    },
   );
 }

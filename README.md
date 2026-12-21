@@ -6,7 +6,7 @@ Kintsugi watches failed n8n executions, diagnoses the root cause with an LLM, pa
 
 Built for a global AI hackathon.
 
-[Why](#why) • [Quickstart](#quickstart) • [API](#api) • [Dashboard](#dashboard) • [Configuration](#configuration) • [Troubleshooting](#troubleshooting) • [Limitations](#limitations)
+[Why](#why) • [Quickstart](#quickstart) • [Deployment and operations](#deployment-and-operations) • [API](#api) • [Dashboard](#dashboard) • [Configuration](#configuration) • [Troubleshooting](#troubleshooting) • [Limitations](#limitations)
 
 ## Why
 
@@ -17,17 +17,22 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
 ## Quickstart
 
 1. `git clone https://github.com/techafreshh/kintsugi.git && cd kintsugi`
-2. `npm ci`
-3. `npm run build`
-4. `node dist/src/receiver/app.js`
-5. `curl -i http://127.0.0.1:8080/healthz`
-   - Expect HTTP 200 with body exactly `{"ok":true}`.
-6. `./bin/kintsugi worker`
-   - Run in a second terminal; starts the repair-loop poller against the same store.
-7. `N8N_BASE_URL=https://n8n.example.com N8N_API_KEY=... ./bin/kintsugi seed-demo`
-   - Installs the demo workflows; prints exactly two lines (`demo <id>`, `error-trigger <id>`).
-8. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env`, then `docker compose --profile dev up --build`
-   - All-in-one demo instead of steps 4-7: receiver API, worker, mock upstream, plus n8n; the `db` service requires the explicit `POSTGRES_PASSWORD`.
+2. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env` (there is no default password). Also set a stable `KINTSUGI_ENCRYPTION_KEY` in `.env` when running the API and worker together (compose): with it blank each process generates its own ephemeral key, so API-encrypted instance keys fail to decrypt in the worker.
+3. `docker compose up --build`
+   - Starts the v2 stack: Postgres 16, one-shot migrations, API on `http://127.0.0.1:8080`, durable worker, and web on `http://127.0.0.1:3000`. Add `-d` to run detached.
+4. `curl -i http://127.0.0.1:8080/healthz` and `curl -i http://127.0.0.1:3000/`
+   - Expect HTTP 200 with body exactly `{"ok":true}` from the API and the static web export at `/`.
+5. **Host-toolchain alternative (skip steps 5–8 if using the compose stack from step 3):** stop compose so its ports are free (`docker compose down`), keep only Postgres running (`docker compose up -d db`), then `npm ci && npm run build` (Node 22) and export the repo `.env` (`set -a; source .env; set +a`). Host entrypoints read `process.env` only; compose loads `.env` on its own.
+6. `npm run migrate`
+   - Host path: applies pending Postgres migrations against the running `db` container (idempotent); the compose stack already runs this as its `migrate` service.
+7. `npm run start:api`
+   - Host path: API on `PORT` (default `8080`) with the same `/healthz` contract; use `PORT=8081 npm run start:api` if port 8080 is still occupied.
+8. `npm run worker`
+   - Host path: foreground durable pg-boss worker against the same Postgres; run it in a second terminal alongside the API.
+9. `npm run demo:seed` (or `./bin/kintsugi seed-demo` for the legacy v1 n8n demo)
+   - Idempotently seeds the public demo workspace used by `/demo` and the restore drill. Host path: run it after the build from step 5. Compose path: `docker compose exec api node apps/server/dist/demo/seed-cli.js` (needs only the running API container).
+10. `docker compose --profile dev up --build`
+   - Optional legacy all-in-one demo with mock upstream and n8n (`POSTGRES_PASSWORD` still required); stop any host API/worker first so compose ports stay free.
 
 ## Workspace baseline (v2)
 
@@ -57,6 +62,19 @@ The repo is an npm workspace: `packages/shared` (framework-free contracts), `pac
 - Browser E2E (issue #112): `npm run e2e` builds the workspace, installs Playwright Chromium, creates an isolated temp Postgres database from `DATABASE_URL`/`POSTGRES_*`, starts the real built API, worker, and static web export behind one loopback gateway with deterministic loopback fake n8n and runner servers, and runs `e2e/vertical-slice.spec.ts` (login → instance onboarding → signed `POST /hooks/:token` → capture/diagnosis/patch → runner replay → approve/publish → verified follow-up). It writes 1280×720 and 390×844 screenshots for the approvals and failure detail screens under `e2e/artifacts/screenshots/`. Requires Postgres reachable (for example `docker compose up -d db`).
 - Golden eval harness (issue #113): `npm run eval` runs the versioned `eval/dataset/v1` golden failure fixtures through deterministic rules, the explicit mock LLM fallback, deterministic patch planning, the local fake runner with the cassette mock proxy, and replay assertions without live LLM/n8n endpoints, Docker, or a build step. It prints one JSON line per case with `failure_class`, `patch_valid`, `replay_outcome`, and `assertions_passed`, plus the aggregate pass rate, and exits non-zero below the 90% threshold (override with `--threshold` or `KINTSUGI_EVAL_THRESHOLD`); CI runs `npm run eval -- --threshold 0.9` as a required step.
 - Customer-side replay runner (issue #99): `runner/` is a standalone HTTP server + one-shot CLI (`npm run start:runner`, `npm run runner -- run --token <signed-token> [--job <json>]`) with endpoints `GET /healthz` and `POST /jobs` (aliases `/run`, `/replay`). The server signs short-lived HS256 job tokens with `KINTSUGI_RUNNER_TOKEN_SECRET` (`apps/server/src/replay/runner-client.ts`), and the worker dispatches signed jobs through the replay strategy seam when `KINTSUGI_RUNNER_URL` is set. The runner rejects tampered/expired tokens with `401` before any sandbox work, starts an ephemeral n8n container (`--network none`, read-only rootfs, tmpfs home/tmp, CPU/memory/pids/time caps, dummy credentials) when a Docker daemon is available, falls back to a deterministic loopback-only local executor otherwise, routes outbound HTTP nodes only through the cassette mock proxy (unmatched URLs become `599` violations, never live egress), returns a report with outcome and node-level results, and always removes ephemeral containers/files after completion or failure. Kintsugi-hosted server code never mounts a host container-runtime socket; that access is only ever held by the customer-run runner process.
+
+## Deployment and operations
+
+Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and `apps/web/Dockerfile`; `docker-compose.yml` composes the unprofiled core stack plus `dev` and `ops` profiles. Copy `.env.example` to `.env`, set the required `POSTGRES_PASSWORD`, and set a stable `KINTSUGI_ENCRYPTION_KEY` shared by the API and worker (blank generates a different ephemeral key per process, breaking API-key decryption on the worker); never commit `.env` or key values.
+
+- `docker compose up --build` builds and starts `db` (Postgres 16), one-shot `migrate`, `api` (`127.0.0.1:${PORT:-8080}`), `worker`, and `web` (`127.0.0.1:${WEB_PORT:-3000}`). `migrate` waits for `db` health, and `api`/`worker` wait for `migrate` to complete successfully. Host ports bind to loopback only.
+- `GET http://127.0.0.1:8080/healthz` returns `200 {"ok":true}` without touching Postgres; `GET http://127.0.0.1:3000/` serves the static web export.
+- Profiles add optional services: `docker compose --profile dev up -d` adds legacy `mock-upstream` (3001) and `n8n` (5678); `docker compose --profile ops up -d` adds the uptime loop sidecar.
+- Structured logs: API and worker write one JSON object per line to stdout (info/warn) or stderr (error) with `ts`, `level`, `msg`, `service`, and optional fields. Inspect with `docker compose logs api worker`.
+- Backups: `npm run backup` (alias `./scripts/backup.sh`) dumps Postgres as plain SQL with privileges preserved and stages `KINTSUGI_ARTIFACTS_DIR` files into a restic snapshot, printing the full snapshot id. Defaults: `KINTSUGI_BACKUP_DIR=./backups`, repository `./backups/restic`, generated mode-600 `./backups/restic-password`; override with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, or `RESTIC_PASSWORD_FILE`. Host `pg_dump`/`restic` are preferred, with compose `db` and mounted `restic/restic` fallbacks (`RESTIC_IMAGE` overrides the image). The artifacts directory must exist and contain the files to snapshot.
+- Restore drill: seed demo data first (`npm run demo:seed`), then `npm run restore:drill` (alias `./scripts/restore-drill.sh`). It restores the latest or `RESTIC_SNAPSHOT_ID`/first-argument snapshot into a temporary `kintsugi_restore_drill_*` database, ensures the `kintsugi_app` role exists before replaying the dump, verifies the demo verified failure row under `SET ROLE kintsugi_app` (so restored GRANTs are proven usable) plus staged artifacts whose file count matches the snapshot manifest, prints a JSON summary, and always drops the temporary database.
+- Uptime: `npm run uptime:check` (wrapping `./scripts/uptime-check.sh`, which loads repo `.env`) checks `KINTSUGI_HEALTH_URL` (default `http://127.0.0.1:${PORT:-8080}/healthz`), requires HTTP 200 and JSON `ok === true`, logs JSON, and exits 0/1; pass `--loop` to poll every `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) with `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) per request.
+- ADRs live in `docs/adr/` — [0001 container deployment](docs/adr/0001-container-deployment.md), [0002 structured logging](docs/adr/0002-structured-logging.md), [0003 backup/restore](docs/adr/0003-backup-restore.md), [0004 uptime monitoring](docs/adr/0004-uptime-monitoring.md).
 
 ## Architecture
 
@@ -173,7 +191,7 @@ The mock upstream (`src/mockupstream/app.ts`) drives the demo workflow's HTTP no
 
 ## Configuration
 
-Every application variable is optional: unset (or blank) disables the feature that uses it, never the process. The one exception is `POSTGRES_PASSWORD`, which `docker compose up -d db` requires in `.env` (no hardcoded default). Copy `.env.example` to `.env` (`node --env-file=.env ...`) — blank means unset, with the per-variable fallback noted below.
+Every application variable is optional: unset (or blank) disables the feature that uses it, never the process. The one exception is `POSTGRES_PASSWORD`, which `docker compose up -d db` requires in `.env` (no hardcoded default). Copy `.env.example` to `.env` — blank means unset, with the per-variable fallback noted below. Export it for host commands (`set -a; source .env; set +a`) or prefix a single command with `node --env-file=.env ...`.
 
 | Variable | Default when blank | Purpose |
 |---|---|---|
@@ -203,11 +221,21 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `TINYFISH_API_BASE_URL` | built-in default | Override of the TinyFish search base URL (`https://agent.tinyfish.ai`); blank means the built-in default. |
 | `MOCK_UPSTREAM_URL` | seeder default `http://localhost:3001` | Mock-upstream root driving the demo workflow HTTP node (`<base>/api/users`). |
 | `KINTSUGI_PUBLIC_URL` | `http://localhost:<port>` | Public Kintsugi root used to build the error-trigger `/error-hook` target. |
-| `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
+| `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
 | `POSTGRES_DB` | `kintsugi` | Local Postgres database name used by compose and the blank-`DATABASE_URL` fallback. |
 | `POSTGRES_USER` | `kintsugi` | Local Postgres user used by compose and the blank-`DATABASE_URL` fallback. |
 | `POSTGRES_PASSWORD` | unset (`docker compose up -d db` requires it) | Local Postgres password; no hardcoded default, compose fails fast when missing, and the blank-`DATABASE_URL` fallback includes it only when non-blank. |
 | `POSTGRES_PORT` | `5432` | Loopback port compose publishes Postgres on and the blank-`DATABASE_URL` fallback uses. |
+| `POSTGRES_HOST` | `127.0.0.1` | Host used by the blank-`DATABASE_URL` fallback; compose sets `db` internally for `migrate`/`api`/`worker`. |
+| `WEB_PORT` | `3000` | Host loopback port compose publishes the web static export on. |
+| `KINTSUGI_BACKUP_DIR` | `<repo>/backups` | Local restic snapshot, staging, and default password directory for backup/restore scripts; gitignored. |
+| `RESTIC_REPOSITORY` | `restic` (inside `KINTSUGI_BACKUP_DIR`) | Restic repository path or URL used by the backup and restore-drill scripts. |
+| `RESTIC_PASSWORD` | unset (generated file) | Restic repository password; when blank the scripts read or generate the mode-600 password file. Never commit it. |
+| `RESTIC_PASSWORD_FILE` | `<KINTSUGI_BACKUP_DIR>/restic-password` | Path to a restic password file used when `RESTIC_PASSWORD` is blank. |
+| `RESTIC_IMAGE` | `restic/restic:latest` | Container image used when host `restic` is unavailable. |
+| `RESTIC_SNAPSHOT_ID` | unset (latest) | Explicit full snapshot id restored by `scripts/restore-drill.sh`; a first positional argument also overrides it. |
+| `KINTSUGI_RESTORE_DRILL_FAILURE_ID` | `d2000000-0000-4000-8000-000000000001` | Demo failure row asserted by the restore drill (`status = verified`, non-null `verified_at`). |
+| `KINTSUGI_RESTORE_DRILL_TENANT_ID` | `d0000000-0000-4000-8000-000000000001` | Tenant id set for RLS during the restore-drill verification query. |
 | `KINTSUGI_VERIFY_PROD_POLL_INTERVAL_SECONDS` | `30` | Delay between durable `verify-prod` polling jobs while a published patch awaits its first successful execution, capped at the remaining 24h verification window; blank or invalid values fall back to `30`. |
 | `KINTSUGI_PUBLISH_POLL_INTERVAL_MS` | `500` | Delay between n8n `publication-status` reads after approve/rollback `POST /publish`; blank or invalid values fall back to `500`. |
 | `KINTSUGI_PUBLISH_POLL_TIMEOUT_MS` | `15000` | Total publication-status polling budget in milliseconds for approve/rollback; an exhausted budget persists `published`/`rolled_back` with `publication_status` `in_progress`, and status-read failures degrade to `unknown`; blank or invalid values fall back to `15000`. |
@@ -222,7 +250,7 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `KINTSUGI_HOOK_RATE_WINDOW_MS` | `60000` | Hook rate-limit window in milliseconds; blank or invalid values fall back to `60000`. |
 | `KINTSUGI_ARTIFACTS_DIR` | `<cwd>/data/artifacts` | Local volume root for tenant-prefixed artifacts written under `tenant/<tenant_id>/<artifact_id>`; relative paths resolve against the working directory. |
 | `KINTSUGI_ARTIFACT_RETENTION_DAYS` | `30` | Artifact retention window in days for `npm run retention`; blank or invalid values fall back to `30`, `0` is valid. |
-| `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key. |
+| `KINTSUGI_ENCRYPTION_KEY` | process-ephemeral random key | AES-256-GCM key-encryption key for stored instance API keys: 64-char hex, base64/base64url 32-byte key, or passphrase hashed to 32 bytes; blank keeps startup working with a process-local key, but the API+worker compose deployment needs one stable shared value so the worker can decrypt API-stored keys. |
 | `KINTSUGI_ENCRYPTION_KEY_ID` | deterministic key fingerprint | Key id recorded with encrypted API keys and envelopes. |
 | `KINTSUGI_RUNNER_TOKEN_SECRET` | unset (runner dispatch off without URL) | Shared HMAC secret used by the server to sign short-lived replay job tokens and by the runner to verify them; the runner also reads `RUNNER_TOKEN_SECRET` when this key is blank. |
 | `KINTSUGI_RUNNER_TOKEN_TTL_SECONDS` | `300` | Runner job token lifetime in seconds; `0`/negative values produce immediately expired tokens. |
@@ -264,23 +292,13 @@ Opt-in web-search enrichment for hard diagnoses (evidence only — it never chan
 
 ## Docker
 
-One image (`kintsugi:latest`), multiple commands:
-
-- `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner).
-- `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
-- `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
-- `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
+- `docker compose up --build` — v2 stack: Postgres 16, one-shot migrations, API, durable worker, and static web export (see Deployment and operations above).
+- `docker build -f apps/server/Dockerfile --target api -t kintsugi-api .` and `docker build -f apps/server/Dockerfile --target worker -t kintsugi-worker .` — server images from `node:22.23.4` (builder) to `node:22.23.4-slim` (runtime), non-root `node`, migrations included.
+- `docker build -f apps/web/Dockerfile -t kintsugi-web .` — static web export served by `serve-export.mjs` on port 3000.
+- Legacy v1 demo image: `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner), default `CMD ["kintsugi", "api"]`; run `docker run kintsugi:latest kintsugi api`, `docker run kintsugi:latest kintsugi worker`, or `docker run kintsugi:latest mock-upstream`.
 - `docker build -t kintsugi-runner:latest runner/` — builds the standalone customer-side runner image from the `runner/` Docker build context (Node 22.23.4, Docker CLI, non-root; equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context. Run it on the customer host with `KINTSUGI_RUNNER_TOKEN_SECRET` and your own container-runtime policy. No host runtime socket is mounted by any Kintsugi-hosted image or compose service.
 
-Compose profiles (`docker-compose.yml`):
-
-- `docker compose --profile dev up --build` — all-in-one demo: `api`, `worker`, `mock-upstream`, plus real n8n (dev-profile only, never deploy).
-- `docker compose --profile deploy up --build` — no n8n; `api` + `worker` join the existing external `web_gateway` network (create it first with `docker network create web_gateway` if missing).
-
-All kintsugi services read the same `.env` file when present; a missing file is fine for the app services (every variable other than `POSTGRES_PASSWORD` falls back to its default), but the `db` service requires `POSTGRES_PASSWORD` in `.env` and fails fast when it is missing. Ports publish on loopback only (`127.0.0.1:${PORT:-8080}:8080`, `127.0.0.1:${MOCK_UPSTREAM_PORT:-3001}:3001`); `api` and `mock-upstream` carry container healthchecks against their `/healthz` endpoints.
-
-> [!NOTE]
-> `MOCK_UPSTREAM_PORT`, `N8N_PORT`, and `N8N_VERSION` appear only in `docker-compose.yml` as host-side overrides for published ports and the n8n image tag — the app itself never reads them (only `loadSettings` vars from the Configuration table reach the code).
+Compose profiles (`docker-compose.yml`): the core `db`, `migrate`, `api`, `worker`, and `web` services never require a profile; `dev` adds legacy `mock-upstream` + `n8n`; `ops` adds the uptime sidecar. All kintsugi services read the optional `.env`; `db`/`migrate`/`api`/`worker` require `POSTGRES_PASSWORD` (no default) and published ports bind loopback only. `mock-upstream` and `n8n` ports are host-side overrides (`MOCK_UPSTREAM_PORT`, `N8N_PORT`, `N8N_VERSION`) that the app itself never reads.
 
 ## CLI
 
@@ -295,14 +313,14 @@ One binary, four subcommands (`src/cli.ts`, `bin/kintsugi`):
 
 - Wrong port? Binding precedence is `PORT`, then `KINTSUGI_PORT`, then `8080` — blank or invalid values fall through to the next source instead of crashing, so check for typos (`PORT=abc` silently falls through).
 - Empty feed? Events only appear after `POST /error-hook` fires — `curl` a failing execution payload at it, or run `seed-demo` plus the mock upstream. Unknown routes and ids return JSON `404`, never 5xx, so a `404` means "nothing stored yet", not a crash.
-- Database confusion? The default store is the `kintsugi.db` file in the working directory; set `KINTSUGI_DB_PATH` to share one file between the API and worker (compose mounts `/data/kintsugi.db`). Use `:memory:` only for scratch runs and tests — nothing persists.
+- Database confusion? The v2 stack (`docker compose up --build`) stores state in Postgres on the internal `db` service via `POSTGRES_*`/`DATABASE_URL` — no SQLite file is mounted into compose. The legacy v1 receiver still defaults to `kintsugi.db` in the working directory; set `KINTSUGI_DB_PATH` to share one file between legacy API/worker processes, and use `:memory:` only for scratch runs and tests — nothing persists.
 - Telegram silent? It is off by default: it needs `TELEGRAM_BOT_TOKEN` **and** `TELEGRAM_CHAT_ID` **and** `TELEGRAM_NOTIFIER_ENABLED=true` (exact value, case-insensitive). Anything else means zero outbound calls — check the spelling of `true`.
 - n8n calls failing? Both `N8N_BASE_URL` and `N8N_API_KEY` must be set; either one blank keeps every n8n-backed flow (seeder, `fix`, worker promotion) off. The client appends `/api/v1`, so the base URL must be the instance root.
 - Mutations return `401`? Set `Authorization: Bearer <token>` matching `DASHBOARD_TOKEN`; when the token var is unset, auth is open for local use.
 
 ## Limitations
 
-- Local-first store: the state of record is a single SQLite file (`KINTSUGI_DB_PATH`). No multi-replica or Postgres backend exists; concurrent writers share one file.
+- Legacy v1 local-first store: the v1 entrypoint's state of record is a single SQLite file (`KINTSUGI_DB_PATH`) with no multi-replica support; concurrent v1 writers share one file. The v2 compose stack uses Postgres (`POSTGRES_*`/`DATABASE_URL`) instead.
 - LLM off by default: with no provider key set, the repair pipeline diagnoses and gates without inference — events are stored and classified, but no patch is proposed. Set `LLM_PROVIDER` plus its key (or `KINTSUGI_MOCK_LLM=1` for scratch) to get patches.
 - Sandbox replays the captured failure payload against a workflow copy; external side effects of the original run are not undone, and HTTP egress is allowlist-checked (warn-only), not blocked.
 - The dashboard has no user accounts or roles — one shared `DASHBOARD_TOKEN`, open when unset. Do not expose it to the public internet without a reverse proxy in front.

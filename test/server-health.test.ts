@@ -87,6 +87,25 @@ describe("server config", () => {
     ).toBe("postgres://custom%20user:p%40ss%3Aw%2Ford@127.0.0.1:6543/custom%20db");
   });
 
+  it("defaults POSTGRES_HOST to 127.0.0.1 and trims a custom host", () => {
+    expect(resolveDatabaseUrl({ DATABASE_URL: "" })).toBe(DEFAULT_DATABASE_URL);
+    expect(resolveDatabaseUrl({ POSTGRES_HOST: "  " })).toBe(DEFAULT_DATABASE_URL);
+    expect(resolveDatabaseUrl({ POSTGRES_HOST: " db " })).toBe(
+      "postgres://kintsugi@db:5432/kintsugi",
+    );
+    expect(
+      resolveDatabaseUrl({
+        POSTGRES_HOST: "postgres.internal",
+        POSTGRES_USER: "custom user",
+        POSTGRES_PASSWORD: complexPassword,
+        POSTGRES_PORT: "6543",
+        POSTGRES_DB: "custom db",
+      }),
+    ).toBe(
+      "postgres://custom%20user:p%40ss%3Aw%2Ford@postgres.internal:6543/custom%20db",
+    );
+  });
+
   it("omits the password segment when POSTGRES_PASSWORD is blank", () => {
     expect(resolveDatabaseUrl({ DATABASE_URL: "", POSTGRES_PASSWORD: blankPassword })).toBe(
       "postgres://kintsugi@127.0.0.1:5432/kintsugi",

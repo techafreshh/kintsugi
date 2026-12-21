@@ -1,14 +1,9 @@
-# Kintsugi demo stack (issue #22): one image (`kintsugi:latest`, built from
-# this repo), multiple commands.
-#   docker compose --profile dev up --build       # all-in-one demo incl. n8n
-#   docker compose --profile deploy up --build    # no n8n; api + worker join
-#     the existing external web_gateway network (create it first if missing:
-#     `docker network create web_gateway`).
-# Every kintsugi service reads the same optional `.env` file. A missing file is
-# fine for the app services (variables fall back to defaults, and blank means
-# unset), but the `db` service requires POSTGRES_PASSWORD in `.env` and fails
-# fast when it is missing.
-
+# Kintsugi v2 deployment stack (issue #116).
+#   docker compose up --build            # core stack: db, migrate, api, worker, web
+#   docker compose --profile dev up -d   # optional legacy mock-upstream + n8n
+#   docker compose --profile ops up -d   # optional /healthz uptime loop
+# Copy `.env.example` to `.env` and set POSTGRES_PASSWORD; compose fails fast
+# when it is missing. No secret values live in this file.
 name: kintsugi
 
 services:
@@ -22,8 +17,6 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - kintsugi-pgdata:/var/lib/postgresql/data
-    networks:
-      - default
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kintsugi} -d ${POSTGRES_DB:-kintsugi}"]
       interval: 5s
@@ -31,85 +24,103 @@ services:
       retries: 10
     restart: unless-stopped
 
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: api
+    image: kintsugi-server:api
+    command: ["node", "apps/server/dist/db/migrate-cli.js"]
+    environment:
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-kintsugi}
+      POSTGRES_USER: ${POSTGRES_USER:-kintsugi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   api:
-    build: .
-    image: kintsugi:latest
-    command: ["kintsugi", "api"]
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: api
+    image: kintsugi-server:api
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
     environment:
       PORT: "8080"
-      KINTSUGI_DB_PATH: /data/kintsugi.db
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-kintsugi}
+      POSTGRES_USER: ${POSTGRES_USER:-kintsugi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       KINTSUGI_ARTIFACTS_DIR: /data/artifacts
-      DASHBOARD_TOKEN: ${DASHBOARD_TOKEN:-}
-      LLM_PROVIDER: ${LLM_PROVIDER:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-}
-      MODEL_FAST: ${MODEL_FAST:-}
-      MODEL_REASON: ${MODEL_REASON:-}
-      MODEL_JUDGE: ${MODEL_JUDGE:-}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      TELEGRAM_NOTIFIER_ENABLED: ${TELEGRAM_NOTIFIER_ENABLED:-}
-      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-}
-      N8N_BASE_URL: ${N8N_BASE_URL:-}
-      N8N_API_KEY: ${N8N_API_KEY:-}
-      MOCK_UPSTREAM_URL: ${MOCK_UPSTREAM_URL:-}
-      KINTSUGI_PUBLIC_URL: ${KINTSUGI_PUBLIC_URL:-}
     env_file:
       - path: .env
         required: false
     volumes:
-      - kintsugi-data:/data
-    networks:
-      - default
-      - web_gateway
-    profiles: ["dev", "deploy"]
+      - ./data/artifacts:/data/artifacts
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/healthz').then((r)=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""]
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/healthz').then((r)=>process.exit(r.ok && r.status === 200 ? 0 : 1)).catch(()=>process.exit(1))\""]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 5s
     restart: unless-stopped
 
   worker:
-    build: .
-    image: kintsugi:latest
-    command: ["kintsugi", "worker"]
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+      target: worker
+    image: kintsugi-server:worker
     environment:
-      KINTSUGI_DB_PATH: /data/kintsugi.db
+      DATABASE_URL: ""
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-kintsugi}
+      POSTGRES_USER: ${POSTGRES_USER:-kintsugi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       KINTSUGI_ARTIFACTS_DIR: /data/artifacts
-      LLM_PROVIDER: ${LLM_PROVIDER:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-}
-      MODEL_FAST: ${MODEL_FAST:-}
-      MODEL_REASON: ${MODEL_REASON:-}
-      MODEL_JUDGE: ${MODEL_JUDGE:-}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      TELEGRAM_NOTIFIER_ENABLED: ${TELEGRAM_NOTIFIER_ENABLED:-}
-      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-}
-      N8N_BASE_URL: ${N8N_BASE_URL:-}
-      N8N_API_KEY: ${N8N_API_KEY:-}
     env_file:
       - path: .env
         required: false
     volumes:
-      - kintsugi-data:/data
-    networks:
-      - default
-      - web_gateway
-    profiles: ["dev", "deploy"]
+      - ./data/artifacts:/data/artifacts
     depends_on:
-      - api
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: kintsugi-web:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok && r.status === 200 ? 0 : 1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
     restart: unless-stopped
 
   mock-upstream:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: kintsugi:latest
     command: ["mock-upstream"]
     ports:
@@ -119,11 +130,9 @@ services:
     env_file:
       - path: .env
         required: false
-    networks:
-      - default
-    profiles: ["dev", "deploy"]
+    profiles: ["dev"]
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/healthz').then((r)=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""]
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/healthz').then((r)=>process.exit(r.ok ? 0 : 1)).catch(()=>process.exit(1))\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -137,16 +146,24 @@ services:
       N8N_PORT: "5678"
     volumes:
       - n8n-data:/home/node/.n8n
-    networks:
-      - default
     profiles: ["dev"]
     restart: unless-stopped
 
-networks:
-  web_gateway:
-    external: true
+  uptime:
+    image: node:22.23.4-slim
+    profiles: ["ops"]
+    volumes:
+      - ./scripts:/scripts:ro
+    environment:
+      KINTSUGI_HEALTH_URL: http://api:8080/healthz
+      KINTSUGI_UPTIME_INTERVAL_SECONDS: ${KINTSUGI_UPTIME_INTERVAL_SECONDS:-60}
+      KINTSUGI_UPTIME_TIMEOUT_SECONDS: ${KINTSUGI_UPTIME_TIMEOUT_SECONDS:-5}
+    command: ["node", "/scripts/uptime-check.mjs", "--loop"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
-  kintsugi-data:
   kintsugi-pgdata:
   n8n-data:

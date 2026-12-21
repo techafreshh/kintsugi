@@ -26,6 +26,8 @@
     "demo:seed": "node apps/server/dist/demo/seed-cli.js",
     "seed:demo": "node apps/server/dist/demo/seed-cli.js",
     "retention": "node apps/server/dist/artifacts/retention-cli.js",
+    "backup": "bash scripts/backup.sh",
+    "restore:drill": "bash scripts/restore-drill.sh",
     "uptime:check": "bash scripts/uptime-check.sh",
     "typecheck": "tsc --noEmit",
     "eval": "node --experimental-transform-types --no-warnings --import ./eval/loader.mjs eval/src/cli.ts",

@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ArtifactStore } from "../artifacts/store.js";
 import { loadServerConfig } from "../config.js";
+import { createLogger, type Logger } from "../logging/index.js";
 import { createCaptureRepository } from "../db/capture-repository.js";
 import { createDiagnosisRepository } from "../db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
@@ -66,6 +67,7 @@ export interface WorkerHandle {
 export interface WorkerOptions {
   settings?: QueueSettings;
   startAttempts?: number;
+  logger?: Logger;
 }
 
 function queueErrorMessage(error: unknown): string {
@@ -77,13 +79,16 @@ export async function startWorker(
   options: WorkerOptions = {},
 ): Promise<WorkerHandle> {
   const config = loadServerConfig(env);
+  const logger = options.logger ?? createLogger({ service: "worker" });
   const settings = options.settings ?? loadQueueSettings(env);
   const queue = createJobQueue({
     databaseUrl: config.databaseUrl,
     settings,
     env,
     onError: (error) => {
-      console.error(`kintsugi queue error: ${queueErrorMessage(error)}`);
+      logger.error(`kintsugi queue error: ${queueErrorMessage(error)}`, {
+        error: queueErrorMessage(error),
+      });
     },
   });
 
@@ -200,29 +205,44 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   let handle: WorkerHandle | undefined;
   let shuttingDown = false;
+  const logger = createLogger({ service: "worker" });
+  logger.info("kintsugi worker starting");
   const shutdown = (signal: string): void => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`kintsugi worker stopping (${signal})`);
+    logger.info(`kintsugi worker stopping (${signal})`, { signal });
     Promise.resolve(handle?.stop()).then(
       () => process.exit(0),
       (error: unknown) => {
-        console.error(`kintsugi worker stop failed: ${queueErrorMessage(error)}`);
+        logger.error(`kintsugi worker stop failed: ${queueErrorMessage(error)}`, {
+          error: queueErrorMessage(error),
+        });
         process.exit(1);
       },
     );
   };
-  startWorker().then(
+  startWorker(process.env, { logger }).then(
     (started) => {
       handle = started;
       process.once("SIGINT", () => shutdown("SIGINT"));
       process.once("SIGTERM", () => shutdown("SIGTERM"));
-      console.log(
+      logger.info(
         `kintsugi worker ready (queues: ${SKELETON_QUEUE}, ${DEAD_LETTER_QUEUE}, ${CAPTURE_QUEUE}, ${REPLAY_QUEUE}, ${VERIFY_PROD_QUEUE})`,
+        {
+          queues: [
+            SKELETON_QUEUE,
+            DEAD_LETTER_QUEUE,
+            CAPTURE_QUEUE,
+            REPLAY_QUEUE,
+            VERIFY_PROD_QUEUE,
+          ],
+        },
       );
     },
     (error: unknown) => {
-      console.error(`kintsugi worker failed: ${queueErrorMessage(error)}`);
+      logger.error(`kintsugi worker failed: ${queueErrorMessage(error)}`, {
+        error: queueErrorMessage(error),
+      });
       process.exitCode = 1;
     },
   );
