@@ -356,6 +356,29 @@ export function main(): ReturnType<typeof serve> {
   // contract that lives in src/config/settings.ts.
   const { port } = loadSettings();
   const server = serve({ fetch: app.fetch, port });
+  const closable = server as typeof server & {
+    closeIdleConnections?: () => void;
+    closeAllConnections?: () => void;
+  };
+  // PID 1 containers ignore default SIGTERM/SIGINT: drain on the first signal,
+  // ignore repeats, and bound the wait so held sockets cannot force SIGKILL.
+  let shuttingDown = false;
+  const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`kintsugi receiver stopping (${signal})`);
+    const timer = setTimeout(() => {
+      closable.closeAllConnections?.();
+      process.exit(0);
+    }, 2000);
+    server.close(() => {
+      clearTimeout(timer);
+      process.exit(0);
+    });
+    closable.closeIdleConnections?.();
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
   // The default host is all interfaces; readiness probe hits 127.0.0.1.
   console.log(`kintsugi receiver listening on port ${port}`);
   return server;
