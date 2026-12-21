@@ -28,6 +28,7 @@ type HealthServer = {
   port: number;
   url: string;
   requests: string[];
+  close: (cb: () => void) => void;
 };
 
 const tempDirs: string[] = [];
@@ -36,10 +37,7 @@ const servers: HealthServer[] = [];
 afterEach(async () => {
   while (servers.length > 0) {
     const server = servers.pop() as HealthServer;
-    await new Promise<void>((resolve) => {
-      (server as HealthServer & { close?: (cb: () => void) => void }).close?.(() => resolve());
-      resolve();
-    });
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop() as string, { recursive: true, force: true });
@@ -63,7 +61,7 @@ function startHealthServer(status: number, body: string): Promise<HealthServer> 
         return;
       }
       const port = address.port;
-      const handle: HealthServer & { close: (cb: () => void) => void } = {
+      const handle: HealthServer = {
         port,
         url: `http://127.0.0.1:${port}`,
         requests,
