@@ -10,6 +10,7 @@ import type {
   ApprovalPublishConflictInput,
   ApprovalPublishFailureInput,
   ApprovalRecordOutcome,
+  ApprovalRejectedInput,
   ApprovalRepository,
   ApprovalRolledBackInput,
   ApprovalSentBackInput,
@@ -17,6 +18,7 @@ import type {
 } from "../approvals/types.js";
 import {
   markDismissedOp,
+  markRejectedOp,
   markRolledBackOp,
   markSentBackOp,
 } from "./approval-lifecycle-ops.js";
@@ -130,6 +132,15 @@ export function createApprovalRepository(
       if (!UUID_PATTERN.test(input.patchId)) return { status: "not_found" };
       return tenantScope(pool, input.tenantId).run((client) =>
         markDismissedOp(client, input),
+      );
+    },
+
+    async markRejected(
+      input: ApprovalRejectedInput,
+    ): Promise<ApprovalRecordOutcome> {
+      if (!UUID_PATTERN.test(input.patchId)) return { status: "not_found" };
+      return tenantScope(pool, input.tenantId).run((client) =>
+        markRejectedOp(client, input),
       );
     },
   };

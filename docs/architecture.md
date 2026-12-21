@@ -67,7 +67,7 @@ log.
 new → diagnosing → diagnosed → patching → patched → published → verified
                                                    │
                                                    ├── rolled_back
-                                                   └── dismissed / sent_back
+                                                   └── dismissed / sent_back / rejected
 ```
 
 Replay status is tracked on the patch/replay records (`queued` → `passed`,
@@ -77,8 +77,11 @@ failure `published`. The durable `verify-prod` poll selects the earliest
 successful post-publish execution within 24 hours and transitions
 `published` → `verified`, recording `mttr_ms`. Rollback republishes the
 snapshot version and marks `rolled_back`. Dismissal is blocked from
-`published`, `verified`, and `rolled_back`; send-back returns active failures
-to `diagnosed` while the sent-back patch stays terminal.
+`published`, `verified`, and `rolled_back`; rejection closes an unpublished
+patch as `rejected` (patch, failure, and approval) with an `approval_rejected`
+audit and is blocked once published, verified, rolled back, sent back, or
+dismissed; send-back returns active failures to `diagnosed` while the
+sent-back patch stays terminal.
 
 ## Component ownership
 
@@ -120,7 +123,7 @@ Node I/O.
   public `/demo` and `/api/demo` routes expose safe projections only.
 - **Authenticated mutations and owner role:** approvals, rollbacks, instance
   changes, and artifact reads require a session; approval/rollback/send-back/
-  dismiss require the owner role. Public webhook intake requires the per-hook
+  dismiss/reject require the owner role. Public webhook intake requires the per-hook
   secret, enforces payload caps and rate limits, and is idempotent per
   execution id.
 - **Audit integrity:** `audit_events` is append-only with canonical sorted-key

@@ -120,6 +120,14 @@ export interface ApprovalDismissedInput {
   reason?: string | null;
 }
 
+export interface ApprovalRejectedInput {
+  tenantId: string;
+  patchId: string;
+  actor: string;
+  reason?: string | null;
+  message?: string | null;
+}
+
 export type ApprovalRecordOutcome =
   | { status: "ok"; context: ApprovalPatchContext }
   | { status: "not_found" }
@@ -142,6 +150,7 @@ export interface ApprovalRepository {
   markRolledBack(input: ApprovalRolledBackInput): Promise<ApprovalRecordOutcome>;
   markSentBack(input: ApprovalSentBackInput): Promise<ApprovalRecordOutcome>;
   markDismissed(input: ApprovalDismissedInput): Promise<ApprovalRecordOutcome>;
+  markRejected(input: ApprovalRejectedInput): Promise<ApprovalRecordOutcome>;
 }
 
 export interface ApprovalArtifactInput {
@@ -239,7 +248,7 @@ export type ApprovalRollbackOutcome =
 
 export type ApprovalMutationOutcome =
   | {
-      status: "sent_back" | "dismissed";
+      status: "sent_back" | "dismissed" | "rejected";
       context: ApprovalPatchContext;
     }
   | { status: "not_found" }
@@ -254,6 +263,12 @@ export interface ApprovalService {
   ): Promise<ApprovalMutationOutcome>;
   dismiss(
     input: ApprovalServiceInput & { reason?: string | null },
+  ): Promise<ApprovalMutationOutcome>;
+  reject(
+    input: ApprovalServiceInput & {
+      reason?: string | null;
+      message?: string | null;
+    },
   ): Promise<ApprovalMutationOutcome>;
   list(tenantId: string): Promise<ApprovalPatchContext[]>;
   get(tenantId: string, id: string): Promise<ApprovalPatchContext | null>;

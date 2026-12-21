@@ -26,6 +26,12 @@ import type {
 } from "./types.js";
 
 const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
+const REJECT_ELIGIBLE = new Set([
+  "patch_ready",
+  "awaiting_approval",
+  "approved",
+  "patched",
+]);
 
 export interface ApprovalServiceOptions {
   repository: ApprovalRepository;
@@ -137,11 +143,50 @@ export function createApprovalService(
     return { status: "dismissed", context: result.context };
   }
 
+  async function reject(
+    input: ApprovalServiceInput & {
+      reason?: string | null;
+      message?: string | null;
+    },
+  ): Promise<ApprovalMutationOutcome> {
+    const context = await resolveApprovalContext(
+      repository,
+      input.tenantId,
+      input.patchId,
+    );
+    if (context === null) return { status: "not_found" };
+    const status = canonicalStatus(context.status);
+    if (status !== "rejected" && !REJECT_ELIGIBLE.has(status)) {
+      return conflict(
+        "invalid_status",
+        `patch ${context.id} cannot be rejected from status ${context.status}`,
+        { patchId: context.id, failureId: context.failureId, context },
+      );
+    }
+    const result = await repository.markRejected({
+      tenantId: input.tenantId,
+      patchId: context.id,
+      actor: input.actor ?? "api",
+      reason: input.reason ?? null,
+      message: input.message ?? null,
+    });
+    if (result.status === "not_found") return { status: "not_found" };
+    if (result.status === "invalid_status") {
+      return conflict(
+        "invalid_status",
+        `patch ${context.id} cannot be rejected from status ${result.currentStatus}`,
+        { patchId: context.id, failureId: context.failureId, context },
+      );
+    }
+    return { status: "rejected", context: result.context };
+  }
+
   return {
     approve: (input) => approvePatch(runtime, input),
     rollback: (input) => rollbackPatch(runtime, input),
     sendBack,
     dismiss,
+    reject,
     list: (tenantId: string): Promise<ApprovalPatchContext[]> =>
       repository.listQueue(tenantId),
     get: (tenantId: string, id: string) =>

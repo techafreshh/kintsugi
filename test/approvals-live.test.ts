@@ -606,4 +606,109 @@ describeLive("approval/publish/verify against live Postgres", () => {
     });
     expect(crossTenant.status).toBe("not_found");
   });
+
+  it("persists reject across patch, approval, and failure with audit and RLS", async () => {
+    const rejectFailure = "44444444-4444-4444-8444-444444444483";
+    const rejectPatch = "99999999-9999-4999-8999-999999999983";
+    await seedFailure(tenantA, rejectFailure, "patched");
+    await seedPatch(tenantA, rejectPatch, rejectFailure, "patch_ready");
+    const approvals = createApprovalRepository(applicationPool!);
+
+    const rejected = await approvals.markRejected({
+      tenantId: tenantA,
+      patchId: rejectPatch,
+      actor: "owner-1",
+      reason: "unsafe_change",
+      message: "do not publish",
+    });
+    expect(rejected.status).toBe("ok");
+    if (rejected.status !== "ok") return;
+    expect(rejected.context).toMatchObject({
+      status: "rejected",
+      failureStatus: "rejected",
+      approvalStatus: "rejected",
+    });
+
+    const rows = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const patchRow = (
+          await client.query(`SELECT status FROM patches WHERE id = $1`, [
+            rejectPatch,
+          ])
+        ).rows[0];
+        const failureRow = (
+          await client.query(`SELECT status FROM failures WHERE id = $1`, [
+            rejectFailure,
+          ])
+        ).rows[0];
+        const approvalRow = (
+          await client.query(
+            `SELECT status FROM approvals WHERE patch_id = $1`,
+            [rejectPatch],
+          )
+        ).rows[0];
+        const auditRows = (
+          await client.query(
+            `SELECT action, actor, payload FROM audit_events
+              WHERE payload->>'patch_id' = $1
+              ORDER BY created_at ASC, id ASC`,
+            [rejectPatch],
+          )
+        ).rows;
+        return { patchRow, failureRow, approvalRow, auditRows };
+      },
+    );
+    expect(rows.patchRow?.status).toBe("rejected");
+    expect(rows.failureRow?.status).toBe("rejected");
+    expect(rows.approvalRow?.status).toBe("rejected");
+    expect(rows.auditRows).toHaveLength(1);
+    expect(rows.auditRows[0]).toMatchObject({
+      action: "reject",
+      actor: "owner-1",
+      payload: {
+        action: "reject",
+        event: "approval_rejected",
+        stage: "approval",
+        from: "patched",
+        to: "rejected",
+        patch_id: rejectPatch,
+        failure_id: rejectFailure,
+        reason: "unsafe_change",
+        message: "do not publish",
+      },
+    });
+
+    const idempotent = await approvals.markRejected({
+      tenantId: tenantA,
+      patchId: rejectPatch,
+      actor: "owner-1",
+    });
+    expect(idempotent.status).toBe("ok");
+    if (idempotent.status === "ok") {
+      expect(idempotent.context.status).toBe("rejected");
+    }
+    const auditCount = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT count(*)::int AS count FROM audit_events
+            WHERE payload->>'patch_id' = $1`,
+          [rejectPatch],
+        );
+        return Number(result.rows[0]?.count ?? 0);
+      },
+    );
+    expect(auditCount).toBe(1);
+
+    const crossTenant = await approvals.markRejected({
+      tenantId: tenantB,
+      patchId: rejectPatch,
+      actor: "owner-2",
+    });
+    expect(crossTenant.status).toBe("not_found");
+
+    const auditChain = createAuditService({
+      repository: createAuditRepository(applicationPool!),
+    });
+    expect(await auditChain.verify(tenantA)).toEqual({ valid: true });
+  });
 });

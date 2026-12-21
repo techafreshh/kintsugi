@@ -120,6 +120,8 @@ const MUTATION_ROUTES: MutationRoute[] = [
   { method: "POST", path: `/api/approvals/${APPROVAL_A}/request-changes` },
   { method: "POST", path: `/api/patches/${PATCH_A}/dismiss` },
   { method: "POST", path: `/api/approvals/${APPROVAL_A}/dismiss` },
+  { method: "POST", path: `/api/patches/${PATCH_A}/reject` },
+  { method: "POST", path: `/api/approvals/${APPROVAL_A}/reject` },
   { method: "POST", path: `/api/patches/${PATCH_A}/replay` },
   { method: "POST", path: `/api/patches/${PATCH_A}/verify` },
   { method: "POST", path: `/api/patches/${PATCH_A}/verify-prod` },
