@@ -23,6 +23,7 @@ export type FailureStatus =
   | "rolled_back"
   | "promoted"
   | "failed"
+  | "replay_failed"
   | "flagged"
   | "rejected"
   | "reverted"

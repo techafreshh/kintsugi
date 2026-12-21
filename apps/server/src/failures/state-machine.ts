@@ -2,6 +2,9 @@
  * Failure lifecycle state machine (issue #93): canonical statuses, alias
  * normalization, edge ownership by pipeline stage, and guarded transition
  * evaluation. Pure domain rules: no I/O, HTTP, or database imports.
+ *
+ * `replay_failed` is a terminal error status like `failed`: it has no incoming
+ * pipeline edges and is dismissable through the `api` stage.
  */
 import type { FailureStage, FailureStatus } from "./types.js";
 
@@ -19,6 +22,7 @@ export const FAILURE_STATUSES: readonly FailureStatus[] = [
   "rolled_back",
   "promoted",
   "failed",
+  "replay_failed",
   "flagged",
   "rejected",
   "reverted",
@@ -96,6 +100,9 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
     return "awaiting_approval";
   }
   if (key === "rolledback" || key === "rolled_back") return "rolled_back";
+  if (key === "replayfailed" || key === "replay_failed") {
+    return "replay_failed";
+  }
   if (key === "published") return "published";
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
 }

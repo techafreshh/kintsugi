@@ -33,6 +33,7 @@ const FAILURE_NEW = "44444444-4444-4444-8444-444444444444";
 const FAILURE_DISMISSED = "55555555-5555-4555-8555-555555555555";
 const FAILURE_VERIFIED = "66666666-6666-4666-8666-666666666666";
 const FAILURE_TENANT_B = "77777777-7777-4777-8777-777777777777";
+const FAILURE_REPLAY_FAILED = "12121212-1212-4121-8121-121212121212";
 const DIAGNOSIS_ID = "88888888-8888-4888-8888-888888888888";
 const PATCH_ID = "99999999-9999-4999-8999-999999999999";
 const REPLAY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -285,6 +286,32 @@ describe("failure list routes", () => {
         createdAt: "2026-01-05T00:00:00.000Z",
       }),
     );
+    repository.add(
+      failureRecord({ id: FAILURE_REPLAY_FAILED, status: "replay_failed" }),
+    );
+
+    const replayFailed = await app.request("/api/failures?status=replay_failed", {
+      headers: headersA,
+    });
+    expect(replayFailed.status).toBe(200);
+    const replayFailedBody = (await replayFailed.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(replayFailedBody.failures.map((failure) => failure.id)).toEqual([
+      FAILURE_REPLAY_FAILED,
+    ]);
+
+    const replayFailedAlias = await app.request(
+      "/api/failures?status=replayFailed",
+      { headers: headersA },
+    );
+    expect(replayFailedAlias.status).toBe(200);
+    const replayFailedAliasBody = (await replayFailedAlias.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(replayFailedAliasBody.failures.map((failure) => failure.id)).toEqual([
+      FAILURE_REPLAY_FAILED,
+    ]);
 
     const dismissed = await app.request("/api/failures?status=dismissed", {
       headers: headersA,
@@ -491,6 +518,34 @@ describe("failure dismiss and transition routes", () => {
       headers: headersA,
     });
     expect(malformedDismiss.status).toBe(404);
+  });
+
+  it("dismisses a persisted replay_failed failure through the api stage", async () => {
+    const { app, repository, headersA } = makeHarness();
+    repository.add(
+      failureRecord({ id: FAILURE_REPLAY_FAILED, status: "replay_failed" }),
+    );
+
+    const response = await app.request(
+      `/api/failures/${FAILURE_REPLAY_FAILED}/dismiss`,
+      { method: "POST", headers: headersA },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      ok: true,
+      id: FAILURE_REPLAY_FAILED,
+      status: "dismissed",
+    });
+    expect(repository.transitions).toEqual([
+      {
+        tenantId: TENANT_A,
+        failureId: FAILURE_REPLAY_FAILED,
+        expectedStatus: "replay_failed",
+        nextStatus: "dismissed",
+        stage: "api",
+      },
+    ]);
   });
 
   it("rejects illegal transitions with 409 across transition aliases", async () => {
