@@ -6,6 +6,7 @@
  */
 import { normalizeReplayAssertions } from "./assertions.js";
 import { buildCassetteFromExecution } from "./cassettes.js";
+import { resolveFailingNode } from "./failing-node.js";
 import type {
   ReplayStrategy,
   ReplayStrategyExecution,
@@ -128,49 +129,6 @@ function hasUsablePayload(value: unknown): boolean {
   if (isRecord(value) && Object.keys(value).length === 0) return false;
   if (typeof value === "string") return value.trim() !== "";
   return true;
-}
-
-function failingNodeFromRecord(record: UnknownRecord): string | null {
-  for (const key of ["failingNode", "failing_node"]) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim();
-    if (isRecord(value) && typeof value.name === "string" && value.name.trim() !== "") {
-      return value.name.trim();
-    }
-  }
-  return null;
-}
-
-function directFailingNodeFromRecord(record: UnknownRecord): string | null {
-  const explicit = failingNodeFromRecord(record);
-  if (explicit !== null) return explicit;
-  return typeof record.name === "string" && record.name.trim() !== ""
-    ? record.name.trim()
-    : null;
-}
-
-function directFailingNode(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed === "") return null;
-    const parsed = parseMaybeJson(trimmed);
-    if (isRecord(parsed)) return directFailingNodeFromRecord(parsed);
-    if (typeof parsed === "string") return parsed.trim() === "" ? null : parsed.trim();
-    return /^[{[]/.test(trimmed) ? null : trimmed;
-  }
-  const parsed = parseMaybeJson(value);
-  if (!isRecord(parsed)) return null;
-  return directFailingNodeFromRecord(parsed);
-}
-
-function failingNodeFrom(sources: unknown[]): string | null {
-  for (const source of sources) {
-    const parsed = parseMaybeJson(source);
-    if (!isRecord(parsed)) continue;
-    const found = failingNodeFromRecord(parsed);
-    if (found !== null) return found;
-  }
-  return null;
 }
 
 function executionFromDocument(value: unknown): unknown {
@@ -460,13 +418,22 @@ export function createRunnerStrategy(
         cassette: parts.cassette,
         assertions: input.assertions,
       };
-      const failingNode =
-        directFailingNode(input.failingNode) ??
-        failingNodeFrom([
-          input.failurePayload,
-          isRecord(input.patchContext) ? input.patchContext.failurePayload : undefined,
-        ]) ??
-        null;
+      const patchContext = isRecord(input.patchContext)
+        ? input.patchContext
+        : null;
+      const explicitFailingNode =
+        input.failingNode !== undefined || input.failing_node !== undefined
+          ? {
+              failingNode: input.failingNode,
+              failing_node: input.failing_node,
+            }
+          : undefined;
+      const failingNode = resolveFailingNode({
+        explicit: explicitFailingNode,
+        failurePayloads: [input.failurePayload, patchContext?.failurePayload],
+        execution: parts.execution,
+        timeline: input.failureTimeline ?? patchContext?.failureTimeline,
+      });
       if (failingNode !== null) job.failingNode = failingNode;
       const limits = input.limits ?? normalized.limits;
       if (limits !== undefined && limits !== null) job.limits = limits;

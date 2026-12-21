@@ -37,6 +37,7 @@ export interface ReplayPatchContext {
   failureStatus: string | null;
   patch: unknown;
   failurePayload?: unknown;
+  failureTimeline?: unknown;
   payloadObjectKey?: string | null;
   executionObjectKey?: string | null;
   workflowObjectKey?: string | null;

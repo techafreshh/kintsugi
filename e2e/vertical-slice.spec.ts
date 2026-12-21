@@ -461,6 +461,7 @@ test("onboarding → capture → replay → approve → verified", async ({ page
       replayId,
       patchId,
       runnerType: "runner",
+      failingNode: EXPECTED_PATCH_TARGET,
       tokenVerified: true,
     });
   });

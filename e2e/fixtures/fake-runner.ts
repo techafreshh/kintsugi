@@ -289,6 +289,8 @@ export async function startFakeRunner(
         patchId: stringOrNull(job.patchId) ?? stringOrNull(job.patch_id),
         tenantId: stringOrNull(job.tenantId) ?? stringOrNull(job.tenant_id),
         runnerType: stringOrNull(job.runnerType) ?? stringOrNull(job.runner_type),
+        failingNode:
+          stringOrNull(job.failingNode) ?? stringOrNull(job.failing_node),
         tokenVerified: true,
         receivedAt: new Date().toISOString(),
       });

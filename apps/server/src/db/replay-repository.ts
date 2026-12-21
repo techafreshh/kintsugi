@@ -19,6 +19,7 @@ const UUID_PATTERN =
 
 const PATCH_CONTEXT_SQL = `SELECT p.id, p.tenant_id, p.failure_id, p.status AS patch_status,
        p.patch, f.status AS failure_status, f.payload AS failure_payload,
+       f.timeline AS failure_timeline,
        f.instance_id, f.workflow_id,
        f.payload_object_key, f.execution_object_key, f.workflow_object_key,
        EXISTS (
@@ -98,6 +99,7 @@ export function createReplayRepository(pool: TenantPool): ReplayRepository {
           failureStatus,
           patch: parseJson(row.patch, {}),
           failurePayload: parseJson(row.failure_payload, {}),
+          failureTimeline: parseJson(row.failure_timeline, null),
           payloadObjectKey: nullableString(row.payload_object_key),
           executionObjectKey: nullableString(row.execution_object_key),
           workflowObjectKey: nullableString(row.workflow_object_key),
