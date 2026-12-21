@@ -5,6 +5,7 @@
  */
 import type {
   FailureDetail,
+  FailureDetailArtifact,
   FailureDetailAssertion,
   FailureDetailDiagnosis,
   FailureDetailDiff,
@@ -32,6 +33,8 @@ import {
   trimmedString,
   type UnknownRecord,
 } from "@/features/failures/detail/parse-values";
+import { parseTraces } from "@/features/failures/detail/parse-trace";
+import { artifactApiPath, artifactIdFromKey } from "@/features/failures/detail/paths";
 
 function parseTimeline(value: unknown): FailureDetailTimelineNode[] {
   if (!Array.isArray(value)) return [];
@@ -282,6 +285,45 @@ function parseReplay(value: unknown, index: number): FailureDetailReplay | null 
   };
 }
 
+const FAILURE_ARTIFACT_FIELDS: ReadonlyArray<
+  readonly [readonly string[], string]
+> = [
+  [["artifact_key", "artifactKey"], "Raw payload"],
+  [["payload_object_key", "payloadObjectKey"], "Redacted payload"],
+  [["timeline_object_key", "timelineObjectKey"], "Timeline"],
+  [["execution_object_key", "executionObjectKey"], "Execution"],
+  [["workflow_object_key", "workflowObjectKey"], "Workflow"],
+  [["snapshot_artifact_key", "snapshotArtifactKey"], "Snapshot"],
+];
+
+function parseArtifacts(
+  value: UnknownRecord,
+  rawPatches: unknown,
+): FailureDetailArtifact[] {
+  const artifacts: FailureDetailArtifact[] = [];
+  const seen = new Set<string>();
+  const add = (sourceKey: string | null, label: string): void => {
+    if (sourceKey === null) return;
+    const id = artifactIdFromKey(sourceKey);
+    if (id === null || seen.has(id)) return;
+    seen.add(id);
+    artifacts.push({ id, label, href: artifactApiPath(id), sourceKey });
+  };
+  for (const [keys, label] of FAILURE_ARTIFACT_FIELDS) {
+    add(stringFrom([value], keys), label);
+  }
+  if (Array.isArray(rawPatches)) {
+    for (const entry of rawPatches) {
+      if (!isRecord(entry)) continue;
+      add(
+        stringFrom([entry], ["snapshot_artifact_key", "snapshotArtifactKey"]),
+        "Patch snapshot",
+      );
+    }
+  }
+  return artifacts;
+}
+
 /** Parses one API detail payload into a view model; returns null when no id exists. */
 export function parseFailureDetail(value: unknown): FailureDetail | null {
   if (!isRecord(value)) return null;
@@ -306,6 +348,10 @@ export function parseFailureDetail(value: unknown): FailureDetail | null {
     }
   }
   const mttrRaw = numberFrom([value], ["mttr_ms", "mttrMs"]);
+  const traces = parseTraces(
+    firstRaw(value, ["traces"]),
+    firstRaw(value, ["llm_traces", "llmTraces"]),
+  );
   return {
     id,
     status: firstString(value, ["status"]) ?? "unknown",
@@ -331,5 +377,7 @@ export function parseFailureDetail(value: unknown): FailureDetail | null {
     diagnosis,
     patches,
     replays,
+    traces,
+    artifacts: parseArtifacts(value, rawPatches),
   };
 }

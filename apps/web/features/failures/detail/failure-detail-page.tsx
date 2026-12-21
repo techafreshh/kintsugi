@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArtifactsCard } from "./artifacts-card";
 import { fetchFailureDetail } from "./client";
 import { FailureDetailHeader } from "./detail-header";
 import {
@@ -15,6 +16,7 @@ import { PatchCard } from "./patch-card";
 import { parseFailureIdFromPath } from "./paths";
 import { ReplayCard } from "./replay-card";
 import { TimelineCard } from "./timeline-card";
+import { TraceCard } from "./trace-card";
 import type { FailureDetail } from "./types";
 
 type DetailLoadState =
@@ -85,8 +87,10 @@ export function FailureDetailPage(): React.ReactElement {
         diagnosis={state.detail.diagnosis}
         refusalReason={state.detail.refusalReason}
       />
+      <TraceCard traces={state.detail.traces} />
       <PatchCard patches={state.detail.patches} />
       <ReplayCard replays={state.detail.replays} />
+      <ArtifactsCard artifacts={state.detail.artifacts} />
     </div>
   );
 }

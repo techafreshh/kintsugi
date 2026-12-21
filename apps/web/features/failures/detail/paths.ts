@@ -33,3 +33,40 @@ export function parseFailureIdFromPath(
   if (trimmed === "" || trimmed === "." || trimmed === "..") return null;
   return trimmed;
 }
+
+const SAFE_ARTIFACT_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function isSafeArtifactSegment(value: string): boolean {
+  return (
+    value !== "." && value !== ".." && SAFE_ARTIFACT_SEGMENT.test(value)
+  );
+}
+
+/**
+ * Extracts a safe artifact id from a bare segment or a
+ * `tenant/<tenantId>/<artifactId>` key; rejects traversal and other shapes.
+ */
+export function artifactIdFromKey(key: unknown): string | null {
+  if (typeof key !== "string" || key === "") return null;
+  const parts = key.split("/");
+  if (parts.length === 1) {
+    return isSafeArtifactSegment(key) ? key : null;
+  }
+  if (parts.length !== 3) return null;
+  const [prefix, tenantId, artifactId] = parts;
+  if (prefix !== "tenant") return null;
+  if (
+    tenantId === undefined ||
+    artifactId === undefined ||
+    !isSafeArtifactSegment(tenantId) ||
+    !isSafeArtifactSegment(artifactId)
+  ) {
+    return null;
+  }
+  return artifactId;
+}
+
+/** Same-origin authenticated streaming path for one artifact id. */
+export function artifactApiPath(id: string): string {
+  return `/api/artifacts/${encodeURIComponent(id)}`;
+}

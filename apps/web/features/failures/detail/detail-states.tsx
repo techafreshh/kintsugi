@@ -66,8 +66,10 @@ export function FailureDetailLoadingState(): React.ReactElement {
       </Card>
       <SkeletonSectionCard label="Execution timeline" />
       <SkeletonSectionCard label="Diagnosis" />
+      <SkeletonSectionCard label="LLM trace" />
       <SkeletonSectionCard label="Patch" />
       <SkeletonSectionCard label="Replay report" />
+      <SkeletonSectionCard label="Artifacts" />
     </div>
   );
 }
