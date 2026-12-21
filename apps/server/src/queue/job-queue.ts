@@ -12,11 +12,13 @@ import type { Pool as PgPool } from "pg";
 import { createAdminPool } from "../db/pool.js";
 import {
   createQueueDefinitions,
+  loadQueueRuntimeSettings,
   loadQueueSettings,
   resolveIdempotencyKey,
   SKELETON_QUEUE,
   type EnqueueInput,
   type QueueDefinition,
+  type QueueRuntimeSettings,
   type QueueSettings,
 } from "./contracts.js";
 import { createQueueStore, type QueueQueryResult, type QueueStore } from "./store.js";
@@ -24,6 +26,7 @@ import { createQueueStore, type QueueQueryResult, type QueueStore } from "./stor
 export interface JobQueueOptions {
   databaseUrl: string;
   settings?: QueueSettings;
+  runtime?: QueueRuntimeSettings;
   env?: NodeJS.ProcessEnv;
   onError?: (error: unknown) => void;
   poolMax?: number;
@@ -38,6 +41,7 @@ export interface JobQueue {
   readonly pool: PgPool;
   readonly store: QueueStore;
   readonly settings: QueueSettings;
+  readonly runtime: QueueRuntimeSettings;
   start(options?: StartQueueOptions): Promise<void>;
   stop(): Promise<void>;
   enqueue(input: EnqueueInput): Promise<string | null>;
@@ -60,6 +64,9 @@ function mutableQueueOptions(definition: QueueDefinition): UpdateQueueOptions {
   if (definition.retryDelay !== undefined) options.retryDelay = definition.retryDelay;
   if (definition.retryBackoff !== undefined) options.retryBackoff = definition.retryBackoff;
   if (definition.deadLetter !== undefined) options.deadLetter = definition.deadLetter;
+  if (definition.expireInSeconds !== undefined) {
+    options.expireInSeconds = definition.expireInSeconds;
+  }
   return options;
 }
 
@@ -77,16 +84,23 @@ async function ensureQueue(boss: PgBoss, definition: QueueDefinition): Promise<v
 }
 
 export function createJobQueue(options: JobQueueOptions): JobQueue {
-  const settings = options.settings ?? loadQueueSettings(options.env ?? process.env);
+  const env = options.env ?? process.env;
+  const settings = options.settings ?? loadQueueSettings(env);
+  const runtime = options.runtime ?? loadQueueRuntimeSettings(env);
   const poolMax = options.poolMax ?? 4;
   const pool = createAdminPool(options.databaseUrl, { max: poolMax });
   pool.on("error", () => undefined);
-  const boss = new PgBoss({ connectionString: options.databaseUrl, max: poolMax });
+  const boss = new PgBoss({
+    connectionString: options.databaseUrl,
+    max: poolMax,
+    superviseIntervalSeconds: runtime.superviseIntervalSeconds,
+    monitorIntervalSeconds: runtime.monitorIntervalSeconds,
+  });
   boss.on("error", (error: unknown) => {
     options.onError?.(error);
   });
   const store = createQueueStore(pool);
-  const definitions = createQueueDefinitions(settings);
+  const definitions = createQueueDefinitions(settings, runtime);
   let startPromise: Promise<void> | null = null;
   let stopPromise: Promise<void> | null = null;
 
@@ -168,6 +182,7 @@ export function createJobQueue(options: JobQueueOptions): JobQueue {
     pool,
     store,
     settings,
+    runtime,
     start,
     stop,
     enqueue,
