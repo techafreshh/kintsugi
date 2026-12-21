@@ -6,7 +6,7 @@ Kintsugi watches failed n8n executions, diagnoses the root cause with an LLM, pa
 
 Built for a global AI hackathon.
 
-[Why](#why) • [Quickstart](#quickstart) • [API](#api) • [Dashboard](#dashboard) • [Configuration](#configuration) • [Troubleshooting](#troubleshooting) • [Limitations](#limitations)
+[Why](#why) • [Quickstart](#quickstart) • [Deployment and operations](#deployment-and-operations) • [API](#api) • [Dashboard](#dashboard) • [Configuration](#configuration) • [Troubleshooting](#troubleshooting) • [Limitations](#limitations)
 
 ## Why
 
@@ -17,17 +17,23 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
 ## Quickstart
 
 1. `git clone https://github.com/techafreshh/kintsugi.git && cd kintsugi`
-2. `npm ci`
-3. `npm run build`
-4. `node dist/src/receiver/app.js`
-5. `curl -i http://127.0.0.1:8080/healthz`
+2. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env` (there is no default password).
+3. `docker compose up --build`
+   - Starts the v2 stack: Postgres 16, one-shot migrations, API on `http://127.0.0.1:8080`, durable worker, and web on `http://127.0.0.1:3000`.
+4. `curl -i http://127.0.0.1:8080/healthz`
    - Expect HTTP 200 with body exactly `{"ok":true}`.
-6. `./bin/kintsugi worker`
-   - Run in a second terminal; starts the repair-loop poller against the same store.
-7. `N8N_BASE_URL=https://n8n.example.com N8N_API_KEY=... ./bin/kintsugi seed-demo`
-   - Installs the demo workflows; prints exactly two lines (`demo <id>`, `error-trigger <id>`).
-8. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env`, then `docker compose --profile dev up --build`
-   - All-in-one demo instead of steps 4-7: receiver API, worker, mock upstream, plus n8n; the `db` service requires the explicit `POSTGRES_PASSWORD`.
+5. `npm ci && npm run build`
+   - Host toolchain path (Node 22): installs workspaces and builds shared, core, server, web, runner, and the legacy receiver.
+6. `npm run migrate`
+   - Applies pending Postgres migrations (idempotent); the compose stack already runs this as its `migrate` service.
+7. `npm run start:api`
+   - Host API on `PORT` (default `8080`) with the same `/healthz` contract.
+8. `npm run worker`
+   - Host durable pg-boss worker against the same Postgres; run it alongside the API.
+9. `npm run demo:seed` (or `./bin/kintsugi seed-demo` for the legacy v1 n8n demo)
+   - Idempotently seeds the public demo workspace used by `/demo` and the restore drill.
+10. `docker compose --profile dev up --build`
+   - Optional legacy all-in-one demo with mock upstream and n8n (`POSTGRES_PASSWORD` still required).
 
 ## Workspace baseline (v2)
 
@@ -57,6 +63,19 @@ The repo is an npm workspace: `packages/shared` (framework-free contracts), `pac
 - Browser E2E (issue #112): `npm run e2e` builds the workspace, installs Playwright Chromium, creates an isolated temp Postgres database from `DATABASE_URL`/`POSTGRES_*`, starts the real built API, worker, and static web export behind one loopback gateway with deterministic loopback fake n8n and runner servers, and runs `e2e/vertical-slice.spec.ts` (login → instance onboarding → signed `POST /hooks/:token` → capture/diagnosis/patch → runner replay → approve/publish → verified follow-up). It writes 1280×720 and 390×844 screenshots for the approvals and failure detail screens under `e2e/artifacts/screenshots/`. Requires Postgres reachable (for example `docker compose up -d db`).
 - Golden eval harness (issue #113): `npm run eval` runs the versioned `eval/dataset/v1` golden failure fixtures through deterministic rules, the explicit mock LLM fallback, deterministic patch planning, the local fake runner with the cassette mock proxy, and replay assertions without live LLM/n8n endpoints, Docker, or a build step. It prints one JSON line per case with `failure_class`, `patch_valid`, `replay_outcome`, and `assertions_passed`, plus the aggregate pass rate, and exits non-zero below the 90% threshold (override with `--threshold` or `KINTSUGI_EVAL_THRESHOLD`); CI runs `npm run eval -- --threshold 0.9` as a required step.
 - Customer-side replay runner (issue #99): `runner/` is a standalone HTTP server + one-shot CLI (`npm run start:runner`, `npm run runner -- run --token <signed-token> [--job <json>]`) with endpoints `GET /healthz` and `POST /jobs` (aliases `/run`, `/replay`). The server signs short-lived HS256 job tokens with `KINTSUGI_RUNNER_TOKEN_SECRET` (`apps/server/src/replay/runner-client.ts`), and the worker dispatches signed jobs through the replay strategy seam when `KINTSUGI_RUNNER_URL` is set. The runner rejects tampered/expired tokens with `401` before any sandbox work, starts an ephemeral n8n container (`--network none`, read-only rootfs, tmpfs home/tmp, CPU/memory/pids/time caps, dummy credentials) when a Docker daemon is available, falls back to a deterministic loopback-only local executor otherwise, routes outbound HTTP nodes only through the cassette mock proxy (unmatched URLs become `599` violations, never live egress), returns a report with outcome and node-level results, and always removes ephemeral containers/files after completion or failure. Kintsugi-hosted server code never mounts a host container-runtime socket; that access is only ever held by the customer-run runner process.
+
+## Deployment and operations
+
+Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and `apps/web/Dockerfile`; `docker-compose.yml` composes the unprofiled core stack plus `dev` and `ops` profiles. Copy `.env.example` to `.env` and set the required `POSTGRES_PASSWORD`; never commit `.env` or key values.
+
+- `docker compose up --build` builds and starts `db` (Postgres 16), one-shot `migrate`, `api` (`127.0.0.1:${PORT:-8080}`), `worker`, and `web` (`127.0.0.1:${WEB_PORT:-3000}`). `migrate` waits for `db` health, and `api`/`worker` wait for `migrate` to complete successfully. Host ports bind to loopback only.
+- `GET http://127.0.0.1:8080/healthz` returns `200 {"ok":true}` without touching Postgres; `GET http://127.0.0.1:3000/` serves the static web export.
+- Profiles add optional services: `docker compose --profile dev up -d` adds legacy `mock-upstream` (3001) and `n8n` (5678); `docker compose --profile ops up -d` adds the uptime loop sidecar.
+- Structured logs: API and worker write one JSON object per line to stdout (info/warn) or stderr (error) with `ts`, `level`, `msg`, `service`, and optional fields. Inspect with `docker compose logs api worker`.
+- Backups: `npm run backup` (alias `./scripts/backup.sh`) dumps Postgres plus staged `KINTSUGI_ARTIFACTS_DIR` files into a restic snapshot and prints the full snapshot id. Defaults: `KINTSUGI_BACKUP_DIR=./backups`, repository `./backups/restic`, generated mode-600 `./backups/restic-password`; override with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, or `RESTIC_PASSWORD_FILE`. Host `pg_dump`/`restic` are preferred, with compose `db` and mounted `restic/restic` fallbacks (`RESTIC_IMAGE` overrides the image).
+- Restore drill: seed demo data first (`npm run demo:seed`), then `npm run restore:drill` (alias `./scripts/restore-drill.sh`). It restores the latest or `RESTIC_SNAPSHOT_ID`/first-argument snapshot into a temporary `kintsugi_restore_drill_*` database, verifies the demo verified failure row and staged artifacts, prints a JSON summary, and always drops the temporary database.
+- Uptime: `npm run uptime:check` (or `./scripts/uptime-check.sh`) checks `KINTSUGI_HEALTH_URL` (default `http://127.0.0.1:${PORT:-8080}/healthz`), requires HTTP 200 and JSON `ok === true`, logs JSON, and exits 0/1; pass `--loop` to poll every `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) with `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) per request.
+- ADRs live in `docs/adr/` — [0001 container deployment](docs/adr/0001-container-deployment.md), [0002 structured logging](docs/adr/0002-structured-logging.md), [0003 backup/restore](docs/adr/0003-backup-restore.md), [0004 uptime monitoring](docs/adr/0004-uptime-monitoring.md).
 
 ## Architecture
 
@@ -203,11 +222,24 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `TINYFISH_API_BASE_URL` | built-in default | Override of the TinyFish search base URL (`https://agent.tinyfish.ai`); blank means the built-in default. |
 | `MOCK_UPSTREAM_URL` | seeder default `http://localhost:3001` | Mock-upstream root driving the demo workflow HTTP node (`<base>/api/users`). |
 | `KINTSUGI_PUBLIC_URL` | `http://localhost:<port>` | Public Kintsugi root used to build the error-trigger `/error-hook` target. |
-| `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
+| `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
 | `POSTGRES_DB` | `kintsugi` | Local Postgres database name used by compose and the blank-`DATABASE_URL` fallback. |
 | `POSTGRES_USER` | `kintsugi` | Local Postgres user used by compose and the blank-`DATABASE_URL` fallback. |
 | `POSTGRES_PASSWORD` | unset (`docker compose up -d db` requires it) | Local Postgres password; no hardcoded default, compose fails fast when missing, and the blank-`DATABASE_URL` fallback includes it only when non-blank. |
 | `POSTGRES_PORT` | `5432` | Loopback port compose publishes Postgres on and the blank-`DATABASE_URL` fallback uses. |
+| `POSTGRES_HOST` | `127.0.0.1` | Host used by the blank-`DATABASE_URL` fallback; compose sets `db` internally for `migrate`/`api`/`worker`. |
+| `WEB_PORT` | `3000` | Host loopback port compose publishes the web static export on. |
+| `KINTSUGI_BACKUP_DIR` | `<repo>/backups` | Local restic snapshot, staging, and default password directory for backup/restore scripts; gitignored. |
+| `RESTIC_REPOSITORY` | `restic` (inside `KINTSUGI_BACKUP_DIR`) | Restic repository path or URL used by the backup and restore-drill scripts. |
+| `RESTIC_PASSWORD` | unset (generated file) | Restic repository password; when blank the scripts read or generate the mode-600 password file. Never commit it. |
+| `RESTIC_PASSWORD_FILE` | `<KINTSUGI_BACKUP_DIR>/restic-password` | Path to a restic password file used when `RESTIC_PASSWORD` is blank. |
+| `RESTIC_IMAGE` | `restic/restic:latest` | Container image used when host `restic` is unavailable. |
+| `RESTIC_SNAPSHOT_ID` | unset (latest) | Explicit full snapshot id restored by `scripts/restore-drill.sh`; a first positional argument also overrides it. |
+| `KINTSUGI_RESTORE_DRILL_FAILURE_ID` | `d2000000-0000-4000-8000-000000000001` | Demo failure row asserted by the restore drill (`status = verified`, non-null `verified_at`). |
+| `KINTSUGI_RESTORE_DRILL_TENANT_ID` | `d0000000-0000-4000-8000-000000000001` | Tenant id set for RLS during the restore-drill verification query. |
+| `KINTSUGI_HEALTH_URL` | `http://127.0.0.1:<PORT>/healthz` | URL checked by the uptime monitor; must return HTTP 200 and JSON `{"ok":true}`. |
+| `KINTSUGI_UPTIME_TIMEOUT_SECONDS` | `5` | Per-request timeout for the uptime check. |
+| `KINTSUGI_UPTIME_INTERVAL_SECONDS` | `60` | Delay between checks in `--loop` mode (compose `ops` sidecar). |
 | `KINTSUGI_VERIFY_PROD_POLL_INTERVAL_SECONDS` | `30` | Delay between durable `verify-prod` polling jobs while a published patch awaits its first successful execution, capped at the remaining 24h verification window; blank or invalid values fall back to `30`. |
 | `KINTSUGI_PUBLISH_POLL_INTERVAL_MS` | `500` | Delay between n8n `publication-status` reads after approve/rollback `POST /publish`; blank or invalid values fall back to `500`. |
 | `KINTSUGI_PUBLISH_POLL_TIMEOUT_MS` | `15000` | Total publication-status polling budget in milliseconds for approve/rollback; an exhausted budget persists `published`/`rolled_back` with `publication_status` `in_progress`, and status-read failures degrade to `unknown`; blank or invalid values fall back to `15000`. |
@@ -264,23 +296,13 @@ Opt-in web-search enrichment for hard diagnoses (evidence only — it never chan
 
 ## Docker
 
-One image (`kintsugi:latest`), multiple commands:
-
-- `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner).
-- `docker run kintsugi:latest kintsugi api` — receiver serving the v2 web shell at `/`, legacy dashboard at `/dashboard`, plus the webhook API (the default command).
-- `docker run kintsugi:latest kintsugi worker` — repair-loop poller.
-- `docker run kintsugi:latest mock-upstream` — chaos mock upstream.
+- `docker compose up --build` — v2 stack: Postgres 16, one-shot migrations, API, durable worker, and static web export (see Deployment and operations above).
+- `docker build -f apps/server/Dockerfile --target api -t kintsugi-api .` and `docker build -f apps/server/Dockerfile --target worker -t kintsugi-worker .` — server images from `node:22.23.4` (builder) to `node:22.23.4-slim` (runtime), non-root `node`, migrations included.
+- `docker build -f apps/web/Dockerfile -t kintsugi-web .` — static web export served by `serve-export.mjs` on port 3000.
+- Legacy v1 demo image: `docker build -t kintsugi:latest .` — builds from `node:22.23.4` (builder) to `node:22.23.4-slim` (runner), default `CMD ["kintsugi", "api"]`; run `docker run kintsugi:latest kintsugi api`, `docker run kintsugi:latest kintsugi worker`, or `docker run kintsugi:latest mock-upstream`.
 - `docker build -t kintsugi-runner:latest runner/` — builds the standalone customer-side runner image from the `runner/` Docker build context (Node 22.23.4, Docker CLI, non-root; equivalent to `docker build -f runner/Dockerfile -t kintsugi-runner:latest runner/`); `runner/.dockerignore` applies to this context. Run it on the customer host with `KINTSUGI_RUNNER_TOKEN_SECRET` and your own container-runtime policy. No host runtime socket is mounted by any Kintsugi-hosted image or compose service.
 
-Compose profiles (`docker-compose.yml`):
-
-- `docker compose --profile dev up --build` — all-in-one demo: `api`, `worker`, `mock-upstream`, plus real n8n (dev-profile only, never deploy).
-- `docker compose --profile deploy up --build` — no n8n; `api` + `worker` join the existing external `web_gateway` network (create it first with `docker network create web_gateway` if missing).
-
-All kintsugi services read the same `.env` file when present; a missing file is fine for the app services (every variable other than `POSTGRES_PASSWORD` falls back to its default), but the `db` service requires `POSTGRES_PASSWORD` in `.env` and fails fast when it is missing. Ports publish on loopback only (`127.0.0.1:${PORT:-8080}:8080`, `127.0.0.1:${MOCK_UPSTREAM_PORT:-3001}:3001`); `api` and `mock-upstream` carry container healthchecks against their `/healthz` endpoints.
-
-> [!NOTE]
-> `MOCK_UPSTREAM_PORT`, `N8N_PORT`, and `N8N_VERSION` appear only in `docker-compose.yml` as host-side overrides for published ports and the n8n image tag — the app itself never reads them (only `loadSettings` vars from the Configuration table reach the code).
+Compose profiles (`docker-compose.yml`): the core `db`, `migrate`, `api`, `worker`, and `web` services never require a profile; `dev` adds legacy `mock-upstream` + `n8n`; `ops` adds the uptime sidecar. All kintsugi services read the optional `.env`; `db`/`migrate`/`api`/`worker` require `POSTGRES_PASSWORD` (no default) and published ports bind loopback only. `mock-upstream` and `n8n` ports are host-side overrides (`MOCK_UPSTREAM_PORT`, `N8N_PORT`, `N8N_VERSION`) that the app itself never reads.
 
 ## CLI
 

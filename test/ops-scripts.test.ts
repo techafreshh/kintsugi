@@ -1,0 +1,313 @@
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+
+/**
+ * Operator script behavior tests (issue #116): restic JSON parsers, demo
+ * row-id sync, and live uptime checks against a loopback HTTP server. No
+ * persistent Postgres or Docker daemon is required.
+ */
+
+function runResticParser(mode: string, input: string) {
+  return spawnSync(process.execPath, ["scripts/lib/restic-output.mjs", mode], {
+    input,
+    encoding: "utf8",
+  });
+}
+
+describe("restic output parser", () => {
+  const first = "a".repeat(64);
+  const second = "b".repeat(64);
+
+  it("extracts the full snapshot id from backup summary JSON lines", () => {
+    const input = [
+      JSON.stringify({ message_type: "status", percent_done: 0.5 }),
+      JSON.stringify({ message_type: "summary", files_new: 2, snapshot_id: second }),
+      "",
+    ].join("\n");
+    const result = runResticParser("backup", input);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(second);
+  });
+
+  it("falls back to a snapshot_id line when message_type is absent", () => {
+    const result = runResticParser("backup", `${JSON.stringify({ snapshot_id: first })}\n`);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(first);
+  });
+
+  it("fails on backup output without a full snapshot id", () => {
+    const result = runResticParser("backup", `${JSON.stringify({ message_type: "summary", snapshot_id: "abc123" })}\n`);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("snapshot_id");
+  });
+
+  it("selects the newest snapshot from snapshots JSON regardless of order", () => {
+    const input = JSON.stringify([
+      { id: first, time: "2026-03-10T09:00:00Z" },
+      { id: second, time: "2026-03-10T10:00:00Z" },
+    ]);
+    const result = runResticParser("snapshots", input);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(second);
+  });
+
+  it("supports snapshot_id fields and wrapped snapshot lists", () => {
+    const input = JSON.stringify({
+      snapshots: [
+        { snapshot_id: first, time: "2026-03-10T09:00:00Z" },
+        { snapshot_id: second, time: "2026-03-10T11:00:00Z" },
+      ],
+    });
+    const result = runResticParser("snapshots", input);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(second);
+  });
+
+  it("uses the last valid snapshot when times are missing", () => {
+    const result = runResticParser("snapshots", JSON.stringify([{ id: first }, { id: second }]));
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(second);
+  });
+
+  it("fails on empty or invalid snapshot lists", () => {
+    const empty = runResticParser("snapshots", "[]");
+    expect(empty.status).not.toBe(0);
+    expect(empty.stderr).toContain("no snapshots");
+    const invalid = runResticParser("snapshots", "not json");
+    expect(invalid.status).not.toBe(0);
+  });
+});
+
+describe("demo verification row contract", () => {
+  it("keeps restore-drill defaults in sync with the demo fixture ids", () => {
+    const ids = readFileSync("apps/server/src/demo/ids.ts", "utf8");
+    const failureId = /export const DEMO_FAILURE_VERIFIED_ID = "([^"]+)"/.exec(ids)?.[1];
+    const tenantId = /export const DEMO_TENANT_ID = "([^"]+)"/.exec(ids)?.[1];
+    expect(failureId).toBeTruthy();
+    expect(tenantId).toBeTruthy();
+    const script = readFileSync("scripts/restore-drill.sh", "utf8");
+    expect(script).toContain(failureId as string);
+    expect(script).toContain(tenantId as string);
+  });
+});
+
+interface LoopbackServer {
+  url: string;
+  close: () => Promise<void>;
+}
+
+const openServers: LoopbackServer[] = [];
+
+afterEach(async () => {
+  while (openServers.length > 0) {
+    await openServers.pop()?.close();
+  }
+});
+
+function startServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<LoopbackServer> {
+  return new Promise((resolve, reject) => {
+    const server = createServer(handler);
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("no port assigned"));
+        return;
+      }
+      const entry: LoopbackServer = {
+        url: `http://127.0.0.1:${address.port}/healthz`,
+        close: () => new Promise((done) => server.close(() => done())),
+      };
+      openServers.push(entry);
+      resolve(entry);
+    });
+  });
+}
+
+function scriptEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "/tmp",
+    ...extra,
+  };
+}
+
+interface RunResult {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+}
+
+function runUptime(
+  args: string[],
+  env: Record<string, string>,
+  command: string = process.execPath,
+  prefix: string[] = ["scripts/uptime-check.mjs"],
+): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [...prefix, ...args], {
+      env: scriptEnv(env),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
+  });
+}
+
+function parseSingleJsonLine(text: string): Record<string, unknown> {
+  const lines = text.trim().split("\n");
+  expect(lines).toHaveLength(1);
+  return JSON.parse(lines[0] as string) as Record<string, unknown>;
+}
+
+describe("uptime check script", () => {
+  it("exits 0 and logs a JSON line on 200 {\"ok\":true}", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    const result = await runUptime([], { KINTSUGI_HEALTH_URL: server.url });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    const log = parseSingleJsonLine(result.stdout);
+    expect(log.level).toBe("info");
+    expect(typeof log.msg).toBe("string");
+    expect(log.service).toBe("uptime");
+    expect(log.status).toBe(200);
+  });
+
+  it("exits 1 with an error JSON line on a non-200 status", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    const result = await runUptime([], { KINTSUGI_HEALTH_URL: server.url });
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    const log = parseSingleJsonLine(result.stderr);
+    expect(log.level).toBe("error");
+    expect(typeof log.msg).toBe("string");
+    expect(log.error).toBe("unexpected_status_503");
+  });
+
+  it("exits 1 when the body is not valid ok JSON", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("not json");
+    });
+    const result = await runUptime([], { KINTSUGI_HEALTH_URL: server.url });
+    expect(result.code).toBe(1);
+    const log = parseSingleJsonLine(result.stderr);
+    expect(log.level).toBe("error");
+    expect(log.error).toBe("unexpected_body");
+  });
+
+  it("exits 1 with a timeout error when the endpoint hangs", async () => {
+    const server = await startServer(() => {
+      // Intentionally never respond.
+    });
+    const result = await runUptime([], {
+      KINTSUGI_HEALTH_URL: server.url,
+      KINTSUGI_UPTIME_TIMEOUT_SECONDS: "0.1",
+    });
+    expect(result.code).toBe(1);
+    const log = parseSingleJsonLine(result.stderr);
+    expect(log.level).toBe("error");
+    expect(["timeout", "network_error"]).toContain(log.error);
+  });
+
+  it("exits 1 with a network error when the target refuses connections", async () => {
+    const server = await startServer((_req, res) => res.end("ok"));
+    const closedUrl = server.url;
+    await server.close();
+    openServers.pop();
+    const result = await runUptime([], {
+      KINTSUGI_HEALTH_URL: closedUrl,
+      KINTSUGI_UPTIME_TIMEOUT_SECONDS: "0.5",
+    });
+    expect(result.code).toBe(1);
+    const log = parseSingleJsonLine(result.stderr);
+    expect(log.level).toBe("error");
+    expect(log.error).toBe("network_error");
+  });
+
+  it("runs through the shell wrapper with exported environment values", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    const result = await runUptime(
+      [],
+      { KINTSUGI_HEALTH_URL: server.url },
+      "bash",
+      ["scripts/uptime-check.sh"],
+    );
+    expect(result.code).toBe(0);
+    expect(parseSingleJsonLine(result.stdout).level).toBe("info");
+  });
+
+  it("polls repeatedly with --loop and exits cleanly on SIGTERM", async () => {
+    const server = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+    const child = spawn(process.execPath, ["scripts/uptime-check.mjs", "--loop"], {
+      env: scriptEnv({
+        KINTSUGI_HEALTH_URL: server.url,
+        KINTSUGI_UPTIME_INTERVAL_SECONDS: "0.05",
+        KINTSUGI_UPTIME_TIMEOUT_SECONDS: "1",
+      }),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("loop did not emit two checks")), 4000);
+        const check = (): void => {
+          if (stdout.split("\n").filter((line) => line.trim() !== "").length >= 2) {
+            clearTimeout(timer);
+            resolve();
+          } else {
+            setTimeout(check, 20);
+          }
+        };
+        check();
+      });
+    } finally {
+      child.kill("SIGTERM");
+    }
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    const lines = stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    for (const line of lines) {
+      expect(line.level).toBe("info");
+      expect(typeof line.msg).toBe("string");
+    }
+  });
+});

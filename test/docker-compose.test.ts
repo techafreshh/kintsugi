@@ -2,14 +2,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Static contract test (issue #22): proves the container demo files pin the
- * required shape with zero docker dependency — plain text reads plus a tiny
- * indentation-based service splitter, so the test runs in CI exactly as it
- * does on an operator box.
+ * Static contract tests (issues #22 and #116): prove the container deployment
+ * files pin the required shape with zero docker dependency — plain text reads
+ * plus a tiny indentation-based service splitter, so the tests run in CI
+ * exactly as they do on an operator box.
  */
 
 const composeText = readFileSync("docker-compose.yml", "utf8");
-const dockerfileText = readFileSync("Dockerfile", "utf8");
+const rootDockerfile = readFileSync("Dockerfile", "utf8");
+const serverDockerfile = readFileSync("apps/server/Dockerfile", "utf8");
+const webDockerfile = readFileSync("apps/web/Dockerfile", "utf8");
 const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
   bin?: Record<string, string>;
   engines?: Record<string, string>;
@@ -55,54 +57,92 @@ function service(name: string): string {
   return block;
 }
 
-describe("docker-compose services", () => {
-  it("defines api, worker, mock-upstream, and n8n services", () => {
-    for (const name of ["api", "worker", "mock-upstream", "n8n"]) {
+describe("docker-compose core stack", () => {
+  it("defines db, migrate, api, worker, and web services", () => {
+    for (const name of ["db", "migrate", "api", "worker", "web"]) {
       expect(services.has(name), `service "${name}" defined`).toBe(true);
     }
   });
 
-  it("defines both dev and deploy profiles", () => {
-    expect(composeText).toContain("dev");
-    expect(composeText).toContain("deploy");
+  it("keeps core services ungated by profiles so default compose up starts them", () => {
+    for (const name of ["db", "migrate", "api", "worker", "web"]) {
+      expect(service(name), `${name} must not require a profile`).not.toMatch(/^\s+profiles:/m);
+    }
   });
 
-  it("includes worker at minimum (docker compose config --services)", () => {
-    expect(services.has("worker")).toBe(true);
+  it("defines dev and ops profiles for optional services", () => {
+    for (const name of ["mock-upstream", "n8n"]) {
+      expect(service(name)).toContain('profiles: ["dev"]');
+    }
+    expect(service("uptime")).toContain('profiles: ["ops"]');
   });
 
-  it("api publishes its port on 127.0.0.1 (loopback-only)", () => {
-    expect(service("api")).toContain("127.0.0.1");
+  it("db is Postgres 16 with the shared volume, loopback port, and required password", () => {
+    const db = service("db");
+    expect(db).toContain("image: postgres:16");
+    expect(db).toContain("kintsugi-pgdata");
+    expect(db).toContain("127.0.0.1:${POSTGRES_PORT:-5432}:5432");
+    expect(db).toContain("${POSTGRES_PASSWORD:?");
+    expect(db).not.toContain("${POSTGRES_PASSWORD:-");
+    expect(db).toContain("pg_isready");
   });
 
-  it("mock-upstream command runs the mock binary from the one image", () => {
-    const block = service("mock-upstream");
-    expect(block).toContain("mock-upstream");
-    expect(block).toContain("build: .");
+  it("migrate runs the built migration CLI after db is healthy and does not restart", () => {
+    const migrate = service("migrate");
+    expect(migrate).toContain("apps/server/dist/db/migrate-cli.js");
+    expect(migrate).toContain("dockerfile: apps/server/Dockerfile");
+    expect(migrate).toContain("target: api");
+    expect(migrate).toContain("condition: service_healthy");
+    expect(migrate).toContain('restart: "no"');
+    expect(migrate).toContain("POSTGRES_HOST: db");
+    expect(migrate).toContain('DATABASE_URL: ""');
   });
 
-  it("n8n is dev-profile only (never deploy)", () => {
-    const block = service("n8n");
-    expect(block).toContain("dev");
-    expect(block).not.toContain("deploy");
-    expect(block).toContain("n8nio/n8n");
-  });
-
-  it("api and worker carry both profiles and join the external web_gateway network", () => {
+  it("api and worker wait for migrations and mount the host artifact directory", () => {
     for (const name of ["api", "worker"]) {
       const block = service(name);
-      expect(block).toContain("dev");
-      expect(block).toContain("deploy");
-      expect(block).toContain("web_gateway");
+      expect(block).toContain("condition: service_completed_successfully");
+      expect(block).toContain("dockerfile: apps/server/Dockerfile");
+      expect(block).toContain("target: " + name);
+      expect(block).toContain("./data/artifacts:/data/artifacts");
+      expect(block).toContain("KINTSUGI_ARTIFACTS_DIR: /data/artifacts");
+      expect(block).toContain("POSTGRES_HOST: db");
     }
-    expect(composeText).toContain("web_gateway");
-    expect(composeText).toMatch(/external:\s*true/);
   });
 
-  it("api port mapping pins the loopback contract", () => {
-    expect(service("api")).toContain("127.0.0.1:${PORT:-8080}:8080");
+  it("api publishes loopback port 8080 and healthchecks /healthz", () => {
+    const api = service("api");
+    expect(api).toContain("127.0.0.1:${PORT:-8080}:8080");
+    expect(api).toContain("/healthz");
+    expect(api).toContain("service_completed_successfully");
+  });
+
+  it("web builds the web Dockerfile, publishes loopback 3000, and healthchecks /", () => {
+    const web = service("web");
+    expect(web).toContain("dockerfile: apps/web/Dockerfile");
+    expect(web).toContain("127.0.0.1:${WEB_PORT:-3000}:3000");
+    expect(web).toContain("http://127.0.0.1:3000/");
+  });
+
+  it("ops uptime sidecar targets the API health endpoint and mounts scripts read-only", () => {
+    const uptime = service("uptime");
+    expect(uptime).toContain("./scripts:/scripts:ro");
+    expect(uptime).toContain("KINTSUGI_HEALTH_URL: http://api:8080/healthz");
+    expect(uptime).toContain("uptime-check.mjs");
+    expect(uptime).toContain("--loop");
+  });
+
+  it("drops the legacy external gateway network and never embeds credentials", () => {
+    expect(composeText).not.toContain("web_gateway");
+    expect(composeText).not.toContain("external: true");
+    expect(composeText).not.toMatch(/KINTSUGI_ENCRYPTION_KEY\s*[:=]\s*["']?[A-Fa-f0-9]{16,}/);
+    expect(composeText).not.toMatch(/API_KEY\s*[:=]\s*["']?[A-Za-z0-9_-]{16,}/);
   });
 });
+
+function nodeTags(text: string): string[] {
+  return [...text.matchAll(/^FROM node:(\S+)/gm)].map((match) => match[1] as string);
+}
 
 function nodeVersion(tag: string): [number, number, number] {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(tag);
@@ -118,31 +158,55 @@ function atOrAbove(tag: string, minimum: [number, number, number]): boolean {
   return true;
 }
 
-describe("Dockerfile", () => {
-  const nodeTags = [...dockerfileText.matchAll(/^FROM node:(\S+)/gm)].map((match) => match[1] as string);
-
-  it("pins exact patched node 22 tags: builder and slim runner", () => {
-    expect(nodeTags).toHaveLength(2);
-    expect(nodeTags[0]).toMatch(/^22\.\d+\.\d+$/);
-    expect(nodeTags[1]).toMatch(/^22\.\d+\.\d+-slim$/);
+describe("server and web Dockerfiles", () => {
+  it("pin exact patched node 22 tags at or above 22.23.4 in each image", () => {
+    for (const [name, text] of [
+      ["apps/server/Dockerfile", serverDockerfile],
+      ["apps/web/Dockerfile", webDockerfile],
+      ["Dockerfile", rootDockerfile],
+    ] as const) {
+      const tags = nodeTags(text);
+      expect(tags, name).toHaveLength(2);
+      expect(tags[0], name).toMatch(/^22\.\d+\.\d+$/);
+      expect(tags[1], name).toMatch(/^22\.\d+\.\d+-slim$/);
+      for (const tag of tags) expect(atOrAbove(tag, [22, 23, 4]), `${name} ${tag}`).toBe(true);
+      expect(text, name).not.toMatch(/^FROM node:22(?:\s|$)/m);
+      expect(text, name).not.toMatch(/node:(2[3-9]|[3-9]\d)/);
+    }
   });
 
-  it("pins both stages at or above the 22.23.4 advisory fix", () => {
-    expect(nodeTags).toHaveLength(2);
-    for (const tag of nodeTags) expect(atOrAbove(tag, [22, 23, 4]), `node tag ${tag}`).toBe(true);
+  it("server image exposes api and worker targets with distinct commands", () => {
+    expect(serverDockerfile).toContain("FROM runtime AS api");
+    expect(serverDockerfile).toContain("FROM runtime AS worker");
+    expect(serverDockerfile).toContain('CMD ["node", "apps/server/dist/main.js"]');
+    expect(serverDockerfile).toContain('CMD ["node", "apps/server/dist/worker/main.js"]');
+    expect(serverDockerfile).toContain("COPY apps/server/migrations apps/server/migrations");
+    expect(serverDockerfile).toContain("USER node");
+    expect(serverDockerfile).toContain("npm ci --omit=dev --workspace @kintsugi/server");
   });
 
-  it("rejects floating node:22 and node:22-slim tags", () => {
-    expect(dockerfileText).not.toMatch(/^FROM node:22(?:\s|$)/m);
-    expect(dockerfileText).not.toMatch(/^FROM node:22-slim(?:\s|$)/m);
+  it("web image builds the export and serves it with serve-export.mjs as non-root", () => {
+    expect(webDockerfile).toContain("npm run build -w @kintsugi/web");
+    expect(webDockerfile).toContain("apps/web/out");
+    expect(webDockerfile).toContain("apps/web/scripts");
+    expect(webDockerfile).toContain("packages/shared/src");
+    expect(webDockerfile).toContain("USER node");
+    expect(webDockerfile).toContain('CMD ["node", "apps/web/scripts/serve-export.mjs"]');
+    expect(webDockerfile).toContain("EXPOSE 3000");
   });
 
-  it("pins no node tag above 22 anywhere", () => {
-    expect(dockerfileText).not.toMatch(/node:(2[3-9]|[3-9]\d)/);
+  it("never copies .env or secrets into images", () => {
+    for (const text of [serverDockerfile, webDockerfile, rootDockerfile]) {
+      expect(text).not.toMatch(/COPY\s+\.env\b/);
+      expect(text).not.toMatch(/KINTSUGI_ENCRYPTION_KEY\s*=/);
+    }
   });
+});
 
-  it("defaults to serving the API via the kintsugi bin", () => {
-    expect(dockerfileText).toContain('CMD ["kintsugi", "api"]');
+describe("root v1 Dockerfile", () => {
+  it("defaults to serving the API via the kintsugi bin and keeps mock-upstream", () => {
+    expect(rootDockerfile).toContain('CMD ["kintsugi", "api"]');
+    expect(rootDockerfile).toContain("mock-upstream");
   });
 });
 

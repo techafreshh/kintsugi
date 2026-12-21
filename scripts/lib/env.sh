@@ -1,5 +1,6 @@
-# Shared operator-script .env loader. Bash-only: reads repo-root `.env` without
-# executing it and never overrides variables already exported by the caller.
+# Shared operator-script .env loader and path defaults. Bash-only: reads
+# repo-root `.env` without executing it and never overrides variables already
+# exported by the caller.
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 
@@ -43,10 +44,32 @@ dotenv_load() {
   done < "$file"
 }
 
-# Load the repo-root `.env` by default, or an explicit path when provided.
+resolve_project_path() {
+  local value="$1"
+  if [[ "$value" == /* ]]; then
+    printf '%s\n' "$value"
+  else
+    value="${value#./}"
+    printf '%s\n' "$PROJECT_ROOT/$value"
+  fi
+}
+
+# Load the repo-root `.env` by default, or an explicit path when provided, then
+# fill operator path/Postgres defaults without overriding loaded values.
 env_init() {
   dotenv_load "${1:-${PROJECT_ROOT}/.env}"
+  KINTSUGI_BACKUP_DIR="$(resolve_project_path "${KINTSUGI_BACKUP_DIR:-backups}")"
+  KINTSUGI_ARTIFACTS_DIR="$(resolve_project_path "${KINTSUGI_ARTIFACTS_DIR:-data/artifacts}")"
+  POSTGRES_HOST="${POSTGRES_HOST:-127.0.0.1}"
+  POSTGRES_PORT="${POSTGRES_PORT:-5432}"
+  POSTGRES_USER="${POSTGRES_USER:-kintsugi}"
+  POSTGRES_DB="${POSTGRES_DB:-kintsugi}"
+  export PROJECT_ROOT KINTSUGI_BACKUP_DIR KINTSUGI_ARTIFACTS_DIR
+  export POSTGRES_HOST POSTGRES_PORT POSTGRES_USER POSTGRES_DB
+  _KINTSUGI_ENV_READY=1
 }
 
 # Sourcing this helper is enough to populate the process environment.
-env_init
+if [[ -z "${_KINTSUGI_ENV_READY:-}" ]]; then
+  env_init
+fi

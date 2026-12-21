@@ -13,8 +13,12 @@ e2e/artifacts/
 *.env
 !.env.example
 
-# Runtime data
-data/
+# Runtime data (keep only the compose artifact mount placeholder)
+data/*
+!data/artifacts/
+data/artifacts/*
+!data/artifacts/.gitkeep
+backups/
 *.db
 *.db-journal
 *.db-wal

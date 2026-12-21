@@ -31,7 +31,12 @@ function trimmedOr(value: string | undefined, fallback: string): string {
 
 type DatabaseEnv = Partial<
   Record<
-    "DATABASE_URL" | "POSTGRES_USER" | "POSTGRES_PASSWORD" | "POSTGRES_DB" | "POSTGRES_PORT",
+    | "DATABASE_URL"
+    | "POSTGRES_HOST"
+    | "POSTGRES_USER"
+    | "POSTGRES_PASSWORD"
+    | "POSTGRES_DB"
+    | "POSTGRES_PORT",
     string | undefined
   >
 >;
@@ -45,12 +50,13 @@ type DatabaseEnv = Partial<
 export function resolveDatabaseUrl(env: DatabaseEnv = process.env): string {
   const explicit = trimmedOr(env.DATABASE_URL, "");
   if (explicit !== "") return explicit;
+  const host = trimmedOr(env.POSTGRES_HOST, "127.0.0.1");
   const user = encodeURIComponent(trimmedOr(env.POSTGRES_USER, "kintsugi"));
   const password = trimmedOr(env.POSTGRES_PASSWORD, "");
   const port = trimmedOr(env.POSTGRES_PORT, "5432");
   const database = encodeURIComponent(trimmedOr(env.POSTGRES_DB, "kintsugi"));
   const auth = password === "" ? user : `${user}:${encodeURIComponent(password)}`;
-  return `postgres://${auth}@127.0.0.1:${port}/${database}`;
+  return `postgres://${auth}@${host}:${port}/${database}`;
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
