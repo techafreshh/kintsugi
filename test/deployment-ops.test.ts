@@ -179,6 +179,18 @@ describe("scripts and package aliases", () => {
     }
   });
 
+  it("preserves Postgres privileges in backups and proves them on restore", () => {
+    const postgresLib = read("scripts/lib/postgres.sh");
+    expect(postgresLib).not.toContain("--no-privileges");
+    expect(postgresLib).toContain("--no-owner");
+    expect(postgresLib).toContain("postgres_ensure_app_role");
+    expect(postgresLib).toContain("CREATE ROLE kintsugi_app NOLOGIN NOSUPERUSER NOBYPASSRLS");
+    const drill = read("scripts/restore-drill.sh");
+    expect(drill).toContain("SET ROLE kintsugi_app");
+    expect(drill).toContain("artifact_files");
+    expect(read("scripts/backup.sh")).toContain("artifacts directory not found");
+  });
+
   it("exposes backup, restore drill, and uptime npm aliases", () => {
     const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> };
     expect(pkg.scripts?.["backup"]).toContain("scripts/backup.sh");

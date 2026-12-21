@@ -96,6 +96,13 @@ describe("README deployment contract (issue #116)", () => {
     }
   });
 
+  it("marks host-toolchain quickstart steps as an alternative to compose", () => {
+    const section = readme.split(/^##\s+Quickstart\s*$/m)[1]?.split(/^##\s+/m)[0] ?? "";
+    expect(section).toMatch(/Host-toolchain alternative/i);
+    expect(section).toContain("docker compose down");
+    expect(section).toContain("docker compose up -d db");
+  });
+
   it("links all four architecture decision records", () => {
     const adrFiles = [
       "docs/adr/README.md",

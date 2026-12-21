@@ -19,22 +19,20 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
 1. `git clone https://github.com/techafreshh/kintsugi.git && cd kintsugi`
 2. `cp .env.example .env` and set `POSTGRES_PASSWORD` in `.env` (there is no default password).
 3. `docker compose up --build`
-   - Starts the v2 stack: Postgres 16, one-shot migrations, API on `http://127.0.0.1:8080`, durable worker, and web on `http://127.0.0.1:3000`.
-4. `curl -i http://127.0.0.1:8080/healthz`
-   - Expect HTTP 200 with body exactly `{"ok":true}`.
-5. `npm ci && npm run build`
-   - Host toolchain path (Node 22): installs workspaces and builds shared, core, server, web, runner, and the legacy receiver.
-   - Before the host commands in steps 6–9, export the repo `.env` into your shell: `set -a; source .env; set +a` (those host entrypoints read `process.env` only; compose loads `.env` on its own).
+   - Starts the v2 stack: Postgres 16, one-shot migrations, API on `http://127.0.0.1:8080`, durable worker, and web on `http://127.0.0.1:3000`. Add `-d` to run detached.
+4. `curl -i http://127.0.0.1:8080/healthz` and `curl -i http://127.0.0.1:3000/`
+   - Expect HTTP 200 with body exactly `{"ok":true}` from the API and the static web export at `/`.
+5. **Host-toolchain alternative (skip steps 5–8 if using the compose stack from step 3):** stop compose so its ports are free (`docker compose down`), keep only Postgres running (`docker compose up -d db`), then `npm ci && npm run build` (Node 22) and export the repo `.env` (`set -a; source .env; set +a`). Host entrypoints read `process.env` only; compose loads `.env` on its own.
 6. `npm run migrate`
-   - Applies pending Postgres migrations (idempotent); the compose stack already runs this as its `migrate` service.
+   - Host path: applies pending Postgres migrations against the running `db` container (idempotent); the compose stack already runs this as its `migrate` service.
 7. `npm run start:api`
-   - Host API on `PORT` (default `8080`) with the same `/healthz` contract.
+   - Host path: API on `PORT` (default `8080`) with the same `/healthz` contract; use `PORT=8081 npm run start:api` if port 8080 is still occupied.
 8. `npm run worker`
-   - Host durable pg-boss worker against the same Postgres; run it alongside the API.
+   - Host path: foreground durable pg-boss worker against the same Postgres; run it in a second terminal alongside the API.
 9. `npm run demo:seed` (or `./bin/kintsugi seed-demo` for the legacy v1 n8n demo)
-   - Idempotently seeds the public demo workspace used by `/demo` and the restore drill.
+   - Idempotently seeds the public demo workspace used by `/demo` and the restore drill. Host path: run it after the build from step 5. Compose path: `docker compose exec api node apps/server/dist/demo/seed-cli.js` (needs only the running API container).
 10. `docker compose --profile dev up --build`
-   - Optional legacy all-in-one demo with mock upstream and n8n (`POSTGRES_PASSWORD` still required).
+   - Optional legacy all-in-one demo with mock upstream and n8n (`POSTGRES_PASSWORD` still required); stop any host API/worker first so compose ports stay free.
 
 ## Workspace baseline (v2)
 
@@ -73,8 +71,8 @@ Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and
 - `GET http://127.0.0.1:8080/healthz` returns `200 {"ok":true}` without touching Postgres; `GET http://127.0.0.1:3000/` serves the static web export.
 - Profiles add optional services: `docker compose --profile dev up -d` adds legacy `mock-upstream` (3001) and `n8n` (5678); `docker compose --profile ops up -d` adds the uptime loop sidecar.
 - Structured logs: API and worker write one JSON object per line to stdout (info/warn) or stderr (error) with `ts`, `level`, `msg`, `service`, and optional fields. Inspect with `docker compose logs api worker`.
-- Backups: `npm run backup` (alias `./scripts/backup.sh`) dumps Postgres plus staged `KINTSUGI_ARTIFACTS_DIR` files into a restic snapshot and prints the full snapshot id. Defaults: `KINTSUGI_BACKUP_DIR=./backups`, repository `./backups/restic`, generated mode-600 `./backups/restic-password`; override with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, or `RESTIC_PASSWORD_FILE`. Host `pg_dump`/`restic` are preferred, with compose `db` and mounted `restic/restic` fallbacks (`RESTIC_IMAGE` overrides the image).
-- Restore drill: seed demo data first (`npm run demo:seed`), then `npm run restore:drill` (alias `./scripts/restore-drill.sh`). It restores the latest or `RESTIC_SNAPSHOT_ID`/first-argument snapshot into a temporary `kintsugi_restore_drill_*` database, verifies the demo verified failure row and staged artifacts, prints a JSON summary, and always drops the temporary database.
+- Backups: `npm run backup` (alias `./scripts/backup.sh`) dumps Postgres as plain SQL with privileges preserved and stages `KINTSUGI_ARTIFACTS_DIR` files into a restic snapshot, printing the full snapshot id. Defaults: `KINTSUGI_BACKUP_DIR=./backups`, repository `./backups/restic`, generated mode-600 `./backups/restic-password`; override with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, or `RESTIC_PASSWORD_FILE`. Host `pg_dump`/`restic` are preferred, with compose `db` and mounted `restic/restic` fallbacks (`RESTIC_IMAGE` overrides the image). The artifacts directory must exist and contain the files to snapshot.
+- Restore drill: seed demo data first (`npm run demo:seed`), then `npm run restore:drill` (alias `./scripts/restore-drill.sh`). It restores the latest or `RESTIC_SNAPSHOT_ID`/first-argument snapshot into a temporary `kintsugi_restore_drill_*` database, ensures the `kintsugi_app` role exists before replaying the dump, verifies the demo verified failure row under `SET ROLE kintsugi_app` (so restored GRANTs are proven usable) plus staged artifacts whose file count matches the snapshot manifest, prints a JSON summary, and always drops the temporary database.
 - Uptime: `npm run uptime:check` (wrapping `./scripts/uptime-check.sh`, which loads repo `.env`) checks `KINTSUGI_HEALTH_URL` (default `http://127.0.0.1:${PORT:-8080}/healthz`), requires HTTP 200 and JSON `ok === true`, logs JSON, and exits 0/1; pass `--loop` to poll every `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) with `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) per request.
 - ADRs live in `docs/adr/` — [0001 container deployment](docs/adr/0001-container-deployment.md), [0002 structured logging](docs/adr/0002-structured-logging.md), [0003 backup/restore](docs/adr/0003-backup-restore.md), [0004 uptime monitoring](docs/adr/0004-uptime-monitoring.md).
 

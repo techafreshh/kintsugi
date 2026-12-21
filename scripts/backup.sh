@@ -23,15 +23,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$stage_dir/artifacts"
-if [[ -d "$KINTSUGI_ARTIFACTS_DIR" ]]; then
-  cp -a "$KINTSUGI_ARTIFACTS_DIR/." "$stage_dir/artifacts/"
+if [[ ! -d "$KINTSUGI_ARTIFACTS_DIR" ]]; then
+  echo "backup: artifacts directory not found: $KINTSUGI_ARTIFACTS_DIR" >&2
+  exit 1
 fi
+mkdir -p "$stage_dir/artifacts"
+cp -a "$KINTSUGI_ARTIFACTS_DIR/." "$stage_dir/artifacts/"
+artifact_files="$(find "$stage_dir/artifacts" -type f | wc -l | tr -d '[:space:]')"
 
 postgres_dump_file "$stage_dir/postgres.sql"
 
 created_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-printf '{"created_at":"%s","database":"%s"}\n' "$created_at" "$POSTGRES_DB" \
+printf '{"created_at":"%s","database":"%s","artifact_files":%s}\n' "$created_at" "$POSTGRES_DB" "$artifact_files" \
   >"$stage_dir/manifest.json"
 
 restic_ensure_repo

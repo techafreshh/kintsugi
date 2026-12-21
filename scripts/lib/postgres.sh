@@ -80,11 +80,11 @@ postgres_dump_file() {
   postgres_resolve_config || return 1
   mkdir -p "$(dirname "$output")"
   if command -v pg_dump >/dev/null 2>&1; then
-    _postgres_host_env pg_dump --no-owner --no-privileges --format=plain \
+    _postgres_host_env pg_dump --no-owner --format=plain \
       --file="$output" --dbname="$PG_DATABASE" || return 1
   elif _postgres_can_use_docker; then
     _postgres_compose exec -T db pg_dump -U "$PG_USER" -d "$PG_DATABASE" \
-      --no-owner --no-privileges --format=plain >"$output" || return 1
+      --no-owner --format=plain >"$output" || return 1
   else
     echo "postgres: pg_dump not found on PATH and the compose db service is not running" >&2
     return 1
@@ -112,10 +112,24 @@ postgres_query() {
   fi
 }
 
-# Restores a plain SQL dump from stdin into the target database.
+# Ensures the least-privilege application role exists before restoring GRANT
+# statements into a fresh cluster; idempotent like migration 0002.
+postgres_ensure_app_role() {
+  postgres_query "postgres" "DO \$\$
+BEGIN
+  CREATE ROLE kintsugi_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END
+\$\$;" >/dev/null
+}
+
+# Restores a plain SQL dump from stdin into the target database, ensuring the
+# application role exists so privilege GRANT statements apply.
 postgres_restore_stdin() {
   local database="$1"
   postgres_resolve_config || return 1
+  postgres_ensure_app_role || return 1
   if command -v psql >/dev/null 2>&1; then
     _postgres_host_env psql -X -q -v ON_ERROR_STOP=1 --dbname="$database"
   elif _postgres_can_use_docker; then

@@ -66,14 +66,36 @@ if [[ ! -d "$artifacts_dir" ]]; then
   echo "restore-drill: staged artifacts directory missing from snapshot $snapshot_id" >&2
   exit 1
 fi
+artifact_files="$(find "$artifacts_dir" -type f | wc -l | tr -d '[:space:]')"
+manifest_file="$(dirname "$sql_file")/manifest.json"
+if [[ ! -f "$manifest_file" ]]; then
+  echo "restore-drill: manifest.json missing from snapshot $snapshot_id" >&2
+  exit 1
+fi
+if ! expected_files="$(node -e '
+const fs = require("node:fs");
+const parsed = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (!Number.isInteger(parsed.artifact_files) || parsed.artifact_files < 0) process.exit(1);
+process.stdout.write(String(parsed.artifact_files));
+' "$manifest_file" 2>/dev/null)"; then
+  echo "restore-drill: manifest.json is missing a valid artifact_files count" >&2
+  exit 1
+fi
+if [[ "$artifact_files" != "$expected_files" ]]; then
+  echo "restore-drill: restored artifact count $artifact_files does not match manifest $expected_files" >&2
+  exit 1
+fi
 
 postgres_create_database "$temp_db"
 db_created="1"
 postgres_restore_stdin "$temp_db" <"$sql_file" >/dev/null
 
-count="$(postgres_query "$temp_db" \
-  "SET app.tenant_id = '$tenant_id'; SELECT count(*) FROM failures WHERE id = '$failure_id' AND status = 'verified' AND verified_at IS NOT NULL;" \
-  | tail -n 1 | tr -d '[:space:]')"
+if ! count="$(postgres_query "$temp_db" \
+  "SET ROLE kintsugi_app; SET app.tenant_id = '$tenant_id'; SELECT count(*) FROM failures WHERE id = '$failure_id' AND status = 'verified' AND verified_at IS NOT NULL;" \
+  | tail -n 1 | tr -d '[:space:]')"; then
+  echo "restore-drill: kintsugi_app cannot query restored failures (missing role or grants)" >&2
+  exit 1
+fi
 if [[ "$count" != "1" ]]; then
   found_status="$(postgres_query "$temp_db" \
     "SET app.tenant_id = '$tenant_id'; SELECT coalesce((SELECT status FROM failures WHERE id = '$failure_id'), 'missing');" \

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -125,6 +125,135 @@ describe("restic default password file", () => {
       const file = join(dir, "restic-password");
       expect(statSync(file).mode & 0o777).toBe(0o600);
       expect(readFileSync(file, "utf8").trim()).toBe(results[0]?.stdout.trim());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("postgres backup and restore privileges", () => {
+  function writeStub(dir: string, name: string, content: string): void {
+    const file = join(dir, name);
+    writeFileSync(file, content, "utf8");
+    chmodSync(file, 0o755);
+  }
+
+  it("dumps with ownership stripped but privileges preserved", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kintsugi-pg-dump-"));
+    try {
+      const binDir = join(dir, "bin");
+      const argsFile = join(dir, "args.txt");
+      const outFile = join(dir, "postgres.sql");
+      mkdirSync(binDir, { recursive: true });
+      writeStub(
+        binDir,
+        "pg_dump",
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          `printf '%s\\n' \"$@\" > \"${argsFile}\"`,
+          "for arg in \"$@\"; do",
+          "  case \"$arg\" in --file=*) printf 'SELECT 1;\\n' > \"${arg#--file=}\" ;; esac",
+          "done",
+        ].join("\n"),
+      );
+      const result = spawnSync(
+        "bash",
+        ["-c", 'source scripts/lib/postgres.sh; postgres_dump_file "$OUT_FILE"'],
+        {
+          input: "",
+          encoding: "utf8",
+          env: scriptEnv({
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            OUT_FILE: outFile,
+            DATABASE_URL: "",
+            POSTGRES_HOST: "127.0.0.1",
+            POSTGRES_PORT: "5432",
+            POSTGRES_USER: "kintsugi",
+            POSTGRES_PASSWORD: "test-password",
+            POSTGRES_DB: "kintsugi",
+          }),
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const args = readFileSync(argsFile, "utf8").trim().split("\n");
+      expect(args).toContain("--no-owner");
+      expect(args).toContain("--format=plain");
+      expect(args).not.toContain("--no-privileges");
+      expect(readFileSync(outFile, "utf8")).toContain("SELECT 1;");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ensures the kintsugi_app role exists before restoring the dump", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kintsugi-pg-restore-"));
+    try {
+      const binDir = join(dir, "bin");
+      const logFile = join(dir, "psql.log");
+      const commandFile = join(dir, "commands.sql");
+      const stdinFile = join(dir, "stdin.sql");
+      mkdirSync(binDir, { recursive: true });
+      writeStub(
+        binDir,
+        "psql",
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          `printf '%s\\n---\\n' \"$*\" >> \"${logFile}\"`,
+          "has_command=0",
+          "for arg in \"$@\"; do",
+          "  case \"$arg\" in",
+          `    --command=*) has_command=1; printf '%s\\n' \"\${arg#--command=}\" >> \"${commandFile}\" ;;`,
+          "  esac",
+          "done",
+          `if [[ \"$has_command\" == 0 ]]; then cat > \"${stdinFile}\"; fi`,
+        ].join("\n"),
+      );
+      const result = spawnSync(
+        "bash",
+        ["-c", 'source scripts/lib/postgres.sh; printf "SELECT 1;\\n" | postgres_restore_stdin target_db'],
+        {
+          input: "",
+          encoding: "utf8",
+          env: scriptEnv({
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+            DATABASE_URL: "",
+            POSTGRES_HOST: "127.0.0.1",
+            POSTGRES_PORT: "5432",
+            POSTGRES_USER: "kintsugi",
+            POSTGRES_PASSWORD: "test-password",
+            POSTGRES_DB: "kintsugi",
+          }),
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const commands = readFileSync(commandFile, "utf8");
+      expect(commands).toContain("CREATE ROLE kintsugi_app NOLOGIN NOSUPERUSER NOBYPASSRLS");
+      expect(commands).toContain("duplicate_object");
+      const log = readFileSync(logFile, "utf8");
+      expect(log).toContain("--dbname=postgres");
+      expect(log).toContain("--dbname=target_db");
+      expect(log).toContain("ON_ERROR_STOP=1");
+      expect(readFileSync(stdinFile, "utf8")).toBe("SELECT 1;\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("backup fails clearly when the artifacts directory is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kintsugi-backup-missing-"));
+    try {
+      const result = spawnSync("/bin/bash", ["scripts/backup.sh"], {
+        encoding: "utf8",
+        env: scriptEnv({
+          KINTSUGI_BACKUP_DIR: join(dir, "backups"),
+          KINTSUGI_ARTIFACTS_DIR: join(dir, "does-not-exist"),
+        }),
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("artifacts directory not found");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
