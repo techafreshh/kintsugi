@@ -17,7 +17,8 @@ application.
 - `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) bounds each request.
   `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) controls `--loop` polling.
 - `scripts/uptime-check.sh` loads `.env` (without overriding exported values)
-  and execs the Node checker for host cron/systemd use.
+  and execs the Node checker for host cron/systemd use; the
+  `npm run uptime:check` alias invokes this wrapper.
 - The optional compose `ops` profile runs the same module in `--loop` mode on
   a pinned `node:22.23.4-slim` image, mounting `./scripts` read-only and
   depending on the `api` service being healthy.

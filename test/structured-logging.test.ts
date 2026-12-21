@@ -139,4 +139,10 @@ describe("entrypoint logging wiring", () => {
     expect(worker).toContain("kintsugi worker ready");
     expect(worker).toContain("kintsugi worker stopping");
   });
+
+  it("installs graceful SIGINT/SIGTERM handlers in the API entrypoint", () => {
+    const api = readFileSync("apps/server/src/main.ts", "utf8");
+    expect(api).toContain('process.once("SIGINT"');
+    expect(api).toContain('process.once("SIGTERM"');
+  });
 });

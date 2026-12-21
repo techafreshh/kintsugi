@@ -31,10 +31,19 @@ restic_load_config() {
   else
     local default_file="$KINTSUGI_BACKUP_DIR/restic-password"
     if [[ ! -f "$default_file" ]]; then
-      local generated
+      local generated tmp_file
       generated="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
-      ( umask 077; printf '%s\n' "$generated" >"$default_file" )
-      chmod 600 "$default_file"
+      tmp_file="$(mktemp "$KINTSUGI_BACKUP_DIR/.restic-password-XXXXXX")"
+      ( umask 077; printf '%s\n' "$generated" >"$tmp_file" )
+      chmod 600 "$tmp_file"
+      # Publish atomically; a concurrent invocation may win the link and its
+      # password file must be reused rather than overwritten.
+      ln "$tmp_file" "$default_file" 2>/dev/null || true
+      rm -f "$tmp_file"
+      if [[ ! -s "$default_file" ]]; then
+        echo "restic: could not create password file: $default_file" >&2
+        return 1
+      fi
     fi
     RESTIC_PASSWORD_FILE_ABS="$default_file"
     RESTIC_PASSWORD_MODE="file"

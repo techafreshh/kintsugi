@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -77,6 +79,55 @@ describe("restic output parser", () => {
     expect(empty.stderr).toContain("no snapshots");
     const invalid = runResticParser("snapshots", "not json");
     expect(invalid.status).not.toBe(0);
+  });
+});
+
+describe("restic default password file", () => {
+  it("creates the password file atomically under concurrent first runs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kintsugi-restic-password-"));
+    try {
+      const script = [
+        "set -euo pipefail",
+        "source scripts/lib/restic.sh",
+        "restic_load_config",
+        "cat \"$RESTIC_PASSWORD_FILE_ABS\"",
+      ].join("\n");
+      const runs = Array.from({ length: 8 }, () =>
+        new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+          const child = spawn("bash", ["-c", script], {
+            env: {
+              PATH: process.env.PATH ?? "",
+              HOME: process.env.HOME ?? "/tmp",
+              KINTSUGI_BACKUP_DIR: dir,
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let stdout = "";
+          let stderr = "";
+          child.stdout.setEncoding("utf8");
+          child.stderr.setEncoding("utf8");
+          child.stdout.on("data", (chunk: string) => {
+            stdout += chunk;
+          });
+          child.stderr.on("data", (chunk: string) => {
+            stderr += chunk;
+          });
+          child.on("error", reject);
+          child.on("close", (code) => resolve({ code, stdout, stderr }));
+        }),
+      );
+      const results = await Promise.all(runs);
+      for (const result of results) {
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toMatch(/^[0-9a-f]{64}$/);
+      }
+      expect(new Set(results.map((result) => result.stdout.trim())).size).toBe(1);
+      const file = join(dir, "restic-password");
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(readFileSync(file, "utf8").trim()).toBe(results[0]?.stdout.trim());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

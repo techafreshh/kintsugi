@@ -16,6 +16,9 @@ const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
   bin?: Record<string, string>;
   engines?: Record<string, string>;
 };
+const serverPackageJson = JSON.parse(
+  readFileSync("apps/server/package.json", "utf8"),
+) as { dependencies?: Record<string, string> };
 
 /**
  * Split the top-level `services:` mapping into per-service blocks. Service
@@ -183,6 +186,7 @@ describe("server and web Dockerfiles", () => {
     expect(serverDockerfile).toContain("COPY apps/server/migrations apps/server/migrations");
     expect(serverDockerfile).toContain("USER node");
     expect(serverDockerfile).toContain("npm ci --omit=dev --workspace @kintsugi/server");
+    expect(serverPackageJson.dependencies?.["@earendil-works/pi-ai"]).toBeDefined();
   });
 
   it("web image builds the export and serves it with serve-export.mjs as non-root", () => {

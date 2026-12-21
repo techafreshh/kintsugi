@@ -24,6 +24,7 @@ Verified runtime: Node 22.23.4, `npm ci && npm run build && node dist/src/receiv
    - Expect HTTP 200 with body exactly `{"ok":true}`.
 5. `npm ci && npm run build`
    - Host toolchain path (Node 22): installs workspaces and builds shared, core, server, web, runner, and the legacy receiver.
+   - Before the host commands in steps 6–9, export the repo `.env` into your shell: `set -a; source .env; set +a` (those host entrypoints read `process.env` only; compose loads `.env` on its own).
 6. `npm run migrate`
    - Applies pending Postgres migrations (idempotent); the compose stack already runs this as its `migrate` service.
 7. `npm run start:api`
@@ -74,7 +75,7 @@ Dockerfiles live in `apps/server/Dockerfile` (shared `api`/`worker` targets) and
 - Structured logs: API and worker write one JSON object per line to stdout (info/warn) or stderr (error) with `ts`, `level`, `msg`, `service`, and optional fields. Inspect with `docker compose logs api worker`.
 - Backups: `npm run backup` (alias `./scripts/backup.sh`) dumps Postgres plus staged `KINTSUGI_ARTIFACTS_DIR` files into a restic snapshot and prints the full snapshot id. Defaults: `KINTSUGI_BACKUP_DIR=./backups`, repository `./backups/restic`, generated mode-600 `./backups/restic-password`; override with `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, or `RESTIC_PASSWORD_FILE`. Host `pg_dump`/`restic` are preferred, with compose `db` and mounted `restic/restic` fallbacks (`RESTIC_IMAGE` overrides the image).
 - Restore drill: seed demo data first (`npm run demo:seed`), then `npm run restore:drill` (alias `./scripts/restore-drill.sh`). It restores the latest or `RESTIC_SNAPSHOT_ID`/first-argument snapshot into a temporary `kintsugi_restore_drill_*` database, verifies the demo verified failure row and staged artifacts, prints a JSON summary, and always drops the temporary database.
-- Uptime: `npm run uptime:check` (or `./scripts/uptime-check.sh`) checks `KINTSUGI_HEALTH_URL` (default `http://127.0.0.1:${PORT:-8080}/healthz`), requires HTTP 200 and JSON `ok === true`, logs JSON, and exits 0/1; pass `--loop` to poll every `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) with `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) per request.
+- Uptime: `npm run uptime:check` (wrapping `./scripts/uptime-check.sh`, which loads repo `.env`) checks `KINTSUGI_HEALTH_URL` (default `http://127.0.0.1:${PORT:-8080}/healthz`), requires HTTP 200 and JSON `ok === true`, logs JSON, and exits 0/1; pass `--loop` to poll every `KINTSUGI_UPTIME_INTERVAL_SECONDS` (default 60) with `KINTSUGI_UPTIME_TIMEOUT_SECONDS` (default 5) per request.
 - ADRs live in `docs/adr/` — [0001 container deployment](docs/adr/0001-container-deployment.md), [0002 structured logging](docs/adr/0002-structured-logging.md), [0003 backup/restore](docs/adr/0003-backup-restore.md), [0004 uptime monitoring](docs/adr/0004-uptime-monitoring.md).
 
 ## Architecture
@@ -192,7 +193,7 @@ The mock upstream (`src/mockupstream/app.ts`) drives the demo workflow's HTTP no
 
 ## Configuration
 
-Every application variable is optional: unset (or blank) disables the feature that uses it, never the process. The one exception is `POSTGRES_PASSWORD`, which `docker compose up -d db` requires in `.env` (no hardcoded default). Copy `.env.example` to `.env` (`node --env-file=.env ...`) — blank means unset, with the per-variable fallback noted below.
+Every application variable is optional: unset (or blank) disables the feature that uses it, never the process. The one exception is `POSTGRES_PASSWORD`, which `docker compose up -d db` requires in `.env` (no hardcoded default). Copy `.env.example` to `.env` — blank means unset, with the per-variable fallback noted below. Export it for host commands (`set -a; source .env; set +a`) or prefix a single command with `node --env-file=.env ...`.
 
 | Variable | Default when blank | Purpose |
 |---|---|---|
