@@ -15,6 +15,11 @@ const workflowViewTest = readFileSync("test/workflowView.test.ts", "utf8");
 const redactTest = readFileSync("test/redact.test.ts", "utf8");
 // Issue #149: server health test fixtures must not reintroduce a literal password assignment.
 const serverHealthTest = readFileSync("test/server-health.test.ts", "utf8");
+// Issue #354: embedded Postgres runtime must generate its password at boot.
+const embeddedRuntime = readFileSync(
+  "apps/server/src/runtime/embedded-postgres.ts",
+  "utf8",
+);
 // Built at runtime so the test file itself carries no credential-shaped literal.
 const embeddedDefault = ["kintsugi", "kintsugi"].join(":");
 const legacyOpenAiKeyShape = new RegExp(["sk", "[A-Za-z0-9_-]{16,}"].join("-"));
@@ -59,5 +64,12 @@ describe("secrets hygiene", () => {
 
   it("server health tests contain no literal password assignment", () => {
     expect(serverHealthTest).not.toMatch(passwordAssignmentShape);
+  });
+
+  it("embedded Postgres runtime generates a per-boot password with no literal default", () => {
+    expect(embeddedRuntime).not.toMatch(passwordAssignmentShape);
+    expect(embeddedRuntime).not.toContain(embeddedDefault);
+    expect(embeddedRuntime).toContain("node:crypto");
+    expect(embeddedRuntime).toContain("randomBytes(");
   });
 });
