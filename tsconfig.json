@@ -36,6 +36,7 @@
     "test",
     "e2e",
     "apps/server/src",
+    "apps/server/test",
     "eval/src",
     "packages/shared/src",
     "packages/core/src",
