@@ -140,6 +140,11 @@ describe("POST /api/auth/login", () => {
         headers: { "content-type": "application/json" },
         body: "{",
       }),
+      app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "{bad",
+      }),
       postJson(app, "/api/auth/login", {}),
       postJson(app, "/api/auth/login", { email: "", password: PASSWORD }),
       postJson(app, "/api/auth/login", { email: EMAIL, password: 42 }),
@@ -201,10 +206,19 @@ describe("POST /api/auth/logout", () => {
     });
     expect(logout.status).toBe(200);
     expect(await logout.json()).toEqual({ ok: true });
-    const cleared = logout.headers.get("set-cookie") ?? "";
-    expect(cleared).toContain("kintsugi_session=;");
-    expect(cleared).toContain("HttpOnly");
-    expect(cleared).toContain("Max-Age=0");
+    const clearedCookies = logout.headers.getSetCookie();
+    const sessionCookie = clearedCookies.find((cookie) => cookie.startsWith("kintsugi_session=;"));
+    const hintCookie = clearedCookies.find((cookie) => cookie.startsWith("kintsugi_session_hint=;"));
+    expect(sessionCookie).toBeDefined();
+    expect(sessionCookie).toContain("HttpOnly");
+    expect(sessionCookie).toContain("Max-Age=0");
+    expect(sessionCookie).not.toContain("Secure");
+    expect(hintCookie).toBeDefined();
+    expect(hintCookie).toContain("Path=/");
+    expect(hintCookie).toContain("SameSite=Lax");
+    expect(hintCookie).toContain("Max-Age=0");
+    expect(hintCookie).not.toContain("HttpOnly");
+    expect(hintCookie).not.toContain("Secure");
     expect(auth.logoutCalls).toEqual([{ token: SESSION_TOKEN, tenantId: TENANT_ID }]);
 
     const me = await app.request("/api/auth/me", { headers: cookieHeader(SESSION_TOKEN) });
@@ -212,10 +226,27 @@ describe("POST /api/auth/logout", () => {
     expect(await me.json()).toEqual({ error: "unauthorized" });
   });
 
+  it("marks both cleared cookies Secure on HTTPS", async () => {
+    const { app } = makeApp();
+    await postJson(app, "/api/auth/login", { email: EMAIL, password: PASSWORD });
+
+    const logout = await app.request("/api/auth/logout", {
+      method: "POST",
+      headers: { ...cookieHeader(SESSION_TOKEN), "x-forwarded-proto": "https" },
+    });
+    expect(logout.status).toBe(200);
+    const clearedCookies = logout.headers.getSetCookie();
+    const sessionCookie = clearedCookies.find((cookie) => cookie.startsWith("kintsugi_session=;"));
+    const hintCookie = clearedCookies.find((cookie) => cookie.startsWith("kintsugi_session_hint=;"));
+    expect(sessionCookie).toContain("Secure");
+    expect(hintCookie).toContain("Secure");
+  });
+
   it("requires a valid session before logging out", async () => {
     const { app, auth } = makeApp();
     const res = await app.request("/api/auth/logout", { method: "POST" });
     expect(res.status).toBe(401);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await res.json()).toEqual({ error: "unauthorized" });
     expect(auth.logoutCalls).toHaveLength(0);
   });

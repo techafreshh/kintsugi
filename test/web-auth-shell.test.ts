@@ -10,6 +10,7 @@ import {
   SESSION_HINT_COOKIE_NAME,
   hasSessionCookie,
   hasSessionHintCookie,
+  sessionHintClearSetCookie,
   sessionHintSetCookie,
 } from "@kintsugi/shared";
 import { createApp } from "../src/receiver/app.js";
@@ -134,6 +135,17 @@ describe("shared session cookie contract", () => {
     expect(plain).not.toContain("HttpOnly");
     expect(plain).not.toContain("Secure");
     expect(sessionHintSetCookie(true)).toContain("Secure");
+  });
+
+  it("formats the hint cookie clear header with and without Secure", () => {
+    const plain = sessionHintClearSetCookie();
+    expect(plain).toContain(`${SESSION_HINT_COOKIE_NAME}=;`);
+    expect(plain).toContain("Path=/");
+    expect(plain).toContain("SameSite=Lax");
+    expect(plain).toContain("Max-Age=0");
+    expect(plain).not.toContain("HttpOnly");
+    expect(plain).not.toContain("Secure");
+    expect(sessionHintClearSetCookie(true)).toContain("Secure");
   });
 
   it("server auth session re-exports the shared cookie name", () => {
@@ -424,14 +436,41 @@ describe("auth client transport", () => {
       seen.push(`${init?.method ?? "GET"} ${String(input)}`);
       return jsonResponse({ ok: true });
     }) as typeof fetch;
-    expect(await postLogout(okFetch)).toEqual({ ok: true });
-    expect(seen).toEqual(["POST /api/auth/logout"]);
-
     const failFetch = (async (): Promise<Response> => jsonResponse({ error: "internal" }, 500)) as typeof fetch;
-    expect(await postLogout(failFetch)).toMatchObject({ ok: false });
     const network = (async (): Promise<Response> => {
       throw new TypeError("offline");
     }) as typeof fetch;
-    expect(await postLogout(network)).toMatchObject({ ok: false });
+
+    const writes: string[] = [];
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        get cookie() {
+          return "";
+        },
+        set cookie(value: string) {
+          writes.push(value);
+        },
+      },
+    });
+    try {
+      expect(await postLogout(okFetch)).toEqual({ ok: true });
+      expect(seen).toEqual(["POST /api/auth/logout"]);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toContain(`${SESSION_HINT_COOKIE_NAME}=;`);
+      expect(writes[0]).toContain("Max-Age=0");
+
+      writes.length = 0;
+      expect(await postLogout(failFetch)).toMatchObject({ ok: false });
+      expect(await postLogout(network)).toMatchObject({ ok: false });
+      expect(writes).toHaveLength(0);
+    } finally {
+      if (originalDocument === undefined) {
+        delete (globalThis as { document?: unknown }).document;
+      } else {
+        Object.defineProperty(globalThis, "document", originalDocument);
+      }
+    }
   });
 });

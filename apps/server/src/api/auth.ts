@@ -20,6 +20,7 @@ import {
   isSecureRequest,
   readSessionToken,
   serializeSessionCookie,
+  sessionHintClearSetCookie,
 } from "../auth/session.js";
 import type { AuthContext, AuthService, LoginInput } from "../auth/service.js";
 import type { AppEnv } from "./types.js";
@@ -146,6 +147,7 @@ export function registerAuthRoutes(
     }
     const secure = requestIsSecure(c.req.url, c.req.header("x-forwarded-proto"));
     c.header("Set-Cookie", clearSessionCookie({ secure }));
+    c.header("Set-Cookie", sessionHintClearSetCookie(secure), { append: true });
     return c.json({ ok: true }, 200);
   });
 }
