@@ -1,8 +1,14 @@
 import { createHash, randomBytes, scrypt } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  DUMMY_PASSWORD_HASH,
   hashPassword,
   parseScryptHash,
+  SCRYPT_KEY_LENGTH,
+  SCRYPT_N,
+  SCRYPT_P,
+  SCRYPT_R,
+  SCRYPT_SALT_BYTES,
   verifyPassword,
 } from "../apps/server/src/auth/password.js";
 import { AUTH_ROLES, isRole } from "../apps/server/src/auth/roles.js";
@@ -95,6 +101,18 @@ describe("scrypt password hashing", () => {
       `scrypt:16384:8:1:${salt.toString("base64")}:${derived.toString("base64")}`;
     expect(await verifyPassword(correctPassword, prefixed)).toBe(true);
     expect(await verifyPassword(wrongPassword, prefixed)).toBe(false);
+  });
+
+  it("provides a canonical dummy hash that rejects arbitrary passwords", async () => {
+    const params = parseScryptHash(DUMMY_PASSWORD_HASH);
+    expect(params).not.toBeNull();
+    expect(params?.N).toBe(SCRYPT_N);
+    expect(params?.r).toBe(SCRYPT_R);
+    expect(params?.p).toBe(SCRYPT_P);
+    expect(params?.salt).toHaveLength(SCRYPT_SALT_BYTES);
+    expect(params?.hash).toHaveLength(SCRYPT_KEY_LENGTH);
+    expect(await verifyPassword(correctPassword, DUMMY_PASSWORD_HASH)).toBe(false);
+    expect(await verifyPassword(wrongPassword, DUMMY_PASSWORD_HASH)).toBe(false);
   });
 
   it("rejects malformed, unsupported, or resource-abusive hashes without throwing", async () => {

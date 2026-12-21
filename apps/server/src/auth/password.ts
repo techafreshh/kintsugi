@@ -14,6 +14,16 @@ export const SCRYPT_P = 1;
 export const SCRYPT_KEY_LENGTH = 64;
 export const SCRYPT_SALT_BYTES = 16;
 
+/**
+ * Canonical scrypt hash (issue #160) used only to equalize login verification
+ * cost on miss paths: same parameters, salt length, and derived-key length as
+ * `hashPassword`, so verifying against it performs the same derivation work.
+ * No account stores this hash; miss paths discard the match result.
+ */
+export const DUMMY_PASSWORD_HASH =
+  "$scrypt$ln=14,r=8,p=1$BwcHBwcHBwcHBwcHBwcHBw" +
+  "$2_1CHE7KMnJf5hgSVndFi07gA3sfn1gTnlfWo1Hk6WWQ2AztAHdrHoDFTpEJPvD175anHy1SjXlWcF_h46KJKg";
+
 const MAX_N = 1 << 20;
 const MAX_R = 32;
 const MAX_P = 16;
