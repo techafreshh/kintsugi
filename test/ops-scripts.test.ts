@@ -207,7 +207,7 @@ describe("postgres backup and restore privileges", () => {
           `    --command=*) has_command=1; printf '%s\\n' \"\${arg#--command=}\" >> \"${commandFile}\" ;;`,
           "  esac",
           "done",
-          `if [[ \"$has_command\" == 0 ]]; then cat > \"${stdinFile}\"; fi`,
+          `if [[ \"$has_command\" == 1 ]]; then cat >/dev/null || true; else cat > \"${stdinFile}\"; fi`,
         ].join("\n"),
       );
       const result = spawnSync(

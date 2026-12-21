@@ -16,7 +16,7 @@ _postgres_compose() {
 
 _postgres_docker_db_running() {
   command -v docker >/dev/null 2>&1 || return 1
-  _postgres_compose ps --status running --services 2>/dev/null | grep -qx "db"
+  _postgres_compose ps --status running --services </dev/null 2>/dev/null | grep -qx "db"
 }
 
 _postgres_can_use_docker() {
@@ -96,16 +96,17 @@ postgres_dump_file() {
 }
 
 # Runs one SQL statement/query against a database, returning tuple-only rows.
+# Stdin is closed so setup queries never drain a dump piped to the final psql.
 postgres_query() {
   local database="$1"
   local sql="$2"
   postgres_resolve_config || return 1
   if command -v psql >/dev/null 2>&1; then
     _postgres_host_env psql -X -q -t -A -v ON_ERROR_STOP=1 \
-      --dbname="$database" --command="$sql"
+      --dbname="$database" --command="$sql" </dev/null
   elif _postgres_can_use_docker; then
     _postgres_compose exec -T db psql -X -q -t -A -v ON_ERROR_STOP=1 \
-      -U "$PG_USER" --dbname="$database" --command="$sql"
+      -U "$PG_USER" --dbname="$database" --command="$sql" </dev/null
   else
     echo "postgres: psql not found on PATH and the compose db service is not running" >&2
     return 1
