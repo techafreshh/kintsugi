@@ -67,8 +67,8 @@ new → diagnosing → diagnosed → patching → patched → published → veri
                                                    └── dismissed / sent_back
 ```
 
-Replay status is tracked on the patch/replay records (`queued` → `passed` or
-`failed`) before publish. `POST /api/patches/:id/approve` requires a passed
+Replay status is tracked on the patch/replay records (`queued` → `passed`,
+`failed`, or `error`) before publish. `POST /api/patches/:id/approve` requires a passed
 replay, snapshots the pre-publish workflow, publishes once, and marks the
 failure `published`. The durable `verify-prod` poll selects the earliest
 successful post-publish execution within 24 hours and transitions

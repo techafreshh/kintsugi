@@ -128,4 +128,4 @@ temp Postgres database, fake n8n, fake runner, and loopback gateway.
 n8n during the operator demo, add more golden failure classes to the eval
 dataset, and replace the in-process publish single-flight with a shared lock if
 the API is ever scaled horizontally. The public VPS demo URL and the
-≤3-minute YouTube upload remain operator-owned submission steps per PRD §16.
+≤3-minute YouTube upload remain operator-owned submission steps per PRD §15 Appendix (Operator checklist).

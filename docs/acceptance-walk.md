@@ -40,10 +40,10 @@ Expected outcomes, all exit `0`:
 
 1. Ensure Postgres is reachable (`docker compose up -d db` with
    `POSTGRES_PASSWORD` exported, or `DATABASE_URL` pointing at a server).
-2. Run `npm run e2e`. The harness in
-   [e2e/fixtures/stack.ts](../e2e/fixtures/stack.ts) builds the workspace,
-   creates a temp database, runs migrations, starts the real built API and
-   worker plus the static web export, and puts fake n8n and fake runner
+2. Run `npm run e2e`. The `e2e` script in `package.json` builds the workspace
+   first; the harness in [e2e/fixtures/stack.ts](../e2e/fixtures/stack.ts)
+   then creates a temp database, runs migrations, starts the real built API
+   and worker plus the static web export, and puts fake n8n and fake runner
    loopback servers in front of one gateway origin. It sets
    `KINTSUGI_MOCK_LLM: "valid"` and disables live providers, Telegram, and
    real n8n.
@@ -142,7 +142,7 @@ in the external submission.
 
 ## Operator-owned external steps
 
-Per PRD §16, the operator deploys the stack to the VPS, publishes the working
+Per PRD §15 Appendix (Operator checklist), the operator deploys the stack to the VPS, publishes the working
 demo URL, records/uploads the ≤3-minute YouTube video, and submits the Devpost
 form. The repository owns the supporting assets: [PRR.md](PRR.md),
 [demo-script.md](demo-script.md), [architecture.md](architecture.md), and
