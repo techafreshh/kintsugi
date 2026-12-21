@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -261,6 +262,16 @@ export function LoginPage(): React.ReactElement {
             </form>
           </CardPanel>
         </Card>
+
+        <p className="text-pretty text-sm text-muted-foreground">
+          New to Kintsugi?{" "}
+          <Link
+            href="/signup"
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            Create a workspace
+          </Link>
+        </p>
 
         <p className="text-pretty text-xs text-muted-foreground">
           Every automated repair decision is recorded in the tenant audit

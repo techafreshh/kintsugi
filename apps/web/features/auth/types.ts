@@ -44,3 +44,27 @@ export interface LogoutResult {
   ok: boolean;
   message?: string;
 }
+
+export interface RegisterInput {
+  email: string;
+  password: string;
+  name?: string;
+  tenant_name?: string;
+  tenant_slug?: string;
+}
+
+export type RegisterErrorCode =
+  | "invalid_request"
+  | "tenant_exists"
+  | "rate_limited"
+  | "network"
+  | "server";
+
+export type RegisterResult =
+  | { ok: true; auth: AuthContext }
+  | {
+      ok: false;
+      error: RegisterErrorCode;
+      message: string;
+      retryAfterSeconds?: number;
+    };

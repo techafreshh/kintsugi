@@ -4,7 +4,7 @@
  * to the existing failure domain service. Missing tenant, empty failure list,
  * or unknown detail ids all map to `not_found`.
  */
-import { DEMO_TENANT_SLUG } from "./ids.js";
+import { DEMO_TENANT_ID, DEMO_TENANT_SLUG } from "./ids.js";
 import type {
   DemoDetailOutcome,
   DemoOverviewOutcome,
@@ -18,7 +18,9 @@ export function createDemoService(options: DemoServiceOptions): DemoService {
   return {
     async overview(): Promise<DemoOverviewOutcome> {
       const tenant = await findTenantBySlug(DEMO_TENANT_SLUG);
-      if (tenant === null) return { ok: false, error: "not_found" };
+      if (tenant === null || tenant.id !== DEMO_TENANT_ID) {
+        return { ok: false, error: "not_found" };
+      }
       const outcome = await failures.list(tenant.id, {});
       if (!outcome.ok || outcome.failures.length === 0) {
         return { ok: false, error: "not_found" };
@@ -32,7 +34,9 @@ export function createDemoService(options: DemoServiceOptions): DemoService {
 
     async detail(failureId: string): Promise<DemoDetailOutcome> {
       const tenant = await findTenantBySlug(DEMO_TENANT_SLUG);
-      if (tenant === null) return { ok: false, error: "not_found" };
+      if (tenant === null || tenant.id !== DEMO_TENANT_ID) {
+        return { ok: false, error: "not_found" };
+      }
       const outcome = await failures.detail(tenant.id, failureId);
       if (!outcome.ok) return { ok: false, error: "not_found" };
       return { ok: true, failure: outcome.failure };

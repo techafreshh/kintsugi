@@ -279,6 +279,113 @@ describe("unified receiver runtime", () => {
       expect(wrongLogin.status).toBe(401);
       expect(await wrongLogin.json()).toEqual({ error: "invalid_credentials" });
 
+      async function register(
+        path: string,
+        body: Record<string, unknown>,
+      ): Promise<{
+        status: number;
+        token: string;
+        json: {
+          tenant_id: string;
+          tenant_slug: string;
+          user_id: string;
+          role: string;
+          email: string;
+        };
+      }> {
+        const response = await fetch(`${base}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const json = (await response.json()) as {
+          tenant_id: string;
+          tenant_slug: string;
+          user_id: string;
+          role: string;
+          email: string;
+        };
+        const setCookie = response.headers.get("set-cookie") ?? "";
+        const match = /kintsugi_session=([^;]+)/.exec(setCookie);
+        return { status: response.status, token: match?.[1] ?? "", json };
+      }
+
+      const reservedDemo = await register("/api/auth/register", {
+        email: "runtime-demo@example.test",
+        password: "runtime-password-0",
+        tenant_name: "Demo",
+        tenant_slug: "demo",
+      });
+      expect(reservedDemo.status).toBe(409);
+      expect(reservedDemo.token).toBe("");
+      expect(reservedDemo.json).toEqual({ error: "tenant_exists" });
+
+      const firstTenant = await register("/api/auth/register", {
+        email: "runtime-one@example.test",
+        password: "runtime-password-1",
+        tenant_name: "Runtime One",
+        tenant_slug: "runtime-one",
+      });
+      expect(firstTenant.status).toBe(201);
+      expect(firstTenant.token).not.toBe("");
+      expect(firstTenant.json).toMatchObject({
+        tenant_slug: "runtime-one",
+        role: "owner",
+        email: "runtime-one@example.test",
+      });
+
+      const secondTenant = await register("/api/auth/signup", {
+        email: "runtime-two@example.test",
+        password: "runtime-password-2",
+        tenant_name: "Runtime Two",
+        tenant_slug: "runtime-two",
+      });
+      expect(secondTenant.status).toBe(201);
+      expect(secondTenant.json.tenant_id).not.toBe(firstTenant.json.tenant_id);
+
+      for (const path of ["/api/failures", "/api/audit", "/api/reports/weekly"]) {
+        const response = await fetch(`${base}${path}`, {
+          headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+        });
+        expect(response.status, path).toBe(200);
+      }
+
+      const firstMe = await fetch(`${base}/api/auth/me`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      expect(firstMe.status).toBe(200);
+      expect(await firstMe.json()).toEqual({
+        tenant_id: firstTenant.json.tenant_id,
+        user_id: firstTenant.json.user_id,
+        role: "owner",
+      });
+
+      const secondMe = await fetch(`${base}/api/auth/me`, {
+        headers: { cookie: `kintsugi_session=${secondTenant.token}` },
+      });
+      expect(secondMe.status).toBe(200);
+      expect(await secondMe.json()).toEqual({
+        tenant_id: secondTenant.json.tenant_id,
+        user_id: secondTenant.json.user_id,
+        role: "owner",
+      });
+
+      const registeredLogin = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "runtime-one@example.test",
+          password: "runtime-password-1",
+          tenant_slug: "runtime-one",
+        }),
+      });
+      expect(registeredLogin.status).toBe(200);
+      expect(await registeredLogin.json()).toEqual({
+        tenant_id: firstTenant.json.tenant_id,
+        user_id: firstTenant.json.user_id,
+        role: "owner",
+      });
+
       const unknownHook = await fetch(`${base}/hooks/unknown`, { method: "POST" });
       expect(unknownHook.status).toBe(404);
       expect(await unknownHook.json()).toEqual({ error: "not_found" });

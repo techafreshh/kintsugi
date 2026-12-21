@@ -3,6 +3,7 @@ import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
+import { registerAccountRoutes } from "./api/accounts.js";
 import { registerApprovalRoutes } from "./api/approvals.js";
 import { registerArtifactRoutes } from "./api/artifacts.js";
 import { registerAuditRoutes } from "./api/audit.js";
@@ -26,6 +27,10 @@ import { ArtifactStore } from "./artifacts/store.js";
 import { createAuditService, type AuditService } from "./audit/index.js";
 import type { LoginRateLimiter, LogoutRateLimiter } from "./auth/rate-limit.js";
 import {
+  createRegistrationService,
+  type RegistrationService,
+} from "./auth/registration.js";
+import {
   createCaptureEnqueuer,
   createTestFailureService,
   createWebhookCaptureService,
@@ -42,6 +47,7 @@ import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
+import { createRegistrationRepository } from "./db/registration-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
 import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
 import { createReportsRepository } from "./db/report-repository.js";
@@ -88,6 +94,8 @@ export interface CreateAppOptions {
   auth?: AuthService;
   loginRateLimiter?: LoginRateLimiter;
   logoutRateLimiter?: LogoutRateLimiter;
+  registerRateLimiter?: LoginRateLimiter;
+  registration?: RegistrationService;
   artifacts?: ArtifactStore;
   artifactStore?: ArtifactStore;
   instances?: InstanceService;
@@ -115,6 +123,15 @@ function createDefaultAuthService(): AuthService {
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
   return createAuthService({ repository: createAuthRepository(pool) });
+}
+
+function createDefaultRegistrationService(): RegistrationService {
+  const { databaseUrl } = loadServerConfig();
+  const pool = createPool(databaseUrl);
+  pool.on("error", () => undefined);
+  return createRegistrationService({
+    repository: createRegistrationRepository(pool),
+  });
 }
 
 function createDefaultInstanceService(
@@ -284,6 +301,8 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     return sharedEncryption;
   };
   const auth = options.auth ?? createDefaultAuthService();
+  const registration =
+    options.registration ?? createDefaultRegistrationService();
   const artifacts = options.artifacts ?? options.artifactStore ?? new ArtifactStore();
   const instances = options.instances ?? createDefaultInstanceService(encryption());
   const capture =
@@ -328,6 +347,9 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     options.loginRateLimiter,
     options.logoutRateLimiter,
   );
+  registerAccountRoutes(app, registration, {
+    rateLimiter: options.registerRateLimiter,
+  });
   registerArtifactRoutes(app, artifacts);
   registerInstanceRoutes(app, instances, testFailure, { publicUrl });
   registerFailureRoutes(app, failures, diagnosis);

@@ -8,6 +8,7 @@ import type { CreateAppOptions } from "../app.js";
 import { createApprovalService } from "../approvals/index.js";
 import { ArtifactStore } from "../artifacts/store.js";
 import { createAuditService } from "../audit/index.js";
+import { createRegistrationService } from "../auth/registration.js";
 import { createAuthService } from "../auth/service.js";
 import {
   createCaptureEnqueuer,
@@ -24,6 +25,7 @@ import { createInstanceRepository } from "../db/instance-repository.js";
 import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
 import { createPool } from "../db/pool.js";
+import { createRegistrationRepository } from "../db/registration-repository.js";
 import { createReplayRepository } from "../db/replay-repository.js";
 import { createReportsRepository } from "../db/report-repository.js";
 import { createFailuresRepository } from "../db/repositories/failures.js";
@@ -79,6 +81,9 @@ export function composeApiDependencies(
   const pool = createPool(config.databaseUrl);
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
+  const registration = createRegistrationService({
+    repository: createRegistrationRepository(pool),
+  });
   const artifacts = new ArtifactStore({ env });
   const encryption = loadEncryptionConfig(env);
   const instanceRepository = createInstanceRepository(pool);
@@ -161,6 +166,7 @@ export function composeApiDependencies(
   return {
     appOptions: {
       auth,
+      registration,
       artifacts,
       instances,
       capture,

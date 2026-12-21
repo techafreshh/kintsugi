@@ -4,12 +4,15 @@ import type {
   LoginResult,
   LogoutResult,
   MeResult,
+  RegisterInput,
+  RegisterResult,
 } from "./types.js";
 import { clearSessionHint } from "@/features/auth/session-hint";
 
 /** Same-origin auth transport for the browser shell (no React imports). */
 
 const LOGIN_PATH = "/api/auth/login";
+const REGISTER_PATH = "/api/auth/register";
 const ME_PATH = "/api/auth/me";
 const LOGOUT_PATH = "/api/auth/logout";
 const JSON_HEADERS = { accept: "application/json" };
@@ -119,6 +122,87 @@ export async function postLogin(
     ok: false,
     error: "server",
     message: "Sign-in failed on the server. Try again.",
+  };
+}
+
+export async function postRegister(
+  input: RegisterInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<RegisterResult> {
+  const payload: Record<string, unknown> = {
+    email: input.email,
+    password: input.password,
+  };
+  const optionalFields: Array<[string, string | undefined]> = [
+    ["name", input.name],
+    ["tenant_name", input.tenant_name],
+    ["tenant_slug", input.tenant_slug],
+  ];
+  for (const [key, value] of optionalFields) {
+    if (value !== undefined && value.trim() !== "") {
+      payload[key] = value.trim();
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetchFn(REGISTER_PATH, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { ...JSON_HEADERS, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return {
+      ok: false,
+      error: "network",
+      message:
+        "Could not reach the server. Check your connection and try again.",
+    };
+  }
+
+  if (response.status === 201) {
+    const auth = parseAuthContext(await readJson(response));
+    if (auth !== null) return { ok: true, auth };
+    return {
+      ok: false,
+      error: "server",
+      message:
+        "The server returned an unexpected registration response. Try again.",
+    };
+  }
+  if (response.status === 400) {
+    return {
+      ok: false,
+      error: "invalid_request",
+      message: "Check the workspace name, slug, email, and password, then try again.",
+    };
+  }
+  if (response.status === 409) {
+    return {
+      ok: false,
+      error: "tenant_exists",
+      message:
+        "That workspace slug is already taken. Choose another slug and try again.",
+    };
+  }
+  if (response.status === 429) {
+    const wait = retryAfterSeconds(response);
+    const message =
+      wait !== undefined
+        ? `Too many registration attempts. Try again in ${wait} seconds.`
+        : "Too many registration attempts. Wait a moment and try again.";
+    return {
+      ok: false,
+      error: "rate_limited",
+      message,
+      ...(wait !== undefined ? { retryAfterSeconds: wait } : {}),
+    };
+  }
+  return {
+    ok: false,
+    error: "server",
+    message: "Account creation failed on the server. Try again.",
   };
 }
 
