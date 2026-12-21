@@ -85,6 +85,7 @@ to `diagnosed` while the sent-back patch stays terminal.
 | Component | Location | Responsibility |
 |---|---|---|
 | API entrypoint | [apps/server/src/main.ts](../apps/server/src/main.ts) | Compose config + app, serve, signal drain |
+| Unified runtime | `apps/server/src/runtime/`, [src/receiver/runtime.ts](../src/receiver/runtime.ts) | Embedded/external Postgres, migrations + demo seed, in-process API queue + durable worker, single-port `/api`,`/hooks`,`/healthz` dispatch beside legacy routes |
 | Route composition | [apps/server/src/app.ts](../apps/server/src/app.ts) | Register route modules, JSON 404/500 fallbacks |
 | HTTP handlers | `apps/server/src/api/` | Parse/shape HTTP only; auth, validation, domain calls |
 | Domain modules | `apps/server/src/{auth,failures,capture,pipeline,replay,approvals,publish,verify-prod,audit,reports,instances,demo,llm,queue,artifacts,logging,security}/` | Framework-free rules and use cases over injected ports |
@@ -143,9 +144,13 @@ view → diagnose → patch → sandbox verify → deterministic tier (`src/pipe
 `GET /dashboard/feed` and `GET /dashboard/events/:id` detail fragments
 (diagnosis, diff, verification log, agent traces, approve/reject/revert
 buttons). The legacy receiver (`src/receiver/app.ts`, `npm start`) hosts the
-built web export at `/` and keeps `/dashboard` for the legacy UI; the v2 API
-(`apps/server/src/app.ts`) serves only the API routes and `/healthz`. The
-legacy pure modules re-export
+built web export at `/` and keeps `/dashboard` for the legacy UI while
+composing the unified runtime (`apps/server/src/runtime/`, `src/receiver/runtime.ts`):
+Postgres (external when reachable, embedded loopback cluster otherwise),
+migrations, demo seeding, the v2 API queue + durable worker, and one port that
+dispatches `/api/*`, `/hooks/*`, and `/healthz` to the v2 app and everything
+else to the legacy app. The v2 API entrypoint (`apps/server/src/app.ts`) still
+serves only the API routes and `/healthz`. The legacy pure modules re-export
 `packages/core` shims so both paths share sanitization, redaction, diff, and
 patch validation rules. The receiver/CLI entrypoints remain documented in
 [README.md](../README.md).
