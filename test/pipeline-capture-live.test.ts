@@ -50,9 +50,12 @@ import type { MetadataJob } from "../apps/server/src/worker/handlers/types.js";
 import { startWorker, type WorkerHandle } from "../apps/server/src/worker/main.js";
 
 /**
- * Capture pipeline live contract (issue #92): hook → queued capture job →
- * n8n execution/workflow fetch → redacted artifacts + node timeline → failure
- * status `diagnosing`, with duplicate delivery side effects kept single.
+ * Capture pipeline live contract (issues #92/#207): hook → queued capture job
+ * → n8n execution/workflow fetch → redacted artifacts + node timeline →
+ * failure status `diagnosing`, with duplicate delivery side effects kept single.
+ * The foreground worker chains capture → diagnosis → patch planning, so
+ * terminal `diagnosed` fixtures must account for refused patch planning while
+ * non-refused conclusive diagnoses advance to `patched`.
  */
 
 const GITHUB_TOKEN = ["gh", "p_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"].join("");
@@ -116,6 +119,37 @@ function executionFixture(executionId: string, workflowId: string): unknown {
       },
     };
   }
+  if (executionId === "live-worker-429-exec") {
+    return {
+      id: executionId,
+      workflowId,
+      status: "error",
+      data: {
+        resultData: {
+          runData: {
+            "HTTP Request": [
+              {
+                executionStatus: "error",
+                error: { message: "Request failed with status code 429" },
+                data: {
+                  main: [
+                    [
+                      {
+                        json: {
+                          statusCode: 429,
+                          message: "Too Many Requests",
+                        },
+                      },
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    };
+  }
   return {
     id: executionId,
     workflowId,
@@ -145,6 +179,20 @@ function workflowFixture(workflowId: string): unknown {
       id: workflowId,
       name: "Live worker 401 workflow",
       nodes: [{ name: "Map", type: "n8n-nodes-base.httpRequest" }],
+      connections: {},
+    };
+  }
+  if (workflowId === "wf-live-worker-429") {
+    return {
+      id: workflowId,
+      name: "Live worker 429 workflow",
+      nodes: [
+        {
+          name: "HTTP Request",
+          type: "n8n-nodes-base.httpRequest",
+          parameters: { url: "https://api.example.test/orders" },
+        },
+      ],
       connections: {},
     };
   }
@@ -188,9 +236,11 @@ function startN8nStub(): Promise<N8nStub> {
       const workflowId =
         id === "live-worker-401-exec"
           ? "wf-live-worker-401"
-          : id === "live-worker-exec"
-            ? "wf-live-worker"
-            : "wf-live";
+          : id === "live-worker-429-exec"
+            ? "wf-live-worker-429"
+            : id === "live-worker-exec"
+              ? "wf-live-worker"
+              : "wf-live";
       respond(res, 200, executionFixture(id, workflowId));
       return;
     }
@@ -415,6 +465,47 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     return Number(result.rows[0]?.count ?? 0);
   }
 
+  async function failureAuditRows(
+    failureId: string,
+    action?: string,
+  ): Promise<Array<Record<string, unknown>>> {
+    const result = await adminPool!.query(
+      `SELECT action, actor, payload FROM audit_events
+       WHERE tenant_id = $1
+         AND payload->>'failure_id' = $2
+         ${action === undefined ? "" : "AND action = $3"}
+       ORDER BY created_at ASC, id ASC`,
+      action === undefined
+        ? [tenantId, failureId]
+        : [tenantId, failureId, action],
+    );
+    return result.rows;
+  }
+
+  async function patchRows(
+    failureId: string,
+  ): Promise<Array<Record<string, unknown>>> {
+    const result = await adminPool!.query(
+      `SELECT status, risk_level, patch FROM patches
+       WHERE tenant_id = $1 AND failure_id = $2
+       ORDER BY created_at ASC, id ASC`,
+      [tenantId, failureId],
+    );
+    return result.rows;
+  }
+
+  function foregroundWorkerEnv(): NodeJS.ProcessEnv {
+    return {
+      DATABASE_URL: testUrlText,
+      KINTSUGI_ENCRYPTION_KEY: ENCRYPTION_HEX,
+      KINTSUGI_ENCRYPTION_KEY_ID: ENCRYPTION_KEY_ID,
+      KINTSUGI_ARTIFACTS_DIR: artifactsRoot,
+      QUEUE_RETRY_LIMIT: "0",
+      QUEUE_RETRY_DELAY_SECONDS: "0",
+      QUEUE_RETRY_BACKOFF: "false",
+    };
+  }
+
   function captureResolver(): CaptureClientResolver {
     const instanceRepository = createInstanceRepository(applicationPool!);
     return async ({ tenantId: tenant, instanceId: instance }) => {
@@ -595,18 +686,9 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     const postedBody = (await posted.json()) as Record<string, unknown>;
     const failureId = String(postedBody.failure_id);
 
-    const handle: WorkerHandle = await startWorker(
-      {
-        DATABASE_URL: testUrlText,
-        KINTSUGI_ENCRYPTION_KEY: ENCRYPTION_HEX,
-        KINTSUGI_ENCRYPTION_KEY_ID: ENCRYPTION_KEY_ID,
-        KINTSUGI_ARTIFACTS_DIR: artifactsRoot,
-        QUEUE_RETRY_LIMIT: "0",
-        QUEUE_RETRY_DELAY_SECONDS: "0",
-        QUEUE_RETRY_BACKOFF: "false",
-      },
-      { startAttempts: 5 },
-    );
+    const handle: WorkerHandle = await startWorker(foregroundWorkerEnv(), {
+      startAttempts: 5,
+    });
     try {
       const status = await waitFor(async () => {
         const result = await adminPool!.query(
@@ -654,7 +736,7 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     ).toBe(1);
   }, 30_000);
 
-  it("diagnoses a worker-captured HTTP 401 fixture into diagnosed status", async () => {
+  it("keeps a worker-captured HTTP 401 fixture at diagnosed with credentials patch refusal", async () => {
     const executionId = "live-worker-401-exec";
     const workflowId = "wf-live-worker-401";
     const hookBody = JSON.stringify({
@@ -668,18 +750,9 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     const postedBody = (await posted.json()) as Record<string, unknown>;
     const failureId = String(postedBody.failure_id);
 
-    const handle: WorkerHandle = await startWorker(
-      {
-        DATABASE_URL: testUrlText,
-        KINTSUGI_ENCRYPTION_KEY: ENCRYPTION_HEX,
-        KINTSUGI_ENCRYPTION_KEY_ID: ENCRYPTION_KEY_ID,
-        KINTSUGI_ARTIFACTS_DIR: artifactsRoot,
-        QUEUE_RETRY_LIMIT: "0",
-        QUEUE_RETRY_DELAY_SECONDS: "0",
-        QUEUE_RETRY_BACKOFF: "false",
-      },
-      { startAttempts: 5 },
-    );
+    const handle: WorkerHandle = await startWorker(foregroundWorkerEnv(), {
+      startAttempts: 5,
+    });
     try {
       const status = await waitFor(async () => {
         const result = await adminPool!.query(
@@ -696,7 +769,7 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
 
     const detail = await tenantScope(applicationPool!, tenantId).run(async (client) => {
       const failure = await client.query(
-        "SELECT status FROM failures WHERE id = $1",
+        "SELECT status, patch_refusal_reason FROM failures WHERE id = $1",
         [failureId],
       );
       const diagnosis = await client.query(
@@ -709,10 +782,16 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
       );
       return {
         status: String(failure.rows[0]?.status ?? ""),
+        patchRefusalReason:
+          failure.rows[0]?.patch_refusal_reason === null ||
+          failure.rows[0]?.patch_refusal_reason === undefined
+            ? null
+            : String(failure.rows[0]?.patch_refusal_reason),
         diagnosis: diagnosis.rows[0] ?? null,
       };
     });
     expect(detail.status).toBe("diagnosed");
+    expect(detail.patchRefusalReason).toBe("credentials");
     expect(detail.diagnosis).toMatchObject({
       failure_class: "credential_or_permission",
     });
@@ -720,16 +799,117 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     expect(Array.isArray(detail.diagnosis?.evidence)).toBe(true);
     expect(JSON.stringify(detail.diagnosis?.evidence)).toContain("401");
 
+    expect(await patchRows(failureId)).toHaveLength(0);
+    const refusals = await failureAuditRows(failureId, "patch_refused");
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toMatchObject({
+      actor: "patch",
+      payload: expect.objectContaining({
+        failure_id: failureId,
+        reason: "credentials",
+      }),
+    });
+    const transitions = await failureAuditRows(failureId, "status_transition");
     expect(
-      await countRows(
-        `SELECT count(*)::int AS count
-         FROM audit_events
-         WHERE tenant_id = $1
-           AND action = 'status_transition'
-           AND payload->>'failure_id' = $2
-           AND payload->>'stage' = 'diagnosis'`,
-        [tenantId, failureId],
+      transitions.map((row) => (row.payload as Record<string, unknown>).stage),
+    ).toEqual(["capture", "diagnosis"]);
+    expect(
+      transitions.filter(
+        (row) => (row.payload as Record<string, unknown>).stage === "patch",
       ),
-    ).toBe(1);
+    ).toHaveLength(0);
+  }, 30_000);
+
+  it("advances a worker-captured HTTP 429 fixture through patching to patched status", async () => {
+    const executionId = "live-worker-429-exec";
+    const workflowId = "wf-live-worker-429";
+    const hookBody = JSON.stringify({
+      execution_id: executionId,
+      workflow: { id: workflowId },
+      error_message: "Request failed with status code 429",
+      execution: {
+        id: executionId,
+        error: { message: "Request failed with status code 429" },
+      },
+    });
+    const posted = await postHook(hookBody);
+    expect(posted.status).toBe(200);
+    const postedBody = (await posted.json()) as Record<string, unknown>;
+    const failureId = String(postedBody.failure_id);
+
+    const handle: WorkerHandle = await startWorker(foregroundWorkerEnv(), {
+      startAttempts: 5,
+    });
+    try {
+      const status = await waitFor(async () => {
+        const result = await adminPool!.query(
+          "SELECT status FROM failures WHERE id = $1",
+          [failureId],
+        );
+        const value = result.rows[0]?.status;
+        return value === "patched" ? value : null;
+      });
+      expect(status).toBe("patched");
+    } finally {
+      await handle.stop().catch(() => undefined);
+    }
+
+    const detail = await tenantScope(applicationPool!, tenantId).run(async (client) => {
+      const failure = await client.query(
+        "SELECT status, patch_refusal_reason FROM failures WHERE id = $1",
+        [failureId],
+      );
+      const diagnosis = await client.query(
+        `SELECT failure_class, rule_hits
+         FROM diagnoses
+         WHERE failure_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+        [failureId],
+      );
+      return {
+        status: String(failure.rows[0]?.status ?? ""),
+        patchRefusalReason:
+          failure.rows[0]?.patch_refusal_reason === null ||
+          failure.rows[0]?.patch_refusal_reason === undefined
+            ? null
+            : String(failure.rows[0]?.patch_refusal_reason),
+        diagnosis: diagnosis.rows[0] ?? null,
+      };
+    });
+    expect(detail.status).toBe("patched");
+    expect(detail.patchRefusalReason).toBeNull();
+    expect(detail.diagnosis).toMatchObject({ failure_class: "rate_limit" });
+    expect(detail.diagnosis?.rule_hits).toContain("http_429");
+
+    const patches = await patchRows(failureId);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      status: "patch_ready",
+      risk_level: "low",
+    });
+    const patch = patches[0]?.patch as Record<string, unknown> | undefined;
+    expect(patch?.ops).toEqual([
+      expect.objectContaining({
+        op: "set_retry",
+        nodeId: "HTTP Request",
+        retryOnFail: true,
+      }),
+    ]);
+
+    const transitions = await failureAuditRows(failureId, "status_transition");
+    expect(
+      transitions.map((row) => (row.payload as Record<string, unknown>).stage),
+    ).toEqual(["capture", "diagnosis", "patch", "patch"]);
+    const patchTransitions = transitions.filter(
+      (row) => (row.payload as Record<string, unknown>).stage === "patch",
+    );
+    expect(
+      patchTransitions.map((row) => {
+        const payload = row.payload as Record<string, unknown>;
+        return `${String(payload.from)}->${String(payload.to)}`;
+      }),
+    ).toEqual(["diagnosed->patching", "patching->patched"]);
+    expect(await failureAuditRows(failureId, "patch_refused")).toHaveLength(0);
   }, 30_000);
 });
