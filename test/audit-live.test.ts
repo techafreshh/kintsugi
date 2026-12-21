@@ -474,6 +474,7 @@ describeLive("audit chain against live Postgres", () => {
         expect(report.applied).toEqual([
           "0014_audit_chain.sql",
           "0015_tenant_registry_privileges.sql",
+          "0016_tenant_scoped_foreign_keys.sql",
         ]);
       } finally {
         client.release();
