@@ -41,7 +41,7 @@ API, Next.js app). Read this before editing.
 | `src/receiver/web-shell.ts` | Locates the built web export (`KINTSUGI_WEB_ROOT` → `dist/public` → `apps/web/out`) and mounts it at `/` after the API routes; guards `/app` with the shared session/hint cookie contract; the legacy htmx dashboard stays at `/dashboard`. |
 | `runner/` | Standalone customer-side replay runner (issues #99/#235): `main.ts` thin serve/run dispatch; `shutdown.ts` single-flight SIGINT/SIGTERM drain then exit; `cli.ts` one-shot signed-token execution; `server.ts` bounded `GET /healthz` + `POST /jobs`/`/run`/`/replay` with 401/400/413 handling and active-request draining on close; `token.ts` standalone HS256 verifier; `runner.ts` backend selection, job limits, and report orchestration; `job.ts` tolerant job normalization; `config.ts` env/cap resolution; `workflow-transform.ts` credential stripping, authentication-parameter neutralization, captured-payload trigger injection, and loopback proxy URL rewrite; `mock-proxy.ts` + `assets/mock-proxy.cjs` cassette proxy with single-lookup keying, 599 violations, and loopback server; `docker-backend.ts` ephemeral isolated n8n lifecycle with guaranteed cleanup accounting; `execution-output.ts` tolerant n8n runData/proxy output parsing; `local-backend.ts`/`local-nodes.ts` deterministic loopback fallback; `expression-lexer.ts`/`expression-parse.ts`/`expression-runtime.ts`/`expression-methods.ts`/`expression-builtins.ts`/`expression-eval.ts` AST interpreter for the safe expression/Code subset (no host eval/vm/process access); `assertions.ts` assertion evaluation and node-result normalization; `report.ts` report shaping; `command-runner.ts` injectable spawn seam; `Dockerfile` ships Node 22.23.4 + Docker CLI, no host-runtime socket mount. No server imports. |
 | `src/` | Legacy v1 repair engine, CLI, receiver, dashboard, store, notifier, sandbox. Pure modules re-export `packages/core/src/*` via one-line compatibility shims. |
-| `test/`, `e2e/` | Vitest suites (unit + static contract + e2e scenarios). Static contract tests read repo text so they run without external services. |
+| `test/`, `e2e/` | `test/` holds Vitest suites (unit + static contract + legacy e2e scenarios) and static contract tests read repo text so they run without external services. `e2e/` also holds the Playwright vertical-slice suite (`e2e/vertical-slice.spec.ts` + `e2e/fixtures/`: isolated temp Postgres, loopback fake n8n/runner, loopback gateway, real built API/worker/static-export processes, and screenshot helpers writing `e2e/artifacts/screenshots/`). |
 | `docs/`, `DESIGN.md` | `docs/UI_LIBRARY.md` records the UI library ledger; `DESIGN.md` is the visual source of truth. |
 | `.agents/PRDs/` | Product briefs (read-only reference). |
 
@@ -65,7 +65,8 @@ API, Next.js app). Read this before editing.
 ```bash
 npm ci                  # clean install (root workspaces)
 npm run build           # builds shared → core → server → web → runner → legacy tsc
-npm test                # vitest run (unit + static contracts + e2e)
+npm test                # vitest run (unit + static contracts + legacy e2e scenarios)
+npm run e2e             # build + Playwright Chromium + vertical-slice E2E (needs Postgres via DATABASE_URL/POSTGRES_*; writes e2e/artifacts/)
 npx tsc --noEmit        # typecheck whole repo
 npm run migrate         # apply pending Postgres migrations (idempotent)
 npm run demo:seed       # idempotently upsert the public demo tenant/failures (alias: npm run seed:demo)
@@ -101,7 +102,8 @@ Legacy runtime entrypoints stay supported: `node dist/src/receiver/app.js` and
 - Every HTTP contract has a test; static repo contracts are tested by reading
   files (see `test/docker-compose.test.ts`, `test/readme.test.ts`).
 - CI (`.github/workflows/ci.yml`) runs `npm ci`, `npx tsc --noEmit`,
-  `npm run build`, `npx vitest run` — all four must pass.
+  `npm run build`, `npx vitest run`, Playwright Chromium install, and
+  `npm run e2e` — all must pass.
 - Commit lockfile changes with manifest changes. Only commit work inside the
   repo; never edit git config.
 - Never require Node above 22 (engines, Docker tags, docs).
