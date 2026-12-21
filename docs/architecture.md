@@ -17,7 +17,7 @@ module ownership.
  Next.js static web export (apps/web/app → apps/web/features, built to apps/web/out)
    public: /  /docs  /demo  /bench  /login
    authenticated: /app  /app/failures/:id  /app/instances  /app/approvals
-                  /app/audit  /app/reports  /settings
+                  /app/audit  /app/reports  /reports  /settings
         │  /api/*  /hooks/*  /api/auth/*
         ▼
  v2 API (apps/server/src/main.ts → app.ts → api/* route handlers)

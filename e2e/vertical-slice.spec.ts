@@ -717,6 +717,47 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     );
   });
 
+  await test.step("weekly reports screen", async () => {
+    const reportResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url() === `${state.baseUrl}/api/reports/weekly` &&
+        response.request().method() === "GET",
+    );
+    await page.goto(`${state.baseUrl}/reports/`, {
+      waitUntil: "domcontentloaded",
+    });
+    const reportResponse = await reportResponsePromise;
+    expect(reportResponse.status(), "GET /api/reports/weekly").toBe(200);
+
+    await expect(
+      page.getByRole("heading", { name: "Reports", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Weekly report summary" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("table", { name: "Weekly breakdown" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Download CSV", exact: true }),
+    ).toBeEnabled();
+
+    const csvResponse = await page.request.get(
+      `${state.baseUrl}/api/reports/weekly.csv`,
+    );
+    expect(csvResponse.status(), "GET /api/reports/weekly.csv").toBe(200);
+    expect(csvResponse.headers()["content-type"] ?? "").toContain(
+      "text/csv",
+    );
+    expect(csvResponse.headers()["content-disposition"] ?? "").toContain(
+      'filename="weekly-report.csv"',
+    );
+    const csvText = await csvResponse.text();
+    expect(csvText.split("\n")[0]).toBe(
+      "week,failures,fix_rate,mttr_minutes",
+    );
+  });
+
   await test.step("screenshots and loopback-only network audit", async () => {
     for (const key of Object.keys(SCREENSHOT_FILES) as Array<
       keyof typeof SCREENSHOT_FILES

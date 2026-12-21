@@ -179,6 +179,7 @@ describe("acceptance walk contract", () => {
       "test/cli-fix.test.ts",
       "test/audit-chain.test.ts",
       "test/reports-api.test.ts",
+      "test/reports-runtime-contract.test.ts",
       "test/web-demo-ui.test.ts",
       "test/eval-harness.test.ts",
       "test/deployment-ops.test.ts",
@@ -248,6 +249,7 @@ describe("architecture document contract", () => {
       "/app/approvals": "apps/web/app/(app)/app/approvals/page.tsx",
       "/app/audit": "apps/web/app/(app)/app/audit/page.tsx",
       "/app/reports": "apps/web/app/(app)/app/reports/page.tsx",
+      "/reports": "apps/web/app/(app)/reports/page.tsx",
       "/settings": "apps/web/app/(app)/settings/page.tsx",
     };
     for (const [route, file] of Object.entries(routes)) {
