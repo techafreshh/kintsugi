@@ -36,6 +36,7 @@
     "test",
     "e2e",
     "apps/server/src",
+    "eval/src",
     "packages/shared/src",
     "packages/core/src",
     "vitest.config.ts",

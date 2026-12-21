@@ -1,0 +1,5 @@
+{
+  "version": "v1",
+  "threshold": 0.9,
+  "description": "Golden eval dataset v1: deterministic diagnosis, patch planning, and local replay fixtures for common n8n failure classes."
+}

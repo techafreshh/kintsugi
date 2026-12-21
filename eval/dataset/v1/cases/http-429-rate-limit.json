@@ -1,0 +1,135 @@
+{
+  "version": "v1",
+  "id": "http-429-rate-limit",
+  "title": "HTTP 429 rate limit on invoice fetch is retried",
+  "fixture": {
+    "execution": {
+      "id": "exec-113-429",
+      "data": {
+        "resultData": {
+          "lastNodeExecuted": "Fetch Invoice",
+          "runData": {
+            "Webhook": [
+              {
+                "executionStatus": "success",
+                "data": {
+                  "main": [
+                    [{ "json": { "invoiceId": "inv-1" } }]
+                  ]
+                }
+              }
+            ],
+            "Fetch Invoice": [
+              {
+                "executionStatus": "error",
+                "error": {
+                  "message": "Request failed with status code 429",
+                  "httpCode": 429,
+                  "statusCode": 429
+                },
+                "data": { "main": [[]] }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "payload": { "invoiceId": "inv-1" },
+    "errorMessage": "Request failed with status code 429",
+    "failingNode": "Fetch Invoice",
+    "workflow": {
+      "id": "wf-eval-rate-limit",
+      "name": "Invoice Sync",
+      "nodes": [
+        {
+          "id": "webhook-1",
+          "name": "Webhook",
+          "type": "n8n-nodes-base.webhook",
+          "typeVersion": 2,
+          "position": [0, 0],
+          "parameters": { "path": "invoice", "httpMethod": "POST" }
+        },
+        {
+          "id": "fetch-invoice-1",
+          "name": "Fetch Invoice",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [220, 0],
+          "parameters": {
+            "method": "POST",
+            "url": "https://api.example.test/invoices",
+            "sendBody": true,
+            "jsonBody": { "invoiceId": "={{ $json.invoiceId }}" }
+          }
+        },
+        {
+          "id": "normalize-1",
+          "name": "Normalize",
+          "type": "n8n-nodes-base.set",
+          "typeVersion": 3.4,
+          "position": [440, 0],
+          "parameters": {
+            "assignments": {
+              "assignments": [
+                {
+                  "id": "invoice_id",
+                  "name": "invoice_id",
+                  "value": "={{ $json.invoiceId }}",
+                  "type": "string"
+                },
+                {
+                  "id": "status",
+                  "name": "status",
+                  "value": "={{ $json.status }}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "connections": {
+        "Webhook": {
+          "main": [[{ "node": "Fetch Invoice", "type": "main", "index": 0 }]]
+        },
+        "Fetch Invoice": {
+          "main": [[{ "node": "Normalize", "type": "main", "index": 0 }]]
+        }
+      }
+    },
+    "cassette": [
+      {
+        "request": {
+          "method": "POST",
+          "url": "https://api.example.test/invoices",
+          "body": { "invoiceId": "inv-1" }
+        },
+        "response": {
+          "status": 200,
+          "headers": { "content-type": "application/json" },
+          "body": { "invoiceId": "inv-1", "status": "paid" }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "failure_class": "rate_limit",
+    "patch_valid": true,
+    "allowed_patch_ops": ["set_retry"],
+    "replay_outcome": "passed",
+    "assertions_passed": true
+  },
+  "replay_assertions": [
+    { "name": "failing_node_succeeds" },
+    { "name": "zero_live_outbound_calls" },
+    {
+      "name": "expected_downstream_call_counts",
+      "expected": { "POST:https://api.example.test/invoices": 1 }
+    },
+    {
+      "name": "output_shape",
+      "expected": [{ "invoice_id": "inv-1", "status": "paid" }]
+    },
+    { "name": "timeout", "expected": 10000 }
+  ]
+}
