@@ -284,11 +284,7 @@ export function createRunnerHttpServer(
             suppliedJob = parsedBody;
           }
         }
-        const token =
-          authHeaderToken ??
-          bodyToken ??
-          parsedUrl.searchParams.get("token") ??
-          parsedUrl.searchParams.get("jobToken");
+        const token = authHeaderToken ?? bodyToken;
         if (token === null || token.trim() === "") {
           sendJson(response, 401, {
             error: "unauthorized",
