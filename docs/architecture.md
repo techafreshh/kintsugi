@@ -88,9 +88,10 @@ sent-back patch stays terminal.
 | Component | Location | Responsibility |
 |---|---|---|
 | API entrypoint | [apps/server/src/main.ts](../apps/server/src/main.ts) | Compose config + app, serve, signal drain |
-| Unified runtime | `apps/server/src/runtime/`, [src/receiver/runtime.ts](../src/receiver/runtime.ts) | Embedded/external Postgres, migrations + demo seed, in-process API queue + durable worker, single-port `/api`,`/hooks`,`/healthz` dispatch beside legacy routes |
+| Unified runtime | `apps/server/src/runtime/`, [src/receiver/runtime.ts](../src/receiver/runtime.ts) | Embedded/external Postgres, migrations + demo seed, in-process API queue + durable worker, single-port `/api`,`/hooks`,`/healthz`,`/metrics` dispatch beside legacy routes |
 | Route composition | [apps/server/src/app.ts](../apps/server/src/app.ts) | Register route modules, JSON 404/500 fallbacks |
-| HTTP handlers | `apps/server/src/api/` | Parse/shape HTTP only; auth, validation, domain calls |
+| HTTP handlers | `apps/server/src/api/` | Parse/shape HTTP only; auth, validation, domain calls (including public `GET /metrics` and request/response counters) |
+| Metrics registry | `apps/server/src/metrics/` | Framework-free in-process Prometheus counters and deterministic text rendering |
 | Domain modules | `apps/server/src/{auth,failures,capture,pipeline,replay,approvals,publish,verify-prod,audit,reports,instances,demo,llm,queue,artifacts,logging,security}/` | Framework-free rules and use cases over injected ports |
 | SQL and migrations | `apps/server/src/db/`, `apps/server/migrations/` | `pg` access, `tenantScope` RLS transactions, ordered DDL |
 | Worker | [apps/server/src/worker/main.ts](../apps/server/src/worker/main.ts), `worker/handlers/` | Consume durable queues and run pipeline stages |
@@ -151,9 +152,9 @@ built web export at `/` and keeps `/dashboard` for the legacy UI while
 composing the unified runtime (`apps/server/src/runtime/`, `src/receiver/runtime.ts`):
 Postgres (external when reachable, embedded loopback cluster otherwise),
 migrations, demo seeding, the v2 API queue + durable worker, and one port that
-dispatches `/api/*`, `/hooks/*`, and `/healthz` to the v2 app and everything
-else to the legacy app. The v2 API entrypoint (`apps/server/src/app.ts`) still
-serves only the API routes and `/healthz`. The legacy pure modules re-export
+dispatches `/api/*`, `/hooks/*`, `/healthz`, and `/metrics` to the v2 app and
+everything else to the legacy app. The v2 API entrypoint (`apps/server/src/app.ts`)
+still serves only the API routes, `/healthz`, and `/metrics`. The legacy pure modules re-export
 `packages/core` shims so both paths share sanitization, redaction, diff, and
 patch validation rules. The receiver/CLI entrypoints remain documented in
 [README.md](../README.md).

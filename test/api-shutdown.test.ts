@@ -331,6 +331,14 @@ describe("API entrypoint signal draining", () => {
     });
     try {
       await waitForHealthy(spawned, port);
+      const metrics = await fetch(`http://127.0.0.1:${port}/metrics`);
+      expect(metrics.status).toBe(200);
+      expect(metrics.headers.get("content-type")).toBe(
+        "text/plain; version=0.0.4; charset=utf-8",
+      );
+      expect(await metrics.text()).toContain(
+        "# TYPE kintsugi_http_requests_total counter",
+      );
       const result = await stopWithSignal(spawned, "SIGTERM", 8000);
       expect(result.code).toBe(0);
       expect(result.signal).toBeNull();

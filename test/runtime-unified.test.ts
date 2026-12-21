@@ -227,6 +227,40 @@ describe("unified receiver runtime", () => {
     try {
       await waitForHealthy(spawned, port);
 
+      const firstMetrics = await fetch(`${base}/metrics`);
+      expect(firstMetrics.status).toBe(200);
+      expect(firstMetrics.headers.get("content-type")).toBe(
+        "text/plain; version=0.0.4; charset=utf-8",
+      );
+      const firstMetricsBody = await firstMetrics.text();
+      expect(firstMetricsBody).toContain(
+        "# TYPE kintsugi_http_requests_total counter",
+      );
+      const requestSample = 'kintsugi_http_requests_total{method="GET"}';
+      const firstRequestCount = Number(
+        firstMetricsBody
+          .split("\n")
+          .find((line) => line.startsWith(`${requestSample} `))
+          ?.slice(requestSample.length + 1),
+      );
+      expect(Number.isFinite(firstRequestCount)).toBe(true);
+
+      const healthAfterMetrics = await fetch(`${base}/healthz`);
+      expect(healthAfterMetrics.status).toBe(200);
+      const secondMetrics = await fetch(`${base}/metrics`);
+      expect(secondMetrics.status).toBe(200);
+      const secondMetricsBody = await secondMetrics.text();
+      const secondRequestCount = Number(
+        secondMetricsBody
+          .split("\n")
+          .find((line) => line.startsWith(`${requestSample} `))
+          ?.slice(requestSample.length + 1),
+      );
+      expect(secondRequestCount).toBeGreaterThan(firstRequestCount);
+      expect(secondMetricsBody).toContain(
+        'kintsugi_http_responses_total{status="200"}',
+      );
+
       const demoResponse = await fetch(`${base}/api/demo`);
       expect(demoResponse.status).toBe(200);
       const demo = (await demoResponse.json()) as {

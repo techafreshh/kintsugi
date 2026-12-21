@@ -1,11 +1,12 @@
 /**
  * Unified receiver runtime (issue #339): boots Postgres (external or embedded),
  * applies migrations + optional demo seed, starts the v2 API queue and durable
- * worker in-process, and serves the v2 API/health/hooks routes alongside the
- * injected legacy receiver app on one port.
+ * worker in-process, and serves the v2 API/health/metrics/hooks routes alongside
+ * the injected legacy receiver app on one port.
  */
 import { randomBytes } from "node:crypto";
 import { serve } from "@hono/node-server";
+import { METRICS_PATH } from "@kintsugi/shared";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../app.js";
 import { loadServerConfig } from "../config.js";
@@ -46,6 +47,7 @@ function errorMessage(error: unknown): string {
 export function isV2Path(path: string): boolean {
   return (
     path === "/healthz" ||
+    path === METRICS_PATH ||
     path === "/api" ||
     path.startsWith("/api/") ||
     path.startsWith("/hooks/")

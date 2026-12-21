@@ -185,6 +185,18 @@ async function startFakeApi(): Promise<FakeApi> {
         res.end(JSON.stringify({ ok: true, echo: JSON.parse(body || "{}") }));
         return;
       }
+      if (pathname === "/metrics" && req.method === "GET") {
+        res.writeHead(200, {
+          "content-type": "text/plain; version=0.0.4; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end(
+          '# HELP kintsugi_http_requests_total Total HTTP requests received by the Kintsugi API.\n' +
+            "# TYPE kintsugi_http_requests_total counter\n" +
+            'kintsugi_http_requests_total{method="GET"} 1\n',
+        );
+        return;
+      }
       if (pathname === "/api/custom-csp") {
         res.writeHead(200, {
           "content-type": "application/json; charset=utf-8",
@@ -273,8 +285,9 @@ describe("api proxy target and path helpers", () => {
     ).toBe("http://api-env:8080");
   });
 
-  it("matches only exact or slash-delimited /api and /hooks paths", () => {
+  it("matches exact /metrics plus exact or slash-delimited /api and /hooks paths", () => {
     for (const path of [
+      "/metrics",
       "/api",
       "/api/",
       "/api/demo",
@@ -296,6 +309,8 @@ describe("api proxy target and path helpers", () => {
       "/hooksx",
       "/hook",
       "/hooks-token",
+      "/metrics/",
+      "/metricsx",
     ]) {
       expect(apiProxy.isApiProxyPath(path), path).toBe(false);
     }
@@ -396,6 +411,25 @@ describe("standalone export server API proxy", () => {
     expect(hookReq?.headers["x-kintsugi-secret"]).toBe("hook-secret");
 
     expect(cspReq).toMatchObject({ method: "GET", url: "/api/custom-csp" });
+  });
+
+  it("proxies /metrics to the API with Prometheus text and content type", async () => {
+    const api = await startFakeApi();
+    const fixture = makeExportFixture();
+    const { port } = await startWebServer({ fixture, apiUrl: api.url });
+    const webOrigin = `http://127.0.0.1:${port}`;
+
+    const metrics = await fetch(`${webOrigin}/metrics`);
+    expect(metrics.status).toBe(200);
+    expect(metrics.headers.get("content-type")).toBe(
+      "text/plain; version=0.0.4; charset=utf-8",
+    );
+    expect(metrics.headers.get("cache-control")).toBe("no-store");
+    expect(await metrics.text()).toContain(
+      'kintsugi_http_requests_total{method="GET"} 1',
+    );
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]).toMatchObject({ method: "GET", url: "/metrics" });
   });
 
   it("keeps /healthz, static pages, and near-prefix paths local", async () => {
