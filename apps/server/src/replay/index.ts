@@ -1,4 +1,5 @@
 /** Public replay domain barrel (issue #97). */
+export { resolveFailingNode, type FailingNodeSources } from "./failing-node.js";
 export {
   REPLAY_STRATEGIES,
   isReplayStrategy,

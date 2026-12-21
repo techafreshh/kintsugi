@@ -79,6 +79,7 @@ export interface ReplayStrategyInput {
   cassette?: unknown;
   limits?: unknown;
   failurePayload?: unknown;
+  failureTimeline?: unknown;
   payloadObjectKey?: string | null;
   executionObjectKey?: string | null;
   workflowObjectKey?: string | null;

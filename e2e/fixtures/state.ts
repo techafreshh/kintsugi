@@ -72,6 +72,7 @@ export interface FakeRunnerSnapshot {
     patchId: string | null;
     tenantId: string | null;
     runnerType: string | null;
+    failingNode: string | null;
     tokenVerified: boolean;
     receivedAt: string;
   }>;

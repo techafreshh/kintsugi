@@ -20,6 +20,33 @@ describe("runner report assertions", () => {
     expect(report.failedAssertions).toEqual([]);
   });
 
+  it("targets the forwarded failingNode instead of requiring every node to succeed", () => {
+    const nodeResults = [
+      { name: "HTTP", status: "success" },
+      { name: "Notify", status: "error", error: "boom" },
+    ];
+    const targeted = buildRunnerReport({
+      assertions: [{ name: "failing_node_succeeds" }],
+      nodeResults,
+      failingNode: "HTTP",
+      durationMs: 10,
+    });
+    expect(targeted.outcome).toBe("passed");
+    expect(
+      (targeted.assertions as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({ name: "failing_node_succeeds", passed: true });
+
+    const degraded = buildRunnerReport({
+      assertions: [{ name: "failing_node_succeeds" }],
+      nodeResults,
+      durationMs: 10,
+    });
+    expect(degraded.outcome).toBe("failed");
+    expect(
+      (degraded.assertions as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({ name: "failing_node_succeeds", passed: false });
+  });
+
   it("reports a failed outcome when workflow or node execution fails", () => {
     const report = buildRunnerReport({
       nodeResults: [{ name: "HTTP", status: "error", error: "boom" }],
