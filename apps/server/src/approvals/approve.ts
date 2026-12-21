@@ -40,7 +40,35 @@ const FAILURE_APPROVE_BLOCKED = new Set([
   "rolled_back",
 ]);
 
-export async function approvePatch(
+const approvePatchInFlight = new Map<string, Promise<ApprovalApproveOutcome>>();
+
+function approvePatchInFlightKey(input: ApprovalServiceInput): string {
+  return `${input.tenantId}\u0000${input.patchId}`;
+}
+
+/**
+ * Coalesces concurrent approve requests for the same tenant and patch so only
+ * one workflow read, snapshot capture, and publish sequence runs; the entry
+ * clears on settle so sequential retries keep their normal semantics.
+ */
+export function approvePatch(
+  runtime: ApprovalRuntime,
+  input: ApprovalServiceInput,
+): Promise<ApprovalApproveOutcome> {
+  const key = approvePatchInFlightKey(input);
+  const existing = approvePatchInFlight.get(key);
+  if (existing !== undefined) return existing;
+  let promise: Promise<ApprovalApproveOutcome>;
+  promise = executeApprovePatch(runtime, input).finally(() => {
+    if (approvePatchInFlight.get(key) === promise) {
+      approvePatchInFlight.delete(key);
+    }
+  });
+  approvePatchInFlight.set(key, promise);
+  return promise;
+}
+
+async function executeApprovePatch(
   runtime: ApprovalRuntime,
   input: ApprovalServiceInput,
 ): Promise<ApprovalApproveOutcome> {

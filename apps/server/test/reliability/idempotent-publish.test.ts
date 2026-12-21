@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApprovalService } from "../../src/approvals/index.js";
+import {
+  createApprovalService,
+  snapshotArtifactKey,
+} from "../../src/approvals/index.js";
 import { resolveDatabaseUrl } from "../../src/config.js";
 import { createApprovalRepository } from "../../src/db/approval-repository.js";
 import { createInstanceRepository } from "../../src/db/instance-repository.js";
@@ -103,7 +106,6 @@ describeLive("idempotent publish against live Postgres and fake n8n", () => {
 
   it("coalesces concurrent same-approval approve requests into one effective publish", async () => {
     const s = stack!;
-    const seed = await seedApprovalCandidate("concurrent");
     const repository = createApprovalRepository(s.appPool);
     const service = createApprovalService({
       repository,
@@ -123,103 +125,119 @@ describeLive("idempotent publish against live Postgres and fake n8n", () => {
       maxPolls: 20,
     });
 
-    const before = s.fakeN8n.snapshot();
-    const outcomes = await Promise.all([
-      service.approve({
-        tenantId: s.tenantId,
-        patchId: seed.patchId,
-        actor: "owner-1",
-      }),
-      service.approve({
-        tenantId: s.tenantId,
-        patchId: seed.patchId,
-        actor: "owner-1",
-      }),
-    ]);
-    expect(outcomes.map((outcome) => outcome.status)).toEqual([
-      "published",
-      "published",
-    ]);
-    const publishedOutcome = outcomes.find(
-      (outcome) => outcome.status === "published",
-    );
-    expect(publishedOutcome).toBeDefined();
-    if (publishedOutcome?.status !== "published") return;
+    // Repeat the race to pin the snapshot capture against the publish PUT.
+    for (let run = 0; run < 3; run += 1) {
+      const seed = await seedApprovalCandidate(`concurrent-${run}`);
+      const before = s.fakeN8n.snapshot();
+      const expectedSnapshotVersion = before.currentVersionId;
+      const outcomes = await Promise.all([
+        service.approve({
+          tenantId: s.tenantId,
+          patchId: seed.patchId,
+          actor: "owner-1",
+        }),
+        service.approve({
+          tenantId: s.tenantId,
+          patchId: seed.patchId,
+          actor: "owner-1",
+        }),
+      ]);
+      expect(outcomes.map((outcome) => outcome.status)).toEqual([
+        "published",
+        "published",
+      ]);
+      const publishedOutcome = outcomes.find(
+        (outcome) => outcome.status === "published",
+      );
+      expect(publishedOutcome).toBeDefined();
+      if (publishedOutcome?.status !== "published") return;
 
-    const after = s.fakeN8n.snapshot();
-    expect(after.effectivePublishes - before.effectivePublishes).toBe(1);
-    const published = after.requests.slice(before.requests.length);
-    const publishCalls = published.filter(
-      (request) =>
-        request.method === "POST" && request.path.endsWith("/publish"),
-    );
-    expect(publishCalls.length).toBeGreaterThanOrEqual(1);
-    for (const call of publishCalls) {
-      expect(call.idempotencyKey).toBe(
+      const after = s.fakeN8n.snapshot();
+      expect(after.effectivePublishes - before.effectivePublishes).toBe(1);
+      expect(after.workflowUpdates - before.workflowUpdates).toBe(1);
+      const published = after.requests.slice(before.requests.length);
+      const publishCalls = published.filter(
+        (request) =>
+          request.method === "POST" && request.path.endsWith("/publish"),
+      );
+      expect(publishCalls).toHaveLength(1);
+      expect(publishCalls[0]?.idempotencyKey).toBe(
         `approve-${seed.patchId}:publish`,
       );
-    }
-    const updateCalls = published.filter(
-      (request) => request.method === "PUT",
-    );
-    expect(updateCalls.length).toBeGreaterThanOrEqual(1);
-    for (const call of updateCalls) {
-      expect(call.idempotencyKey).toBe(`approve-${seed.patchId}:update`);
-    }
+      const updateCalls = published.filter(
+        (request) => request.method === "PUT",
+      );
+      expect(updateCalls).toHaveLength(1);
+      expect(updateCalls[0]?.idempotencyKey).toBe(
+        `approve-${seed.patchId}:update`,
+      );
 
-    const state = await tenantScope(s.appPool, s.tenantId).run(
-      async (client) => {
-        const patch = await client.query(
-          `SELECT status, published_version_id, snapshot_version_id
-           FROM patches
-           WHERE id = $1`,
-          [seed.patchId],
-        );
-        const failure = await client.query(
-          `SELECT status FROM failures WHERE id = $1`,
-          [seed.failureId],
-        );
-        const approval = await client.query(
-          `SELECT status FROM approvals WHERE patch_id = $1`,
-          [seed.patchId],
-        );
-        const audits = await client.query(
-          `SELECT action, payload FROM audit_events
-           WHERE payload->>'patch_id' = $1
-           ORDER BY created_at ASC, id ASC`,
-          [seed.patchId],
-        );
-        return {
-          patch: patch.rows[0],
-          failure: failure.rows[0],
-          approval: approval.rows[0],
-          audits: audits.rows,
-        };
-      },
-    );
-    expect(state.patch).toMatchObject({
-      status: "published",
-      snapshot_version_id: "v1",
-      published_version_id: publishedOutcome.publish.publishedVersionId,
-    });
-    expect(state.failure).toMatchObject({ status: "published" });
-    expect(state.approval).toMatchObject({ status: "published" });
-    const publishAudits = state.audits.filter(
-      (row) => String(row.action) === "publish",
-    );
-    expect(publishAudits).toHaveLength(1);
-    expect(publishAudits[0]?.payload).toMatchObject({
-      patch_id: seed.patchId,
-      to: "published",
-      stage: "approval",
-      publication_status: "published",
-    });
+      const state = await tenantScope(s.appPool, s.tenantId).run(
+        async (client) => {
+          const patch = await client.query(
+            `SELECT status, published_version_id, snapshot_version_id
+             FROM patches
+             WHERE id = $1`,
+            [seed.patchId],
+          );
+          const failure = await client.query(
+            `SELECT status FROM failures WHERE id = $1`,
+            [seed.failureId],
+          );
+          const approval = await client.query(
+            `SELECT status FROM approvals WHERE patch_id = $1`,
+            [seed.patchId],
+          );
+          const audits = await client.query(
+            `SELECT action, payload FROM audit_events
+             WHERE payload->>'patch_id' = $1
+             ORDER BY created_at ASC, id ASC`,
+            [seed.patchId],
+          );
+          return {
+            patch: patch.rows[0],
+            failure: failure.rows[0],
+            approval: approval.rows[0],
+            audits: audits.rows,
+          };
+        },
+      );
+      expect(state.patch).toMatchObject({
+        status: "published",
+        snapshot_version_id: expectedSnapshotVersion,
+        published_version_id: publishedOutcome.publish.publishedVersionId,
+      });
+      expect(state.failure).toMatchObject({ status: "published" });
+      expect(state.approval).toMatchObject({ status: "published" });
+      const approveAudits = state.audits.filter(
+        (row) => String(row.action) === "approve",
+      );
+      expect(approveAudits).toHaveLength(1);
+      const publishAudits = state.audits.filter(
+        (row) => String(row.action) === "publish",
+      );
+      expect(publishAudits).toHaveLength(1);
+      expect(publishAudits[0]?.payload).toMatchObject({
+        patch_id: seed.patchId,
+        to: "published",
+        stage: "approval",
+        publication_status: "published",
+      });
 
-    const snapshotIds = s.artifacts
-      .list(s.tenantId)
-      .map((item) => item.id)
-      .filter((id) => id === `snapshot-${seed.patchId}`);
-    expect(snapshotIds).toHaveLength(1);
+      const snapshotIds = s.artifacts
+        .list(s.tenantId)
+        .map((item) => item.id)
+        .filter((id) => id === `snapshot-${seed.patchId}`);
+      expect(snapshotIds).toHaveLength(1);
+      const snapshotRaw = s.artifacts.read(
+        snapshotArtifactKey(s.tenantId, seed.patchId),
+      );
+      expect(snapshotRaw).not.toBeNull();
+      const snapshotDocument = JSON.parse(
+        snapshotRaw?.toString("utf8") ?? "{}",
+      ) as Record<string, unknown>;
+      expect(snapshotDocument.version_id).toBe(expectedSnapshotVersion);
+    }
   }, 60_000);
 
   it("reuses the fake n8n idempotency cache for sequential same-key publish retries", async () => {
@@ -258,6 +276,7 @@ describeLive("idempotent publish against live Postgres and fake n8n", () => {
 
     const after = s.fakeN8n.snapshot();
     expect(after.effectivePublishes - before.effectivePublishes).toBe(1);
+    expect(after.workflowUpdates - before.workflowUpdates).toBe(1);
     expect(after.publishCacheHits - before.publishCacheHits).toBeGreaterThanOrEqual(
       1,
     );

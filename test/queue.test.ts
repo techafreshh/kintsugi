@@ -162,6 +162,28 @@ describe("queue contracts", () => {
       superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
       monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
     });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: "1209601",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "86401",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "90000",
+      }),
+    ).toEqual({
+      expireInSeconds: DEFAULT_EXPIRE_IN_SECONDS,
+      superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
+    });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: "1209600",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "86400",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "86400",
+      }),
+    ).toEqual({
+      expireInSeconds: 1209600,
+      superviseIntervalSeconds: 86400,
+      monitorIntervalSeconds: 86400,
+    });
   });
 
   it("defines the dead-letter queue first and wires skeleton, capture, replay, and verify-prod retry settings", () => {

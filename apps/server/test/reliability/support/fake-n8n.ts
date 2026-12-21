@@ -234,6 +234,7 @@ export async function startFakeN8n(
   const holdWaiters: Array<(executionId: string) => void> = [];
   const versions = new Map<string, UnknownRecord>();
   const publishCache = new Map<string, Promise<CachedResponse>>();
+  const updateCache = new Map<string, Promise<CachedResponse>>();
 
   let effectivePublishes = 0;
   let publishRequests = 0;
@@ -424,20 +425,33 @@ export async function startFakeN8n(
           respond(res, body.status, { message: "invalid body" });
           return;
         }
-        workflowUpdates += 1;
-        versionCounter += 1;
-        currentVersionId = `v${versionCounter}`;
-        liveWorkflow = {
-          ...liveWorkflow,
-          ...body.value,
-          id: workflowId,
-          versionId: currentVersionId,
-          activeVersionId,
-          versionCounter,
-          updatedAt: new Date().toISOString(),
-        };
-        versions.set(currentVersionId, liveWorkflow);
-        respond(res, 200, currentWorkflow());
+        const updateKey = headerString(req, "idempotency-key");
+        const cachedUpdate =
+          updateKey === null ? undefined : updateCache.get(updateKey);
+        if (cachedUpdate !== undefined) {
+          const outcome = await cachedUpdate;
+          respond(res, outcome.status, outcome.body);
+          return;
+        }
+        const pendingUpdate = (async (): Promise<CachedResponse> => {
+          workflowUpdates += 1;
+          versionCounter += 1;
+          currentVersionId = `v${versionCounter}`;
+          liveWorkflow = {
+            ...liveWorkflow,
+            ...body.value,
+            id: workflowId,
+            versionId: currentVersionId,
+            activeVersionId,
+            versionCounter,
+            updatedAt: new Date().toISOString(),
+          };
+          versions.set(currentVersionId, liveWorkflow);
+          return { status: 200, body: currentWorkflow() };
+        })();
+        if (updateKey !== null) updateCache.set(updateKey, pendingUpdate);
+        const outcome = await pendingUpdate;
+        respond(res, outcome.status, outcome.body);
         return;
       }
     }

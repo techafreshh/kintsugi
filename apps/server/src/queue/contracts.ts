@@ -16,6 +16,9 @@ export const DEFAULT_RETRY_BACKOFF = true;
 export const DEFAULT_EXPIRE_IN_SECONDS = 900;
 export const DEFAULT_SUPERVISE_INTERVAL_SECONDS = 60;
 export const DEFAULT_MONITOR_INTERVAL_SECONDS = 60;
+// pg-boss constructor/queue assertions reject values outside these bounds.
+const MAX_EXPIRE_IN_SECONDS = 14 * 24 * 60 * 60;
+const MAX_INTERVAL_SECONDS = 24 * 60 * 60;
 
 export interface QueueSettings {
   retryLimit: number;
@@ -147,11 +150,17 @@ function parseNonNegativeInt(value: string | undefined, fallback: number): numbe
   return parsed;
 }
 
-function parsePositiveInt(value: string | undefined, fallback: number): number {
+function parsePositiveInt(
+  value: string | undefined,
+  fallback: number,
+  max: number,
+): number {
   const trimmed = value?.trim();
   if (trimmed === undefined || trimmed === "") return fallback;
   const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) return fallback;
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    return fallback;
+  }
   return parsed;
 }
 
@@ -199,14 +208,17 @@ export function loadQueueRuntimeSettings(
     expireInSeconds: parsePositiveInt(
       env.QUEUE_EXPIRE_SECONDS,
       DEFAULT_EXPIRE_IN_SECONDS,
+      MAX_EXPIRE_IN_SECONDS,
     ),
     superviseIntervalSeconds: parsePositiveInt(
       env.QUEUE_SUPERVISE_INTERVAL_SECONDS,
       DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      MAX_INTERVAL_SECONDS,
     ),
     monitorIntervalSeconds: parsePositiveInt(
       env.QUEUE_MONITOR_INTERVAL_SECONDS,
       DEFAULT_MONITOR_INTERVAL_SECONDS,
+      MAX_INTERVAL_SECONDS,
     ),
   };
 }
