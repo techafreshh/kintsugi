@@ -1,7 +1,8 @@
 /**
  * Auth persistence (issue #86). All user/session SQL lives here and runs
  * through `tenantScope` so forced RLS isolates each tenant; only the
- * unscoped `tenants` registry is read directly for tenant discovery.
+ * unscoped `tenants` registry is read through the granted lookup functions for
+ * tenant discovery.
  */
 import type {
   AuthRepository,
