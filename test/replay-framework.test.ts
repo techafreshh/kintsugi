@@ -296,6 +296,9 @@ describe("replay domain contracts", () => {
     expect(deriveReplayOutcome({ error: "boom", outcome: "passed" })).toBe("error");
     expect(deriveReplayOutcome({ outcome: "failed" })).toBe("failed");
     expect(deriveReplayOutcome({ outcome: "passed" })).toBe("passed");
+    expect(deriveReplayOutcome({ violations: 1 })).toBe("failed");
+    expect(deriveReplayOutcome({ outcome: "passed", violations: 1 })).toBe("failed");
+    expect(deriveReplayOutcome({ error: "boom", violations: 2 })).toBe("error");
     expect(
       deriveReplayOutcome({
         outcome: "failed",
@@ -303,6 +306,11 @@ describe("replay domain contracts", () => {
         violations: 2,
       }),
     ).toBe("failed");
+
+    const violationReport = buildReplayReport({ mockedCalls: 1, violations: 1 });
+    expect(violationReport.outcome).toBe("failed");
+    expect(violationReport.mockedCalls).toBe(1);
+    expect(violationReport.violations).toBe(1);
 
     const report = buildReplayReport(
       {
@@ -316,7 +324,7 @@ describe("replay domain contracts", () => {
       { logsObjectKey: `tenant/${TENANT_A}/replay-1` },
     );
     expect(report).toMatchObject({
-      outcome: "passed",
+      outcome: "failed",
       mockedCalls: 3,
       mocked_calls: 3,
       violations: 1,
@@ -638,7 +646,7 @@ describe("replay service", () => {
         { name: "zero_live_outbound_calls", passed: true },
       ],
       mocked_calls: 4,
-      violations: 2,
+      violations: 0,
       duration_ms: 88,
       started_at: NOW,
       logs: { token: "secret-value", output: "ok" },
@@ -649,7 +657,7 @@ describe("replay service", () => {
       status: "passed",
       outcome: "passed",
       mockedCalls: 4,
-      violations: 2,
+      violations: 0,
       durationMs: 88,
       startedAt: NOW,
     });
@@ -661,6 +669,61 @@ describe("replay service", () => {
     );
     expect(persisted.replay.logsObjectKey).toMatch(/^tenant\//);
     expect((await repository.findReplay(TENANT_A, queued.replayId))?.outcome).toBe("passed");
+  });
+
+  it("persists nonzero violations as failed even with passing assertions", async () => {
+    const { service, repository } = serviceHarness();
+    const queued = await service.enqueue({ tenantId: TENANT_A, patchId: PATCH_ID });
+    if (queued.status !== "queued") throw new Error("expected queued");
+    const persisted = await service.persistResult({
+      tenantId: TENANT_A,
+      replayId: queued.replayId,
+      assertions: [
+        { name: "failing_node_succeeds", passed: true },
+        { name: "zero_live_outbound_calls", passed: true },
+      ],
+      mocked_calls: 1,
+      violations: 1,
+    });
+    expect(persisted.status).toBe("persisted");
+    if (persisted.status !== "persisted") throw new Error("expected persisted");
+    expect(persisted.replay.outcome).toBe("failed");
+    expect(persisted.report.outcome).toBe("failed");
+    expect(persisted.outcome).toBe("failed");
+    expect((await repository.findReplay(TENANT_A, queued.replayId))?.outcome).toBe(
+      "failed",
+    );
+  });
+
+  it("normalizes completed records stored as passed with violations to failed", async () => {
+    const { service, repository } = serviceHarness();
+    const replayId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    repository.records.set(replayId, {
+      id: replayId,
+      tenantId: TENANT_A,
+      failureId: FAILURE_ID,
+      patchId: PATCH_ID,
+      status: "passed",
+      runnerType: "runner",
+      assertions: [{ name: "timeout", type: "timeout", passed: true }],
+      outcome: "passed",
+      mockedCalls: 1,
+      violations: 1,
+      logsObjectKey: null,
+      durationMs: 10,
+      startedAt: NOW,
+      completedAt: NOW,
+      result: { outcome: "passed", violations: 1 },
+      createdAt: NOW,
+    });
+    const persisted = await service.persistResult({
+      tenantId: TENANT_A,
+      replayId,
+    });
+    expect(persisted.status).toBe("persisted");
+    if (persisted.status !== "persisted") throw new Error("expected persisted");
+    expect(persisted.report.outcome).toBe("failed");
+    expect(persisted.outcome).toBe("failed");
   });
 
   it("redacts persisted report errors and assertion payloads before storage", async () => {

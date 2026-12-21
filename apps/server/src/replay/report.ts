@@ -143,9 +143,9 @@ export function normalizeReplayOutcome(value: unknown): ReplayOutcome | null {
 
 /**
  * Outcome precedence: explicit error/error text wins, then explicit failed
- * (a runner-reported failure cannot be masked by passing assertions), then
- * non-empty assertions (all true → passed, any false → failed), then explicit
- * outcome for empty assertions, defaulting to passed.
+ * (a runner-reported failure cannot be masked by passing assertions), then any
+ * failed assertion, then nonzero violations (unmatched proxy calls fail a
+ * replay regardless of assertions), then explicit outcome/default passed.
  */
 export function deriveReplayOutcome(
   input: ReplayReportInput | unknown,
@@ -171,9 +171,8 @@ export function deriveReplayOutcome(
   const assertions = normalizeReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
-  if (assertions.length > 0) {
-    return assertions.every((assertion) => assertion.passed) ? "passed" : "failed";
-  }
+  if (assertions.some((assertion) => !assertion.passed)) return "failed";
+  if ((firstNumber(record, ["violations"]) ?? 0) > 0) return "failed";
   if (explicitOutcome === "passed") return "passed";
   return "passed";
 }

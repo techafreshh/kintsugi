@@ -581,6 +581,23 @@ describe("replay HTTP routes and serialization", () => {
       logs_object_key: `tenant/${TENANT_A}/replay-legacy`,
     });
 
+    const legacyViolating = serializeReplay({
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      tenantId: TENANT_A,
+      failureId: FAILURE_ID,
+      patchId: PATCH_ID,
+      status: "passed",
+      outcome: "passed",
+      violations: 1,
+      result: {
+        outcome: "passed",
+        violations: 1,
+        assertions: [{ name: "timeout", passed: true }],
+      },
+      createdAt: NOW,
+    });
+    expect(legacyViolating.outcome).toBe("failed");
+
     const errored = serializeReplay({
       id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       tenantId: TENANT_A,
