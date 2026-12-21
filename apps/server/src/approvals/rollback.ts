@@ -21,7 +21,35 @@ import type {
   ApprovalServiceInput,
 } from "./types.js";
 
-export async function rollbackPatch(
+const rollbackPatchInFlight = new Map<string, Promise<ApprovalRollbackOutcome>>();
+
+function rollbackPatchInFlightKey(input: ApprovalServiceInput): string {
+  return `${input.tenantId}\u0000${input.patchId}`;
+}
+
+/**
+ * Coalesces concurrent rollback requests for the same tenant and patch so only
+ * one snapshot publish sequence and rollback transition runs; the entry clears
+ * on settle so sequential retries keep their normal conflict semantics.
+ */
+export function rollbackPatch(
+  runtime: ApprovalRuntime,
+  input: ApprovalServiceInput,
+): Promise<ApprovalRollbackOutcome> {
+  const key = rollbackPatchInFlightKey(input);
+  const existing = rollbackPatchInFlight.get(key);
+  if (existing !== undefined) return existing;
+  let promise: Promise<ApprovalRollbackOutcome>;
+  promise = executeRollbackPatch(runtime, input).finally(() => {
+    if (rollbackPatchInFlight.get(key) === promise) {
+      rollbackPatchInFlight.delete(key);
+    }
+  });
+  rollbackPatchInFlight.set(key, promise);
+  return promise;
+}
+
+async function executeRollbackPatch(
   runtime: ApprovalRuntime,
   input: ApprovalServiceInput,
 ): Promise<ApprovalRollbackOutcome> {

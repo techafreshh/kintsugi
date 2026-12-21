@@ -291,6 +291,7 @@ class FakePublishClient implements PublishClient {
   publicationStatusSequence: unknown[] = [];
   publicationStatusErrors: unknown[] = [];
   publishError: unknown = null;
+  publishGate: Promise<void> | null = null;
   versionWorkflow: unknown = null;
   liveWorkflow: unknown = {
     id: WORKFLOW_ID,
@@ -327,6 +328,7 @@ class FakePublishClient implements PublishClient {
     this.calls.push("publishWorkflow");
     this.timeline.push("client:publishWorkflow");
     this.requests.push({ method: "publishWorkflow", args: [workflowId, input, options] });
+    if (this.publishGate !== null) await this.publishGate;
     if (this.publishError !== null) throw this.publishError;
     return this.publishResponse;
   }
@@ -893,16 +895,134 @@ describe("approval rollback, send-back, and dismiss", () => {
   });
 
   it("rejects a repeated rollback without touching n8n again", async () => {
-    const { service, client, timeline } = harness({
-      context: { status: "rolled_back", failureStatus: "rolled_back" },
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1",
+        workflow: {
+          name: "Orders",
+          nodes: [{ name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
+      }),
     });
-    const outcome = await service.rollback({
+    const client = new FakePublishClient();
+    client.publishResponse = { id: WORKFLOW_ID, versionId: "v1" };
+    const { service, repository, timeline } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const first = await service.rollback({
       tenantId: TENANT,
       patchId: PATCH_ID,
+      actor: "owner-1",
     });
-    expect(outcome).toMatchObject({ status: "conflict", code: "invalid_status" });
-    expect(client.calls).toHaveLength(0);
-    expect(timeline).toHaveLength(0);
+    expect(first.status).toBe("rolled_back");
+    if (first.status !== "rolled_back") return;
+    expect(first.context.status).toBe("rolled_back");
+    expect(first.context.rolledBackAt).toBe(first.publish.rolledBackAt);
+    expect(repository.contexts.get(PATCH_ID)?.status).toBe("rolled_back");
+    expect(repository.contexts.get(PATCH_ID)?.rolledBackAt).toBe(
+      first.publish.rolledBackAt,
+    );
+    const clientCallsAfterFirst = client.calls.length;
+    const timelineAfterFirst = timeline.length;
+    const eventsAfterFirst = [...repository.events];
+
+    const second = await service.rollback({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      actor: "owner-1",
+    });
+    expect(second).toMatchObject({ status: "conflict", code: "invalid_status" });
+    if (second.status !== "conflict") return;
+    expect(second.context?.status).toBe("rolled_back");
+    expect(second.context?.rolledBackAt).toBe(first.publish.rolledBackAt);
+    expect(client.calls).toHaveLength(clientCallsAfterFirst);
+    expect(timeline).toHaveLength(timelineAfterFirst);
+    expect(repository.events).toEqual(eventsAfterFirst);
+    expect(repository.contexts.get(PATCH_ID)?.rolledBackAt).toBe(
+      first.publish.rolledBackAt,
+    );
+  });
+
+  it("coalesces concurrent duplicate rollbacks into one publish and transition", async () => {
+    const artifacts = new MemoryArtifacts();
+    const snapshotKey = snapshotArtifactKey(TENANT, PATCH_ID);
+    artifacts.files.set(snapshotKey, {
+      tenantId: TENANT,
+      id: snapshotArtifactId(PATCH_ID),
+      data: JSON.stringify({
+        version_id: "v1",
+        workflow: {
+          name: "Orders",
+          nodes: [{ name: "Set", parameters: { value: "old" } }],
+          connections: {},
+        },
+      }),
+    });
+    const client = new FakePublishClient();
+    client.publishResponse = { id: WORKFLOW_ID, versionId: "v1" };
+    let releasePublish!: () => void;
+    client.publishGate = new Promise<void>((resolve) => {
+      releasePublish = resolve;
+    });
+    const { service, repository } = harness({
+      artifacts,
+      client,
+      context: {
+        status: "published",
+        failureStatus: "published",
+        snapshotArtifactKey: snapshotKey,
+        snapshotVersionId: "v1",
+        publishedVersionId: "v2",
+        publishedAt: NOW,
+      },
+    });
+    const input = { tenantId: TENANT, patchId: PATCH_ID, actor: "owner-1" };
+    const first = service.rollback(input);
+    for (
+      let tick = 0;
+      tick < 100 && !client.calls.includes("publishWorkflow");
+      tick += 1
+    ) {
+      await Promise.resolve();
+    }
+    expect(client.calls).toContain("publishWorkflow");
+    const second = service.rollback(input);
+    releasePublish();
+    const [firstOutcome, secondOutcome] = await Promise.all([first, second]);
+    expect(firstOutcome.status).toBe("rolled_back");
+    expect(secondOutcome.status).toBe("rolled_back");
+    if (
+      firstOutcome.status !== "rolled_back" ||
+      secondOutcome.status !== "rolled_back"
+    ) {
+      return;
+    }
+    expect(secondOutcome.context.rolledBackAt).toBe(
+      firstOutcome.context.rolledBackAt,
+    );
+    expect(secondOutcome.publish.rolledBackAt).toBe(
+      firstOutcome.publish.rolledBackAt,
+    );
+    expect(
+      client.calls.filter((call) => call === "publishWorkflow"),
+    ).toHaveLength(1);
+    expect(
+      repository.events.filter((event) => event === "repo:markRolledBack"),
+    ).toHaveLength(1);
   });
 
   it("fetches the unredacted snapshot version body before falling back to PUT", async () => {
