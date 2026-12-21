@@ -489,6 +489,91 @@ describeLive("auth against live Postgres", () => {
     expect(Number(count.rows[0]?.count ?? -1)).toBe(1);
   });
 
+  it("reserves the demo slug and suffixes auto-derived collisions", async () => {
+    for (const payload of [
+      {
+        email: `demo-explicit-${suffix}@example.test`,
+        password: REGISTER_PASSWORD,
+        tenant_slug: "demo",
+      },
+      {
+        email: `demo-punct-${suffix}@example.test`,
+        password: REGISTER_PASSWORD,
+        tenant_slug: "Demo!",
+      },
+    ]) {
+      const res = await app.request("/api/auth/register", loginRequest(payload));
+      expect(res.status).toBe(409);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(await res.json()).toEqual({ error: "tenant_exists" });
+    }
+    const count = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM tenants WHERE slug = 'demo'",
+    );
+    expect(Number(count.rows[0]?.count ?? -1)).toBe(0);
+
+    const auto = await app.request(
+      "/api/auth/register",
+      loginRequest({
+        email: `demo-auto-${suffix}@example.test`,
+        password: REGISTER_PASSWORD,
+        tenant_name: "Demo",
+      }),
+    );
+    expect(auto.status).toBe(201);
+    const body = (await auto.json()) as { tenant_id: string; tenant_slug: string };
+    expect(body.tenant_id).not.toBe("");
+    expect(body.tenant_slug).toMatch(/^demo-[0-9a-f]{6}$/);
+  });
+
+  it("maps concurrent duplicate email user creation to one 201 and one 409", async () => {
+    const slug = `race-${suffix}`;
+    const ownerEmail = `race-owner-${suffix}@example.test`;
+    const memberEmail = `race-member-${suffix}@example.test`;
+    const register = await app.request(
+      "/api/auth/register",
+      loginRequest({
+        email: ownerEmail,
+        password: REGISTER_PASSWORD,
+        tenant_slug: slug,
+      }),
+    );
+    expect(register.status).toBe(201);
+    const tenant = (await register.json()) as { tenant_id: string };
+    const ownerToken = extractCookieValue(register.headers.get("set-cookie"));
+    const requestInit: RequestInit = {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...cookie(ownerToken),
+      },
+      body: JSON.stringify({
+        email: memberEmail,
+        password: MEMBER_PASSWORD,
+        name: "Race Member",
+      }),
+    };
+    const responses = await Promise.all([
+      app.request("/api/users", requestInit),
+      app.request("/api/users", requestInit),
+    ]);
+    const statuses = responses.map((res) => res.status).sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+    const conflict = responses.find((res) => res.status === 409);
+    expect(conflict).toBeDefined();
+    expect(await conflict!.json()).toEqual({ error: "email_exists" });
+    const rows = await tenantScope(applicationPool!, tenant.tenant_id).run(
+      async (client) => {
+        const result = await client.query(
+          "SELECT count(*)::int AS count FROM users WHERE lower(email) = $1",
+          [memberEmail.toLowerCase()],
+        );
+        return result.rows;
+      },
+    );
+    expect(Number(rows[0]?.count ?? -1)).toBe(1);
+  });
+
   it("lets owners create members and blocks member user creation with 403", async () => {
     const slug = `team-${suffix}`;
     const ownerEmail = `team-owner-${suffix}@example.test`;

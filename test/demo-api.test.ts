@@ -244,13 +244,17 @@ function makeFixtureFailureService(empty = false): ReturnType<typeof createFailu
 }
 
 function makeDemoService(
-  options: { empty?: boolean; tenantMissing?: boolean } = {},
+  options: { empty?: boolean; tenantMissing?: boolean; tenantId?: string } = {},
 ): ReturnType<typeof createDemoService> {
   const failures = makeFixtureFailureService(options.empty === true);
   return createDemoService({
     findTenantBySlug: async (slug) => {
       if (options.tenantMissing === true || slug !== "demo") return null;
-      return { id: DEMO_TENANT_ID, slug: "demo", name: fixture.tenant.name };
+      return {
+        id: options.tenantId ?? DEMO_TENANT_ID,
+        slug: "demo",
+        name: fixture.tenant.name,
+      };
     },
     failures,
   });
@@ -370,6 +374,18 @@ describe("public demo routes", () => {
     );
     expect(noTenantDetail.status).toBe(404);
     expect(await noTenantDetail.json()).toEqual({ error: "not_found" });
+
+    const wrongTenant = makeHarness(
+      makeDemoService({ tenantId: "00000000-0000-4000-8000-000000000099" }),
+    );
+    const wrongOverview = await wrongTenant.app.request("/api/demo");
+    expect(wrongOverview.status).toBe(404);
+    expect(await wrongOverview.json()).toEqual({ error: "not_found" });
+    const wrongDetail = await wrongTenant.app.request(
+      `/api/demo/failures/${DEMO_FAILURE_VERIFIED_ID}`,
+    );
+    expect(wrongDetail.status).toBe(404);
+    expect(await wrongDetail.json()).toEqual({ error: "not_found" });
 
     const emptyDemo = makeHarness(makeDemoService({ empty: true }));
     const emptyOverview = await emptyDemo.app.request("/api/demo");

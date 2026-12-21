@@ -57,6 +57,10 @@ describe("signup route architecture", () => {
     expect(signup).toContain("<Input");
     expect(signup).toContain("tenant_name");
     expect(signup).toContain("tenant_slug");
+    expect(signup).toContain("normalizeWorkspaceSlug");
+    expect(signup).toContain("slugRef");
+    expect(signup).toContain("fieldErrors.slug");
+    expect(signup).toContain("signup-workspace-slug-error");
     expect(signup).toContain("Create workspace");
     expect(signup).toContain('href="/login"');
     expect(signup).not.toContain("/api/");
@@ -144,12 +148,12 @@ describe("postRegister transport", () => {
       password: "secret",
     });
 
-    expect(
-      await postRegister(
-        { email: "a@b.test", password: "x" },
-        respond(400, { error: "invalid_request" }),
-      ),
-    ).toMatchObject({ ok: false, error: "invalid_request" });
+    const invalid = await postRegister(
+      { email: "a@b.test", password: "x" },
+      respond(400, { error: "invalid_request" }),
+    );
+    expect(invalid).toMatchObject({ ok: false, error: "invalid_request" });
+    expect(invalid.ok ? "" : invalid.message).toContain("workspace");
     expect(
       await postRegister(
         { email: "a@b.test", password: "x", tenant_slug: "acme" },

@@ -5,6 +5,7 @@
  * through the injected `RegistrationRepository`.
  */
 import { randomBytes } from "node:crypto";
+import { DEMO_TENANT_SLUG } from "../demo/ids.js";
 import { hashPassword as defaultHashPassword } from "./password.js";
 import { isRole, type Role } from "./roles.js";
 import {
@@ -17,6 +18,9 @@ import type { NewSessionRecord } from "./service.js";
 const MAX_EMAIL_LENGTH = 320;
 const MAX_SLUG_LENGTH = 64;
 const AUTO_SLUG_ATTEMPTS = 5;
+// The public demo tenant is resolved by slug; self-serve registration must not
+// claim that slug (or any future reserved demo slug).
+const RESERVED_TENANT_SLUGS: ReadonlySet<string> = new Set([DEMO_TENANT_SLUG]);
 
 export interface RegisterInput {
   email: string;
@@ -234,6 +238,7 @@ export function createRegistrationService(
         attempt === 0
           ? baseSlug
           : slugWithSuffix(baseSlug, randomSuffix());
+      if (RESERVED_TENANT_SLUGS.has(tenantSlug)) continue;
       const created = await repository.createTenantWithOwner({
         tenantName,
         tenantSlug,

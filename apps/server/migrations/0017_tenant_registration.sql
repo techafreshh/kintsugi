@@ -18,3 +18,9 @@ $$;
 
 REVOKE ALL ON FUNCTION kintsugi_create_tenant(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION kintsugi_create_tenant(text, text) TO kintsugi_app;
+
+-- One case-insensitive account email per tenant, enforced at the database
+-- boundary so concurrent owner user creation cannot insert duplicates.
+CREATE UNIQUE INDEX IF NOT EXISTS users_tenant_email_uidx
+  ON users (tenant_id, lower(email))
+  WHERE email IS NOT NULL;

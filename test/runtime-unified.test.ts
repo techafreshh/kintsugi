@@ -310,6 +310,16 @@ describe("unified receiver runtime", () => {
         return { status: response.status, token: match?.[1] ?? "", json };
       }
 
+      const reservedDemo = await register("/api/auth/register", {
+        email: "runtime-demo@example.test",
+        password: "runtime-password-0",
+        tenant_name: "Demo",
+        tenant_slug: "demo",
+      });
+      expect(reservedDemo.status).toBe(409);
+      expect(reservedDemo.token).toBe("");
+      expect(reservedDemo.json).toEqual({ error: "tenant_exists" });
+
       const firstTenant = await register("/api/auth/register", {
         email: "runtime-one@example.test",
         password: "runtime-password-1",

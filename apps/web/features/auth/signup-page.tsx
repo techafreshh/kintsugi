@@ -20,8 +20,19 @@ import { setSessionHint } from "./session-hint";
 import type { RegisterInput } from "./types";
 
 interface FieldErrors {
+  slug?: string;
   email?: string;
   password?: string;
+}
+
+function normalizeWorkspaceSlug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "");
 }
 
 /**
@@ -38,6 +49,7 @@ export function SignupPage(): React.ReactElement {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const slugRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -48,12 +60,23 @@ export function SignupPage(): React.ReactElement {
     if (submitting) return;
 
     const trimmedEmail = email.trim();
+    const trimmedSlug = workspaceSlug.trim();
+    const normalizedSlug =
+      trimmedSlug === "" ? "" : normalizeWorkspaceSlug(trimmedSlug);
     const nextErrors: FieldErrors = {};
+    if (trimmedSlug !== "" && normalizedSlug === "") {
+      nextErrors.slug =
+        "Use at least one letter or number in the workspace slug, or leave it blank.";
+    }
     if (trimmedEmail === "") nextErrors.email = "Enter your email address.";
     if (password === "") nextErrors.password = "Enter your password.";
     setFieldErrors(nextErrors);
     setSubmitError(null);
 
+    if (nextErrors.slug !== undefined) {
+      slugRef.current?.focus();
+      return;
+    }
     if (nextErrors.email !== undefined) {
       emailRef.current?.focus();
       return;
@@ -66,8 +89,7 @@ export function SignupPage(): React.ReactElement {
     const input: RegisterInput = { email: trimmedEmail, password };
     const trimmedName = workspaceName.trim();
     if (trimmedName !== "") input.tenant_name = trimmedName;
-    const trimmedSlug = workspaceSlug.trim();
-    if (trimmedSlug !== "") input.tenant_slug = trimmedSlug;
+    if (normalizedSlug !== "") input.tenant_slug = normalizedSlug;
 
     setSubmitting(true);
     try {
@@ -82,6 +104,13 @@ export function SignupPage(): React.ReactElement {
       setSubmitError("Workspace creation failed unexpectedly. Try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function updateSlug(value: string): void {
+    setWorkspaceSlug(value);
+    if (fieldErrors.slug !== undefined) {
+      setFieldErrors((previous) => ({ ...previous, slug: undefined }));
     }
   }
 
@@ -181,15 +210,21 @@ export function SignupPage(): React.ReactElement {
                   </span>
                 </label>
                 <Input
+                  ref={slugRef}
                   id="signup-workspace-slug"
                   name="tenant_slug"
                   type="text"
                   autoComplete="off"
                   spellCheck={false}
                   value={workspaceSlug}
-                  onChange={(event) => setWorkspaceSlug(event.target.value)}
+                  onChange={(event) => updateSlug(event.target.value)}
                   disabled={submitting}
-                  aria-describedby="signup-workspace-slug-hint"
+                  aria-invalid={fieldErrors.slug !== undefined || undefined}
+                  aria-describedby={
+                    fieldErrors.slug !== undefined
+                      ? "signup-workspace-slug-hint signup-workspace-slug-error"
+                      : "signup-workspace-slug-hint"
+                  }
                 />
                 <p
                   id="signup-workspace-slug-hint"
@@ -198,6 +233,15 @@ export function SignupPage(): React.ReactElement {
                   Lowercase letters, numbers, and hyphens. Leave blank to
                   derive one from the workspace name.
                 </p>
+                {fieldErrors.slug !== undefined ? (
+                  <p
+                    id="signup-workspace-slug-error"
+                    role="alert"
+                    className="text-pretty text-xs text-destructive-foreground"
+                  >
+                    {fieldErrors.slug}
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex min-w-0 flex-col gap-1.5">

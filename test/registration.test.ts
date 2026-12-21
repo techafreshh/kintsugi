@@ -12,6 +12,10 @@ import {
   type RegistrationRepository,
 } from "../apps/server/src/auth/registration.js";
 import {
+  createRegistrationRepository,
+  type RegistrationDbPool,
+} from "../apps/server/src/db/registration-repository.js";
+import {
   hashSessionToken,
   SESSION_TTL_SECONDS,
 } from "../apps/server/src/auth/session.js";
@@ -57,6 +61,12 @@ describe("registration migration contract", () => {
     );
     expect(migrationSql).not.toMatch(
       /GRANT\s+[^;]*\bON\s+(TABLE\s+)?tenants\b[^;]*TO\s+kintsugi_app/i,
+    );
+  });
+
+  it("enforces case-insensitive per-tenant email uniqueness in the database", () => {
+    expect(migrationSql).toMatch(
+      /CREATE UNIQUE INDEX IF NOT EXISTS users_tenant_email_uidx\s+ON users \(tenant_id, lower\(email\)\)\s+WHERE email IS NOT NULL;/i,
     );
   });
 });
@@ -242,6 +252,32 @@ describe("registration service", () => {
     expect(auto.repository.sessions).toHaveLength(1);
   });
 
+  it("treats the reserved demo slug as taken for explicit and auto-derived slugs", async () => {
+    const explicit = makeService();
+    for (const tenantSlug of ["demo", "Demo!", " demo "]) {
+      const outcome = await explicit.service.register({
+        email: EMAIL,
+        password: PASSWORD,
+        tenantSlug,
+      });
+      expect(outcome).toEqual({ status: "slug_taken" });
+    }
+    expect(explicit.repository.tenantCalls).toHaveLength(0);
+    expect(explicit.repository.sessions).toHaveLength(0);
+
+    const auto = makeService();
+    const created = await auto.service.register({
+      email: EMAIL,
+      password: PASSWORD,
+      tenantName: "Demo",
+    });
+    expect(created.status).toBe("created");
+    expect(auto.repository.tenantCalls).toHaveLength(1);
+    expect(auto.repository.tenantCalls[0]?.tenantSlug).toMatch(
+      /^demo-[0-9a-f]{6}$/,
+    );
+  });
+
   it("returns invalid_input without hashing or touching the repository on invalid payloads", async () => {
     const { repository, hashes, service } = makeService();
     const invalidInputs = [
@@ -259,6 +295,43 @@ describe("registration service", () => {
     }
     expect(hashes).toHaveLength(0);
     expect(repository.tenantCalls).toHaveLength(0);
+  });
+});
+
+describe("registration repository mapping", () => {
+  it("maps a database unique violation to duplicate_email", async () => {
+    const queries: string[] = [];
+    const pool: RegistrationDbPool = {
+      async connect() {
+        return {
+          async query(text: string) {
+            queries.push(text.trim().split(/\s+/)[0] ?? text);
+            if (text.includes("INSERT INTO users")) {
+              const error = new Error("duplicate key") as Error & {
+                code: string;
+              };
+              error.code = "23505";
+              throw error;
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+      async query() {
+        return { rows: [] };
+      },
+    };
+    const repository = createRegistrationRepository(pool);
+    const outcome = await repository.createUser({
+      tenantId: TENANT_ID,
+      email: EMAIL,
+      name: "Owner",
+      role: "member",
+      passwordHash: "hashed",
+    });
+    expect(outcome).toEqual({ status: "duplicate_email" });
+    expect(queries).toContain("ROLLBACK");
   });
 });
 

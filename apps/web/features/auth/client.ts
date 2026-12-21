@@ -175,7 +175,7 @@ export async function postRegister(
     return {
       ok: false,
       error: "invalid_request",
-      message: "Enter a valid email address and password, then try again.",
+      message: "Check the workspace name, slug, email, and password, then try again.",
     };
   }
   if (response.status === 409) {

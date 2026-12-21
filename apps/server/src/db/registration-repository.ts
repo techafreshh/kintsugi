@@ -50,6 +50,14 @@ function mapTenant(row: Record<string, unknown>): TenantSummary {
   };
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "23505"
+  );
+}
+
 async function createTenantWithOwner(
   pool: RegistrationDbPool,
   input: NewTenantOwner,
@@ -106,35 +114,40 @@ async function createUser(
   pool: RegistrationDbPool,
   input: NewTenantUser,
 ): Promise<CreateUserRecordOutcome> {
-  return tenantScope(pool, input.tenantId).run(async (client) => {
-    const existing = await client.query(
-      `SELECT id
-       FROM users
-       WHERE lower(email) = $1
-       LIMIT 1`,
-      [input.email.trim().toLowerCase()],
-    );
-    if (existing.rows[0] !== undefined) {
-      return { status: "duplicate_email" };
-    }
-    const inserted = await client.query(
-      `INSERT INTO users (tenant_id, email, name, role, password_hash)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, tenant_id, email, name, role`,
-      [
-        input.tenantId,
-        input.email,
-        input.name,
-        input.role,
-        input.passwordHash,
-      ],
-    );
-    const row = inserted.rows[0];
-    if (row === undefined) {
-      throw new Error("createUser returned no row");
-    }
-    return { status: "created", user: mapUser(row, input.tenantId) };
-  });
+  try {
+    return await tenantScope(pool, input.tenantId).run(async (client) => {
+      const existing = await client.query(
+        `SELECT id
+         FROM users
+         WHERE lower(email) = $1
+         LIMIT 1`,
+        [input.email.trim().toLowerCase()],
+      );
+      if (existing.rows[0] !== undefined) {
+        return { status: "duplicate_email" };
+      }
+      const inserted = await client.query(
+        `INSERT INTO users (tenant_id, email, name, role, password_hash)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, tenant_id, email, name, role`,
+        [
+          input.tenantId,
+          input.email,
+          input.name,
+          input.role,
+          input.passwordHash,
+        ],
+      );
+      const row = inserted.rows[0];
+      if (row === undefined) {
+        throw new Error("createUser returned no row");
+      }
+      return { status: "created", user: mapUser(row, input.tenantId) };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return { status: "duplicate_email" };
+    throw error;
+  }
 }
 
 async function createSession(
