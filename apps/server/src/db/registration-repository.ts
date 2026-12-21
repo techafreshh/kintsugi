@@ -1,7 +1,8 @@
 /**
  * Registration persistence (issue #341): one admin-free transaction creates a
  * tenant through the `kintsugi_create_tenant` SECURITY DEFINER function and
- * inserts its owner under the new tenant's RLS context; member creation and
+ * inserts its owner under the new tenant's RLS context, appending the
+ * `workspace_registered` audit event before commit; member creation and
  * session inserts run through `tenantScope`.
  */
 import type {
@@ -14,6 +15,7 @@ import type {
   UserSummary,
 } from "../auth/registration.js";
 import type { NewSessionRecord } from "../auth/service.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import {
   APP_ROLE,
   TENANT_SETTING,
@@ -91,11 +93,24 @@ async function createTenantWithOwner(
       if (userRow === undefined) {
         throw new Error("createTenantWithOwner returned no user");
       }
+      const user = mapUser(userRow, tenant.id);
+      await appendAuditEvent(client, {
+        tenantId: tenant.id,
+        actor: user.email,
+        action: "workspace_registered",
+        target: tenant.id,
+        payload: {
+          tenant_id: tenant.id,
+          tenant_slug: tenant.slug,
+          user_id: user.id,
+          role: user.role,
+        },
+      });
       await client.query("COMMIT");
       return {
         status: "created",
         tenant,
-        user: mapUser(userRow, tenant.id),
+        user,
       };
     } catch (error) {
       try {

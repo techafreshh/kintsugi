@@ -163,6 +163,7 @@ describe("audit routes", () => {
       headers: memberHeaders,
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
     const events = body.events as Array<Record<string, unknown>>;
@@ -217,6 +218,7 @@ describe("audit routes", () => {
       headers: memberHeaders,
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toBe('{"valid":true}');
     expect(audit.calls).toEqual([{ method: "verify", tenantId: TENANT_A }]);
   });

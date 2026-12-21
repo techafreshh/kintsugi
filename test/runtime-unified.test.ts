@@ -173,6 +173,11 @@ describe("unified receiver runtime", () => {
       join(webRoot, "app", "approvals", "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi approvals</title></head><body>approvals queue shell</body></html>",
     );
+    mkdirSync(join(webRoot, "audit"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "audit", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi audit</title></head><body>audit log shell</body></html>",
+    );
     const spawned = spawnReceiver({
       ...process.env,
       PORT: String(port),
@@ -259,6 +264,19 @@ describe("unified receiver runtime", () => {
       });
       expect(approvalsRedirect.status).toBe(302);
       expect(approvalsRedirect.headers.get("location")).toBe("/login");
+      const auditRedirect = await fetch(`${base}/audit`, {
+        redirect: "manual",
+      });
+      expect(auditRedirect.status).toBe(302);
+      expect(auditRedirect.headers.get("location")).toBe("/login");
+      const auditHintShell = await fetch(`${base}/audit`, {
+        headers: { cookie: "kintsugi_session_hint=1" },
+      });
+      expect(auditHintShell.status).toBe(200);
+      expect(auditHintShell.headers.get("content-type") ?? "").toContain(
+        "text/html",
+      );
+      expect(await auditHintShell.text()).toContain("audit log shell");
 
       const appShell = await fetch(`${base}/app`, {
         headers: { cookie: "kintsugi_session_hint=1" },
@@ -381,6 +399,37 @@ describe("unified receiver runtime", () => {
         email: "runtime-one@example.test",
       });
 
+      const firstAudit = await fetch(`${base}/api/audit`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      expect(firstAudit.status).toBe(200);
+      expect(firstAudit.headers.get("cache-control")).toBe("no-store");
+      const firstAuditBody = (await firstAudit.json()) as {
+        ok: boolean;
+        events: Array<Record<string, unknown>>;
+        audit_events: Array<Record<string, unknown>>;
+      };
+      expect(firstAuditBody.ok).toBe(true);
+      expect(firstAuditBody.events).toHaveLength(1);
+      expect(firstAuditBody.audit_events).toEqual(firstAuditBody.events);
+      const firstAuditEvent = firstAuditBody.events[0];
+      expect(firstAuditEvent).toMatchObject({
+        tenant_id: firstTenant.json.tenant_id,
+        actor: "runtime-one@example.test",
+        action: "workspace_registered",
+        target: firstTenant.json.tenant_id,
+        prev_hash: "0".repeat(64),
+      });
+      expect(firstAuditEvent.hash).toMatch(/^[0-9a-f]{64}$/);
+      const firstAuditEventId = String(firstAuditEvent.id);
+
+      const firstVerify = await fetch(`${base}/api/audit/verify`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      expect(firstVerify.status).toBe(200);
+      expect(firstVerify.headers.get("cache-control")).toBe("no-store");
+      expect(await firstVerify.text()).toBe('{"valid":true}');
+
       const secondTenant = await register("/api/auth/signup", {
         email: "runtime-two@example.test",
         password: "runtime-password-2",
@@ -389,6 +438,58 @@ describe("unified receiver runtime", () => {
       });
       expect(secondTenant.status).toBe(201);
       expect(secondTenant.json.tenant_id).not.toBe(firstTenant.json.tenant_id);
+
+      const secondAudit = await fetch(`${base}/api/audit`, {
+        headers: { cookie: `kintsugi_session=${secondTenant.token}` },
+      });
+      expect(secondAudit.status).toBe(200);
+      expect(secondAudit.headers.get("cache-control")).toBe("no-store");
+      const secondAuditBody = (await secondAudit.json()) as {
+        events: Array<Record<string, unknown>>;
+      };
+      expect(secondAuditBody.events).toHaveLength(1);
+      expect(secondAuditBody.events[0]).toMatchObject({
+        tenant_id: secondTenant.json.tenant_id,
+        actor: "runtime-two@example.test",
+        action: "workspace_registered",
+        target: secondTenant.json.tenant_id,
+        prev_hash: "0".repeat(64),
+      });
+      expect(
+        secondAuditBody.events.some((event) => event.id === firstAuditEventId),
+      ).toBe(false);
+
+      const firstAuditAfterSecond = await fetch(`${base}/api/audit`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      const firstEventsAfterSecond = (
+        (await firstAuditAfterSecond.json()) as {
+          events: Array<Record<string, unknown>>;
+        }
+      ).events;
+      expect(firstEventsAfterSecond).toHaveLength(1);
+      expect(
+        firstEventsAfterSecond.some(
+          (event) => event.tenant_id !== firstTenant.json.tenant_id,
+        ),
+      ).toBe(false);
+
+      for (const token of [firstTenant.token, secondTenant.token]) {
+        const verify = await fetch(`${base}/api/audit/verify`, {
+          headers: { cookie: `kintsugi_session=${token}` },
+        });
+        expect(verify.status).toBe(200);
+        expect(await verify.text()).toBe('{"valid":true}');
+      }
+
+      const auditSessionShell = await fetch(`${base}/audit`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      expect(auditSessionShell.status).toBe(200);
+      expect(await auditSessionShell.text()).toContain("audit log shell");
+      expect(auditSessionShell.headers.get("set-cookie") ?? "").toContain(
+        "kintsugi_session_hint=1",
+      );
 
       for (const path of [
         "/api/failures",
