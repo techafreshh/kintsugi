@@ -201,7 +201,10 @@ export function buildReplayReport(
   const evaluation = evaluateReplayAssertions(
     firstDefined(record, ["assertions"]),
   );
-  const assertions = redactJson(evaluation.assertions) as ReplayAssertion[];
+  const redactedAssertions = redactJson(evaluation.assertions);
+  const assertions: ReplayAssertion[] = Array.isArray(redactedAssertions)
+    ? (redactedAssertions as ReplayAssertion[])
+    : [];
   const failedNames = assertions
     .filter((assertion) => !assertion.passed)
     .map((assertion) => assertion.name);
