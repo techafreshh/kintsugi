@@ -455,6 +455,68 @@ describe("approval HTTP routes", () => {
     });
   });
 
+  it("reports persisted rollback timestamps on success and repeated-rollback conflicts", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    const persistedAt = "2026-03-05T10:20:00.000Z";
+    const transientAt = "2026-03-05T10:30:00.000Z";
+    approvals.rollbackOutcome = {
+      status: "rolled_back",
+      context: makeContext({
+        status: "rolled_back",
+        failureStatus: "rolled_back",
+        approvalStatus: "rolled_back",
+        restoredVersionId: "v1",
+        publishedVersionId: "v1",
+        rolledBackAt: persistedAt,
+      }),
+      publish: {
+        status: "rolled_back",
+        workflowId: "wf-42",
+        restoredVersionId: "v1",
+        publishedVersionId: "v1",
+        rolledBackAt: transientAt,
+        publicationStatus: "published",
+      },
+      snapshotArtifactKey: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
+      snapshotVersionId: "v1",
+    };
+    const success = await app.request(`/api/patches/${PATCH_ID}/rollback`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(success.status).toBe(200);
+    expect(await success.json()).toMatchObject({
+      ok: true,
+      status: "rolled_back",
+      rolled_back_at: persistedAt,
+    });
+
+    approvals.rollbackOutcome = {
+      status: "conflict",
+      code: "invalid_status",
+      httpStatus: 409,
+      message: `patch ${PATCH_ID} cannot be rolled back from status rolled_back`,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      context: makeContext({
+        status: "rolled_back",
+        failureStatus: "rolled_back",
+        approvalStatus: "rolled_back",
+        rolledBackAt: persistedAt,
+      }),
+    };
+    const repeated = await app.request(`/api/patches/${PATCH_ID}/rollback`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(repeated.status).toBe(409);
+    expect(await repeated.json()).toMatchObject({
+      error: "invalid_status",
+      patch_status: "rolled_back",
+      rolled_back_at: persistedAt,
+    });
+  });
+
   it("keeps terminal and published statuses out of the awaiting-decision queue", async () => {
     const { app, approvals, ownerHeaders } = harness();
     const awaitingId = "99999999-9999-4999-8999-999999999901";

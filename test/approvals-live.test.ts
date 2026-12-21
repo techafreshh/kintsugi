@@ -394,6 +394,89 @@ describeLive("approval/publish/verify against live Postgres", () => {
       mttr_ms: null,
     });
 
+    const repeated = await approvals.markRolledBack({
+      tenantId: tenantA,
+      patchId: PATCH_A,
+      actor: "owner-1",
+      restoredVersionId: "v9",
+      publishedVersionId: "v9",
+      rolledBackAt: "2026-03-05T10:45:00.000Z",
+      publicationStatus: "published",
+      snapshotVersionId: "v1",
+    });
+    expect(repeated).toEqual({
+      status: "invalid_status",
+      currentStatus: "rolled_back",
+    });
+    const rowsAfterRepeat = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const patchRow = (
+          await client.query(
+            `SELECT rolled_back_at, restored_version_id, published_version_id
+             FROM patches WHERE id = $1`,
+            [PATCH_A],
+          )
+        ).rows[0];
+        const failureRow = (
+          await client.query(
+            `SELECT rolled_back_at, restored_version_id, published_version_id
+             FROM failures WHERE id = $1`,
+            [FAILURE_A],
+          )
+        ).rows[0];
+        const approvalRow = (
+          await client.query(
+            `SELECT rolled_back_at, published_version_id
+             FROM approvals WHERE patch_id = $1`,
+            [PATCH_A],
+          )
+        ).rows[0];
+        const iso = (value: unknown) =>
+          value instanceof Date ? value.toISOString() : value;
+        return {
+          patch:
+            patchRow === undefined
+              ? null
+              : {
+                  rolled_back_at: iso(patchRow.rolled_back_at),
+                  restored_version_id: patchRow.restored_version_id,
+                  published_version_id: patchRow.published_version_id,
+                },
+          failure:
+            failureRow === undefined
+              ? null
+              : {
+                  rolled_back_at: iso(failureRow.rolled_back_at),
+                  restored_version_id: failureRow.restored_version_id,
+                  published_version_id: failureRow.published_version_id,
+                },
+          approval:
+            approvalRow === undefined
+              ? null
+              : {
+                  rolled_back_at: iso(approvalRow.rolled_back_at),
+                  published_version_id: approvalRow.published_version_id,
+                },
+        };
+      },
+    );
+    expect(rowsAfterRepeat).toEqual({
+      patch: {
+        rolled_back_at: "2026-03-05T10:20:00.000Z",
+        restored_version_id: "v1",
+        published_version_id: "v1",
+      },
+      failure: {
+        rolled_back_at: "2026-03-05T10:20:00.000Z",
+        restored_version_id: "v1",
+        published_version_id: "v1",
+      },
+      approval: {
+        rolled_back_at: "2026-03-05T10:20:00.000Z",
+        published_version_id: "v1",
+      },
+    });
+
     const blockedDismiss = await approvals.markDismissed({
       tenantId: tenantA,
       patchId: PATCH_A,
