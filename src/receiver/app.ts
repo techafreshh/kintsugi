@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { loadSettings, type Settings } from "../config/settings.js";
 import { createOrchestrator, type Orchestrator } from "../orchestrator/orchestrator.js";
@@ -345,47 +344,30 @@ const defaultSettings = loadSettings();
  * existing imports and `main()` keep working; tests use `createApp` with
  * `:memory:` stores for isolation.
  */
+export const defaultStore = openStore(defaultSettings.dbPath ?? "kintsugi.db");
+
 export const app = createApp({
-  store: openStore(defaultSettings.dbPath ?? "kintsugi.db"),
+  store: defaultStore,
   settings: defaultSettings,
 });
 
-export function main(): ReturnType<typeof serve> {
-  // Single env parse point: the receiver binds settings.port so the bound
-  // server port can never drift from the pinned PORT/KINTSUGI_PORT/8080
-  // contract that lives in src/config/settings.ts.
-  const { port } = loadSettings();
-  const server = serve({ fetch: app.fetch, port });
-  const closable = server as typeof server & {
-    closeIdleConnections?: () => void;
-    closeAllConnections?: () => void;
-  };
-  // PID 1 containers ignore default SIGTERM/SIGINT: drain on the first signal,
-  // ignore repeats, and bound the wait so held sockets cannot force SIGKILL.
-  let shuttingDown = false;
-  const shutdown = (signal: string): void => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`kintsugi receiver stopping (${signal})`);
-    const timer = setTimeout(() => {
-      closable.closeAllConnections?.();
-      process.exit(0);
-    }, 2000);
-    server.close(() => {
-      clearTimeout(timer);
-      process.exit(0);
-    });
-    closable.closeIdleConnections?.();
-  };
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  // The default host is all interfaces; readiness probe hits 127.0.0.1.
-  console.log(`kintsugi receiver listening on port ${port}`);
-  return server;
+/**
+ * Thin launcher kept for `src/cli.ts` and direct execution: the unified
+ * runtime in `./runtime.ts` boots Postgres/API/worker and hosts this app as
+ * the fallback for legacy routes and the static web shell.
+ */
+export async function main(): Promise<void> {
+  const runtime = await import("./runtime.js");
+  await runtime.main();
 }
 
 // Run the server only when executed directly (`node dist/src/receiver/app.js`),
 // not when imported by tests or other modules. Node has no import.meta.main.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main();
+  main().catch((error: unknown) => {
+    console.error(
+      `kintsugi receiver failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  });
 }

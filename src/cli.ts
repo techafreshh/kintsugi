@@ -67,7 +67,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
   if (subcommand === "api") {
     // Serve the receiver dashboard + webhook API (mirrors `node dist/src/receiver/app.js`).
     const { main: serveApi } = await import("./receiver/app.js");
-    serveApi();
+    await serveApi();
     return;
   }
   if (subcommand === "worker") {
