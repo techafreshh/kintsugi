@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -409,5 +418,154 @@ describe("GET /api/artifacts/:id", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(content);
     expect(readFileSync(filePath, "utf8")).toBe(content);
+  });
+});
+
+describe("artifact symlink containment", () => {
+  const OUTSIDE_BYTES = "outside-secret-bytes";
+
+  function makeOutsideArtifact(name = "artifact-1"): {
+    outsideDir: string;
+    filePath: string;
+  } {
+    const outsideDir = makeTempDir();
+    const filePath = join(outsideDir, name);
+    writeFileSync(filePath, OUTSIDE_BYTES);
+    return { outsideDir, filePath };
+  }
+
+  function assertRejected(store: ArtifactStore, tenantId: string, artifactId: string): void {
+    const key = `tenant/${tenantId}/${artifactId}`;
+    const inputs: Array<[string, string?]> = [
+      [tenantId, artifactId],
+      [key],
+    ];
+    for (const [tenantOrKey, id] of inputs) {
+      expect(store.open(tenantOrKey, id)).toBeNull();
+      expect(store.read(tenantOrKey, id)).toBeNull();
+      expect(store.get(tenantOrKey, id)).toBeNull();
+      expect(store.stat(tenantOrKey, id)).toBeNull();
+      expect(store.exists(tenantOrKey, id)).toBe(false);
+      expect(store.delete(tenantOrKey, id)).toBe(false);
+    }
+  }
+
+  it("rejects a symlinked tenant directory pointing outside the root", () => {
+    const root = makeTempDir();
+    const { outsideDir, filePath } = makeOutsideArtifact("artifact-1");
+    mkdirSync(join(root, "tenant"), { recursive: true });
+    symlinkSync(outsideDir, join(root, "tenant", TENANT_A), "dir");
+    const store = new ArtifactStore({ root });
+
+    assertRejected(store, TENANT_A, "artifact-1");
+    expect(store.list()).toEqual([]);
+    expect(store.list(TENANT_A)).toEqual([]);
+    expect(readFileSync(filePath, "utf8")).toBe(OUTSIDE_BYTES);
+  });
+
+  it("rejects a symlinked tenant prefix directory pointing outside the root", () => {
+    const root = makeTempDir();
+    const outsideTenantRoot = makeTempDir();
+    mkdirSync(join(outsideTenantRoot, TENANT_A), { recursive: true });
+    const filePath = join(outsideTenantRoot, TENANT_A, "artifact-1");
+    writeFileSync(filePath, OUTSIDE_BYTES);
+    symlinkSync(outsideTenantRoot, join(root, "tenant"), "dir");
+    const store = new ArtifactStore({ root });
+
+    assertRejected(store, TENANT_A, "artifact-1");
+    expect(store.list()).toEqual([]);
+    expect(readFileSync(filePath, "utf8")).toBe(OUTSIDE_BYTES);
+  });
+
+  it("blocks cross-tenant aliasing through a symlinked tenant directory", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const stored = store.store({ tenantId: TENANT_B, data: "tenant-b-only" });
+    symlinkSync(join(root, "tenant", TENANT_B), join(root, "tenant", TENANT_A), "dir");
+
+    assertRejected(store, TENANT_A, stored.id);
+    expect(store.read(TENANT_B, stored.id)?.toString("utf8")).toBe("tenant-b-only");
+    expect(existsSync(join(root, "tenant", TENANT_B, stored.id))).toBe(true);
+  });
+
+  it("rejects a symlinked artifact file and refuses to overwrite its outside target", () => {
+    const root = makeTempDir();
+    const { filePath } = makeOutsideArtifact("artifact-1");
+    const tenantDir = join(root, "tenant", TENANT_A);
+    mkdirSync(tenantDir, { recursive: true });
+    symlinkSync(filePath, join(tenantDir, "artifact-1"), "file");
+    const store = new ArtifactStore({ root });
+
+    assertRejected(store, TENANT_A, "artifact-1");
+    expect(() =>
+      store.store({ tenantId: TENANT_A, id: "artifact-1", data: "overwrite" }),
+    ).toThrow("artifact path escapes root");
+    expect(readFileSync(filePath, "utf8")).toBe(OUTSIDE_BYTES);
+  });
+
+  it("refuses to store into a symlinked tenant directory and leaves the outside directory untouched", () => {
+    const root = makeTempDir();
+    const outsideDir = makeTempDir();
+    mkdirSync(join(root, "tenant"), { recursive: true });
+    symlinkSync(outsideDir, join(root, "tenant", TENANT_A), "dir");
+    const store = new ArtifactStore({ root });
+
+    expect(() =>
+      store.store({ tenantId: TENANT_A, id: "new-artifact", data: "blocked" }),
+    ).toThrow("artifact path escapes root");
+    expect(existsSync(join(outsideDir, "new-artifact"))).toBe(false);
+  });
+
+  it("allows a symlinked configured root while keeping artifact operations contained", async () => {
+    const realRoot = makeTempDir();
+    const linkRoot = join(makeTempDir(), "artifact-root");
+    symlinkSync(realRoot, linkRoot, "dir");
+    const store = new ArtifactStore({ root: linkRoot });
+    const stored = store.store({ tenantId: TENANT_A, data: "through-link" });
+
+    expect(store.read(TENANT_A, stored.id)?.toString("utf8")).toBe("through-link");
+    expect(store.exists(stored.key)).toBe(true);
+    const opened = store.open(TENANT_A, stored.id);
+    expect(opened).not.toBeNull();
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolvePromise, reject) => {
+      opened!.stream.on("data", (chunk: string | Buffer) => chunks.push(Buffer.from(chunk)));
+      opened!.stream.on("error", reject);
+      opened!.stream.on("end", () => resolvePromise());
+    });
+    expect(Buffer.concat(chunks).toString("utf8")).toBe("through-link");
+    expect(store.delete(TENANT_A, stored.id)).toBe(true);
+    expect(store.read(TENANT_A, stored.id)).toBeNull();
+  });
+
+  it("leaves old outside artifacts untouched when retention scans a symlinked tenant directory", () => {
+    const root = makeTempDir();
+    const { outsideDir, filePath } = makeOutsideArtifact("old-artifact");
+    const oldDate = new Date("2024-01-01T00:00:00.000Z");
+    utimesSync(filePath, oldDate, oldDate);
+    mkdirSync(join(root, "tenant"), { recursive: true });
+    symlinkSync(outsideDir, join(root, "tenant", TENANT_A), "dir");
+
+    const result = runRetention({ root, days: 5, now: new Date("2024-02-01T00:00:00.000Z") });
+    expect(result).toMatchObject({ scanned: 0, deleted: 0, kept: 0 });
+    expect(readFileSync(filePath, "utf8")).toBe(OUTSIDE_BYTES);
+  });
+
+  it("returns 404 for GET /api/artifacts/:id behind a symlinked tenant directory", async () => {
+    const root = makeTempDir();
+    const { outsideDir } = makeOutsideArtifact("outside-artifact");
+    mkdirSync(join(root, "tenant"), { recursive: true });
+    symlinkSync(outsideDir, join(root, "tenant", TENANT_A), "dir");
+    const store = new ArtifactStore({ root });
+    const app = createApp({ auth: new TwoTenantAuth(), artifacts: store });
+
+    const res = await app.request("/api/artifacts/outside-artifact", {
+      headers: cookie(TOKEN_A),
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const body = await res.text();
+    expect(body).not.toContain(OUTSIDE_BYTES);
+    expect(JSON.parse(body)).toEqual({ error: "not_found" });
   });
 });
