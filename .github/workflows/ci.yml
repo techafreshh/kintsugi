@@ -38,3 +38,5 @@ jobs:
       - run: npm run build
       - run: npm run migrate
       - run: npx vitest run
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e

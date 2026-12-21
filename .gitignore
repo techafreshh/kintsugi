@@ -6,6 +6,7 @@ coverage/
 .next/
 apps/web/out/
 .turbo/
+e2e/artifacts/
 
 # Secrets — never commit
 .env
