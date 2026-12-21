@@ -5,9 +5,11 @@
  * data, and node-type heuristics) with exact evidence pointers. No LLM,
  * prompt, patch, or I/O imports belong in this module.
  */
+import { collectSecretValues } from "../security/secrets.js";
 import {
   collectDiagnosisEvidence,
   normalizeEvidenceQuote,
+  scrubEvidencePointers,
   type CollectedDiagnosisEvidence,
   type EvidencePointer,
   type NodeEvidence,
@@ -430,6 +432,7 @@ interface MatchedRule {
 export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisResult {
   try {
     const collection = collectDiagnosisEvidence(input);
+    const secrets = collectSecretValues(input);
     const context: DiagnosisRuleContext = {
       collection,
       text: combinedText(collection, input),
@@ -456,7 +459,10 @@ export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisRes
     }
     const selected = matched[0];
     if (selected === undefined) {
-      const evidence = dedupePointers(collection.pointers);
+      const evidence = scrubEvidencePointers(
+        dedupePointers(collection.pointers),
+        secrets,
+      );
       return {
         failure_class: null,
         root_cause: null,
@@ -473,7 +479,10 @@ export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisRes
     const ruleEvidence = dedupePointers(
       matched.flatMap((entry) => entry.evidence),
     );
-    const evidence = ruleEvidence.length > 0 ? ruleEvidence : dedupePointers(collection.pointers);
+    const evidence = scrubEvidencePointers(
+      ruleEvidence.length > 0 ? ruleEvidence : dedupePointers(collection.pointers),
+      secrets,
+    );
     const failureClass = selected.rule.failureClass;
     const rootCause = selected.rule.rootCause;
     const confidence = selected.rule.confidence;

@@ -446,6 +446,40 @@ describe("failure service use cases", () => {
     expect(detail.failure.diagnosis?.failureClass).toBe("Timeout Error");
   });
 
+  it("scrubs legacy secret quotes from diagnosis evidence on detail reads without mutating rows", async () => {
+    const repository = new FakeFailureRepository();
+    const service = createFailureService({ repository });
+    const secret = "legacy-secret-key-1234567890abcdef";
+    const stored = makeDetail({
+      diagnosis: {
+        id: "66666666-6666-4666-8666-666666666666",
+        tenantId: TENANT_A,
+        failureId: FAILURE_ID,
+        failureClass: "credential_or_permission",
+        summary: "HTTP 401",
+        confidence: 0.96,
+        createdAt: "2026-01-03T00:00:00.000Z",
+        evidence: [
+          {
+            kind: "node_error",
+            node: "Map",
+            path: "body",
+            quote: `HTTP 401: invalid api_key=${secret}`,
+          },
+        ],
+      },
+    });
+    repository.add(stored);
+    const detail = await service.detail(TENANT_A, FAILURE_ID);
+    expect(detail.ok).toBe(true);
+    if (!detail.ok) throw new Error("expected detail ok");
+    const evidence = detail.failure.diagnosis?.evidence ?? [];
+    const serialized = JSON.stringify(evidence);
+    expect(serialized).toContain("[REDACTED]");
+    expect(serialized).not.toContain(secret);
+    expect(stored.diagnosis?.evidence?.[0]?.quote).toContain(secret);
+  });
+
   it("returns not_found for malformed, unknown, and cross-tenant detail ids", async () => {
     const repository = new FakeFailureRepository();
     const service = createFailureService({ repository });

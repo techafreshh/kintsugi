@@ -433,6 +433,24 @@ describe("deterministic diagnosis rules", () => {
     }
   });
 
+  it("scrubs secret values from rule and collected evidence quotes while preserving classification", () => {
+    const secret = "instance-secret-key-1234567890abcdef";
+    const fixture = {
+      node: "Map",
+      statusCode: 401,
+      api_key: secret,
+      body: { error: "Unauthorized", detail: `rejected key ${secret}` },
+    };
+    const result = evaluateDiagnosisRules(fixture);
+    expect(result.failure_class).toBe("credential_or_permission");
+    expect(result.rule_hits).toContain("http_401");
+    for (const evidence of [result.evidence, buildEvidencePointers(fixture)]) {
+      const serialized = JSON.stringify(evidence);
+      expect(serialized).toContain("[REDACTED]");
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
   it("orders rule hits deterministically with highest confidence first", () => {
     const result = evaluateDiagnosisRules({
       node: "Map",

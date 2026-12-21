@@ -15,7 +15,7 @@ import {
   type LlmDiagnosisPromptInput,
   type PromptFailureContext,
 } from "./prompt-data.js";
-import { collectSecretValues, scrubSecretsDeep } from "./secrets.js";
+import { collectSecretValues, scrubSecretsDeep } from "../security/secrets.js";
 import { TRACE_TEXT_CAP } from "./trace.js";
 
 export type { LlmDiagnosisPromptInput, PromptFailureContext } from "./prompt-data.js";
