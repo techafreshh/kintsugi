@@ -1,13 +1,14 @@
 /**
  * `npm run demo:seed` (alias `seed:demo`) entrypoint: loads config, creates
- * the app pool, runs the idempotent demo seeder, and prints one compact JSON
- * summary line; exits non-zero on failure.
+ * the admin pool (the tenant registry upsert is admin-only), runs the
+ * idempotent demo seeder, and prints one compact JSON summary line; exits
+ * non-zero on failure.
  */
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { loadServerConfig } from "../config.js";
 import { createDemoRepository } from "../db/demo-repository.js";
-import { createPool } from "../db/pool.js";
+import { createAdminPool } from "../db/pool.js";
 import { createDemoSeeder } from "./seeder.js";
 import type { DemoSeedSummary } from "./types.js";
 
@@ -15,7 +16,7 @@ export async function main(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<DemoSeedSummary> {
   const { databaseUrl } = loadServerConfig(env);
-  const pool = createPool(databaseUrl);
+  const pool = createAdminPool(databaseUrl);
   pool.on("error", () => undefined);
   try {
     const seeder = createDemoSeeder({

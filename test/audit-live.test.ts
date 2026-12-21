@@ -471,7 +471,10 @@ describeLive("audit chain against live Postgres", () => {
           client as unknown as MigrationClient,
           all,
         );
-        expect(report.applied).toEqual(["0014_audit_chain.sql"]);
+        expect(report.applied).toEqual([
+          "0014_audit_chain.sql",
+          "0015_tenant_registry_privileges.sql",
+        ]);
       } finally {
         client.release();
       }

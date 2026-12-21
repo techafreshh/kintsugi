@@ -1,9 +1,11 @@
 /**
- * Demo workspace persistence (issue #109): the only SQL touched by seeding.
- * Ensures the `demo` tenant by slug (unscoped registry), then upserts the
- * fixed-id instance, failures, diagnoses, patches, and replays inside one
- * `tenantScope` transaction. `ON CONFLICT (id) DO UPDATE` keeps reruns
- * idempotent with stable ids and no duplicate rows.
+ * Demo workspace persistence (issue #109, admin-pool registry write in issue
+ * #154): the only SQL touched by seeding. Ensures the `demo` tenant by slug
+ * through the caller-supplied admin/migration pool because `kintsugi_app` has
+ * no direct `tenants` privileges, then upserts the fixed-id instance,
+ * failures, diagnoses, patches, and replays inside one `tenantScope`
+ * transaction. `ON CONFLICT (id) DO UPDATE` keeps reruns idempotent with
+ * stable ids and no duplicate rows.
  */
 import type {
   DemoFixture,

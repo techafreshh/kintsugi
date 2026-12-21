@@ -197,7 +197,7 @@ describeLive("demo seeder and public API against live Postgres", () => {
 
   it("seeds idempotently with stable tenant, rows, and counts on a second run", async () => {
     const seeder = createDemoSeeder({
-      repository: createDemoRepository(applicationPool!),
+      repository: createDemoRepository(adminPool!),
     });
     const first = await seeder.run();
     expect(first).toEqual({

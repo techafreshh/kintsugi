@@ -1,8 +1,11 @@
 /**
- * Tenant metadata and scoped-client seam (issue #86). `tenants` is the
- * intentionally unscoped registry, so discovery queries run directly; every
- * tenant-scoped query goes through `tenantScope(pool, tenantId)` which
- * delegates to `withTenant` for transaction-local RLS context.
+ * Tenant metadata and scoped-client seam (issue #86, narrowed in issue #154).
+ * `tenants` is the intentionally unscoped registry, so `kintsugi_app` has no
+ * direct table privileges: discovery reads go through the granted
+ * `SECURITY DEFINER` lookup functions, while `createTenant` remains an
+ * admin-only direct write. Every tenant-scoped query goes through
+ * `tenantScope(pool, tenantId)` which delegates to `withTenant` for
+ * transaction-local RLS context.
  */
 import {
   withTenant,
@@ -60,21 +63,24 @@ export async function createTenant(pool: QueryablePool, input: NewTenant): Promi
   return mapTenant(row);
 }
 
-/** Lists every tenant from the unscoped registry in deterministic order. */
+/**
+ * Lists every tenant through the granted registry lookup function in
+ * deterministic order.
+ */
 export async function listTenants(pool: QueryablePool): Promise<Tenant[]> {
   const result = await pool.query(
-    "SELECT id, name, slug, created_at FROM tenants ORDER BY created_at, id",
+    "SELECT id, name, slug, created_at FROM kintsugi_list_tenants()",
   );
   return result.rows.map(mapTenant);
 }
 
-/** Looks up a tenant by its unique slug, or null when absent. */
+/** Looks up a tenant by its unique slug through the granted lookup function. */
 export async function findTenantBySlug(
   pool: QueryablePool,
   slug: string,
 ): Promise<Tenant | null> {
   const result = await pool.query(
-    "SELECT id, name, slug, created_at FROM tenants WHERE slug = $1",
+    "SELECT id, name, slug, created_at FROM kintsugi_find_tenant_by_slug($1)",
     [slug],
   );
   const row = result.rows[0];

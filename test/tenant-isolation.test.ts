@@ -14,6 +14,10 @@ import {
   type TenantQueryResult,
 } from "../apps/server/src/db/tenant-context.js";
 import {
+  findTenantBySlug,
+  listTenants,
+} from "../apps/server/src/db/tenant.js";
+import {
   createTenant,
   createTenantRepository,
   type Failure,
@@ -44,6 +48,10 @@ const TENANT_TABLES = [
 const ALL_TABLES = ["tenants", ...TENANT_TABLES] as const;
 
 const migrationSql = readFileSync("apps/server/migrations/0002_tenant_schema.sql", "utf8");
+const registryMigrationSql = readFileSync(
+  "apps/server/migrations/0015_tenant_registry_privileges.sql",
+  "utf8",
+);
 
 const TENANT_PREDICATE =
   "tenant_id = CASE WHEN current_setting('app.tenant_id', true) = '' THEN NULL ELSE current_setting('app.tenant_id', true)::uuid END";
@@ -109,6 +117,48 @@ describe("tenant schema migration contract", () => {
       expect(grantBlock, table).toMatch(new RegExp(`\\b${table}\\b`));
     }
     expect(migrationSql).toMatch(/GRANT USAGE ON SCHEMA public TO kintsugi_app;/i);
+  });
+
+  it("revokes direct tenants privileges and grants only the two lookup functions", () => {
+    expect(registryMigrationSql).toMatch(
+      /REVOKE ALL PRIVILEGES ON TABLE tenants FROM kintsugi_app;/i,
+    );
+    expect(registryMigrationSql).not.toMatch(
+      /GRANT\s+[^;]*\bON\s+(TABLE\s+)?tenants\b[^;]*TO\s+kintsugi_app/i,
+    );
+
+    for (const functionName of [
+      "kintsugi_list_tenants",
+      "kintsugi_find_tenant_by_slug",
+    ]) {
+      const functionBlock = new RegExp(
+        `CREATE OR REPLACE FUNCTION\\s+${functionName}[\\s\\S]*?\\$\\$;`,
+        "i",
+      ).exec(registryMigrationSql)?.[0];
+      expect(functionBlock, functionName).toBeDefined();
+      expect(functionBlock, functionName).toMatch(/LANGUAGE sql/i);
+      expect(functionBlock, functionName).toMatch(/STABLE/i);
+      expect(functionBlock, functionName).toMatch(/SECURITY DEFINER/i);
+      expect(functionBlock, functionName).toMatch(
+        /SET search_path = pg_catalog, public/i,
+      );
+      expect(functionBlock, functionName).toMatch(/FROM public\.tenants/i);
+    }
+
+    for (const signature of [
+      "kintsugi_list_tenants\\(\\)",
+      "kintsugi_find_tenant_by_slug\\(text\\)",
+    ]) {
+      expect(registryMigrationSql).toMatch(
+        new RegExp(`REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC;`, "i"),
+      );
+      expect(registryMigrationSql).toMatch(
+        new RegExp(`GRANT EXECUTE ON FUNCTION ${signature} TO kintsugi_app;`, "i"),
+      );
+    }
+    expect(registryMigrationSql).not.toMatch(
+      /GRANT EXECUTE ON FUNCTION[^;]*TO PUBLIC/i,
+    );
   });
 });
 
@@ -379,5 +429,70 @@ describeLive("tenant isolation against live Postgres", () => {
         ]);
       }),
     ).rejects.toThrow(/row-level security/i);
+  });
+
+  it("denies direct tenants DML to kintsugi_app while function lookups still work", async () => {
+    const admin = adminPool;
+    const appPool = applicationPool;
+    expect(admin).toBeDefined();
+    expect(appPool).toBeDefined();
+
+    for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+      const result = await admin!.query(
+        "SELECT has_table_privilege('kintsugi_app', 'public.tenants', $1) AS allowed",
+        [privilege],
+      );
+      expect(result.rows[0]?.allowed, privilege).toBe(false);
+    }
+
+    const countBefore = await admin!.query(
+      "SELECT count(*)::int AS count FROM tenants",
+    );
+    expect(Number(countBefore.rows[0]?.count ?? -1)).toBe(2);
+
+    const attempts: Array<{ label: string; text: string; params?: unknown[] }> = [
+      {
+        label: "SELECT",
+        text: "SELECT id, name, slug, created_at FROM tenants",
+      },
+      {
+        label: "INSERT",
+        text: "INSERT INTO tenants (name, slug) VALUES ($1, $2)",
+        params: ["Intruder", `intruder-${suffix}`],
+      },
+      {
+        label: "UPDATE",
+        text: "UPDATE tenants SET name = $1 WHERE slug = $2",
+        params: ["Intruder", "tenant-a"],
+      },
+      {
+        label: "DELETE",
+        text: "DELETE FROM tenants WHERE slug = $1",
+        params: ["tenant-a"],
+      },
+    ];
+    for (const attempt of attempts) {
+      await expect(
+        appPool!.query(attempt.text, attempt.params),
+        attempt.label,
+      ).rejects.toThrow(/permission denied/i);
+    }
+
+    const countAfter = await admin!.query(
+      "SELECT count(*)::int AS count FROM tenants",
+    );
+    expect(Number(countAfter.rows[0]?.count ?? -1)).toBe(2);
+
+    const listed = await listTenants(appPool!);
+    expect(listed.map((tenant) => tenant.slug).sort()).toEqual([
+      "tenant-a",
+      "tenant-b",
+    ]);
+    const found = await findTenantBySlug(appPool!, "tenant-a");
+    expect(found).not.toBeNull();
+    expect(found?.id).toBe(tenantA.id);
+    expect(found?.name).toBe("Tenant A");
+    expect(found?.slug).toBe("tenant-a");
+    expect(await findTenantBySlug(appPool!, "missing-tenant")).toBeNull();
   });
 });
