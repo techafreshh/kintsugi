@@ -61,6 +61,12 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `button`, and `skeleton` primitives for the public `/bench` WorkflowBench
     v0 leaderboard, golden-set cases, methodology, and states; no new installs,
     registry components, or token changes.
+  - issue #121: local override to vendored `button` base typography — changed
+    the base label class from upstream coss `text-base sm:text-sm` to
+    `text-sm` so default/`sm`/`lg` buttons render at 14px on mobile widths too
+    (matching DESIGN.md's 13-14px body scale and existing desktop size);
+    explicit `xs`/`xl` variants unchanged; no new installs, registry
+    components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

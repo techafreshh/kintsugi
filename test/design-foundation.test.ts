@@ -211,6 +211,18 @@ describe("design foundation docs and UI config", () => {
     expect(globalsCss).not.toMatch(/transition:\s*all/);
   });
 
+  it("pins the Button base label to text-sm at mobile widths and records the override (issue #121)", () => {
+    const button = read("apps/web/components/ui/button.tsx");
+    const match = /cva\(\s*"([^"]+)"/.exec(button);
+    expect(match, "buttonVariants base class string").not.toBeNull();
+    const base = match?.[1] ?? "";
+    expect(base).toContain("font-medium text-sm");
+    expect(base).not.toContain("text-base");
+    expect(base).not.toContain("sm:text-sm");
+    expect(ledger).toContain("issue #121");
+    expect(ledger).toContain("`text-sm`");
+  });
+
   it("wires Tailwind + coss deps in apps/web/package.json", () => {
     const webPkg = JSON.parse(read("apps/web/package.json")) as {
       dependencies?: Record<string, string>;
