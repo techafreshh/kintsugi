@@ -169,7 +169,9 @@ describe("public landing route and feature contracts", () => {
     expect(landing).toContain('from "@/components/ui/badge"');
     expect(landing).toContain("min-w-0");
     expect(landing).toContain("flex-wrap");
-    expect(landing).toContain("Benchmark (coming soon)");
+    expect(landing).toContain("WorkflowBench v0");
+    expect(landing).toContain("Open WorkflowBench v0");
+    expect(landing).not.toContain("coming soon");
     expect(landing).not.toContain("benchmark route");
     expect(landing).not.toContain("Open benchmark");
     expect(landing).not.toMatch(
