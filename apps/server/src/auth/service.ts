@@ -1,9 +1,15 @@
 /**
  * Auth use cases (issue #86): login credential verification, opaque session
  * issuance/verification, and logout revocation. Framework- and pg-free: all
- * persistence goes through the injected `AuthRepository`.
+ * persistence goes through the injected `AuthRepository`. Login miss paths
+ * verify against a dummy scrypt hash so latency does not reveal account or
+ * tenant existence (issue #160).
  */
-import { verifyPassword } from "./password.js";
+import {
+  DUMMY_PASSWORD_HASH,
+  parseScryptHash,
+  verifyPassword,
+} from "./password.js";
 import { isRole, type Role } from "./roles.js";
 import {
   generateSessionToken,
@@ -76,6 +82,7 @@ export interface AuthServiceOptions {
   repository: AuthRepository;
   now?: () => Date;
   ttlSeconds?: number;
+  verifyPassword?: (password: string, stored: string) => Promise<boolean>;
 }
 
 function resolveTtl(ttlSeconds: number | undefined): number {
@@ -93,6 +100,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   const { repository } = options;
   const now = options.now ?? (() => new Date());
   const ttlSeconds = resolveTtl(options.ttlSeconds);
+  const checkPassword = options.verifyPassword ?? verifyPassword;
 
   async function attemptLogin(
     tenant: AuthTenant,
@@ -100,10 +108,16 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
     password: string,
   ): Promise<LoginResult | null> {
     const user = await repository.findUserByEmail(tenant.id, email);
-    if (user === null || user.passwordHash === null) return null;
-    if (!isRole(user.role)) return null;
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) return null;
+    if (
+      user === null ||
+      user.passwordHash === null ||
+      !isRole(user.role) ||
+      parseScryptHash(user.passwordHash) === null
+    ) {
+      await checkPassword(password, DUMMY_PASSWORD_HASH);
+      return null;
+    }
+    if (!(await checkPassword(password, user.passwordHash))) return null;
 
     const token = generateSessionToken();
     const tokenHash = hashSessionToken(token);
@@ -133,10 +147,17 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
       const slug = input.tenantSlug?.trim() ?? "";
       if (slug !== "") {
         const tenant = await repository.findTenantBySlug(slug);
-        if (tenant === null) return null;
+        if (tenant === null) {
+          await checkPassword(input.password, DUMMY_PASSWORD_HASH);
+          return null;
+        }
         return attemptLogin(tenant, email, input.password);
       }
       const tenants = await repository.listTenants();
+      if (tenants.length === 0) {
+        await checkPassword(input.password, DUMMY_PASSWORD_HASH);
+        return null;
+      }
       for (const tenant of tenants) {
         const result = await attemptLogin(tenant, email, input.password);
         if (result !== null) return result;
