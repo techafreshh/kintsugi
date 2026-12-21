@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -158,6 +158,11 @@ describe("unified receiver runtime", () => {
       join(webRoot, "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi runtime</title></head><body>runtime web shell</body></html>",
     );
+    mkdirSync(join(webRoot, "app"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "app", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi app</title></head><body>authenticated app shell</body></html>",
+    );
     const spawned = spawnReceiver({
       ...process.env,
       PORT: String(port),
@@ -229,6 +234,33 @@ describe("unified receiver runtime", () => {
         const response = await fetch(`${base}${path}`);
         expect(response.status, path).toBe(401);
         expect(await response.json(), path).toEqual({ error: "unauthorized" });
+      }
+
+      const appRedirect = await fetch(`${base}/app`, { redirect: "manual" });
+      expect(appRedirect.status).toBe(302);
+      expect(appRedirect.headers.get("location")).toBe("/login");
+
+      const appShell = await fetch(`${base}/app`, {
+        headers: { cookie: "kintsugi_session_hint=1" },
+      });
+      expect(appShell.status).toBe(200);
+      expect(appShell.headers.get("content-type") ?? "").toContain("text/html");
+      expect(await appShell.text()).toContain("authenticated app shell");
+
+      const hintMe = await fetch(`${base}/api/auth/me`, {
+        headers: { cookie: "kintsugi_session_hint=1" },
+      });
+      expect(hintMe.status).toBe(401);
+      expect(await hintMe.json()).toEqual({ error: "unauthorized" });
+
+      for (const contentType of ["application/json", "application/x-www-form-urlencoded"]) {
+        const malformedLogin = await fetch(`${base}/api/auth/login`, {
+          method: "POST",
+          headers: { "content-type": contentType },
+          body: "{bad",
+        });
+        expect(malformedLogin.status, contentType).toBe(400);
+        expect(await malformedLogin.json(), contentType).toEqual({ error: "invalid_request" });
       }
 
       const invalidLogin = await fetch(`${base}/api/auth/login`, {

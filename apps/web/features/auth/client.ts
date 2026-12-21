@@ -5,6 +5,7 @@ import type {
   LogoutResult,
   MeResult,
 } from "./types.js";
+import { clearSessionHint } from "@/features/auth/session-hint";
 
 /** Same-origin auth transport for the browser shell (no React imports). */
 
@@ -174,9 +175,11 @@ export async function postLogout(
       credentials: "same-origin",
       headers: JSON_HEADERS,
     });
-    return response.status === 200
-      ? { ok: true }
-      : { ok: false, message: "Sign-out failed. Try again." };
+    if (response.status === 200) {
+      clearSessionHint();
+      return { ok: true };
+    }
+    return { ok: false, message: "Sign-out failed. Try again." };
   } catch {
     return {
       ok: false,

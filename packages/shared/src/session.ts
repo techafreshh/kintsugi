@@ -45,3 +45,15 @@ export function sessionHintSetCookie(secure = false): string {
   if (secure) attributes.push("Secure");
   return attributes.join("; ");
 }
+
+/** `Set-Cookie` value clearing the readable hint cookie on logout. */
+export function sessionHintClearSetCookie(secure = false): string {
+  const attributes = [
+    `${SESSION_HINT_COOKIE_NAME}=`,
+    "Path=/",
+    "SameSite=Lax",
+    "Max-Age=0",
+  ];
+  if (secure) attributes.push("Secure");
+  return attributes.join("; ");
+}

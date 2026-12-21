@@ -23,20 +23,31 @@ function readCookie(header: string, name: string): string | null {
   return null;
 }
 
+interface SessionHintDocument {
+  cookie: string;
+}
+
+// The root tsconfig has no DOM lib, so browser globals are read through globalThis.
+function sessionDocument(): SessionHintDocument | undefined {
+  return (globalThis as { document?: SessionHintDocument }).document;
+}
+
 /** True when the browser exposes either a session cookie or its hint marker. */
 export function hasBrowserSession(): boolean {
-  if (typeof document === "undefined") return false;
+  const doc = sessionDocument();
+  if (doc === undefined) return false;
   return (
-    readCookie(document.cookie, SESSION_HINT_COOKIE_NAME) !== null ||
-    readCookie(document.cookie, SESSION_COOKIE_NAME) !== null
+    readCookie(doc.cookie, SESSION_HINT_COOKIE_NAME) !== null ||
+    readCookie(doc.cookie, SESSION_COOKIE_NAME) !== null
   );
 }
 
 /** Mark a successful login so the client can gate `/app` before `/me` replies. */
 export function setSessionHint(): void {
-  if (typeof document === "undefined") return;
-  const secure =
-    typeof window !== "undefined" && window.location.protocol === "https:";
+  const doc = sessionDocument();
+  if (doc === undefined) return;
+  const location = (globalThis as { location?: { protocol?: string } }).location;
+  const secure = location?.protocol === "https:";
   const attributes = [
     `${SESSION_HINT_COOKIE_NAME}=${SESSION_HINT_COOKIE_VALUE}`,
     "Path=/",
@@ -44,11 +55,12 @@ export function setSessionHint(): void {
     `Max-Age=${SESSION_HINT_MAX_AGE_SECONDS}`,
   ];
   if (secure) attributes.push("Secure");
-  document.cookie = attributes.join("; ");
+  doc.cookie = attributes.join("; ");
 }
 
 /** Clear the readable marker (used alongside logout flows). */
 export function clearSessionHint(): void {
-  if (typeof document === "undefined") return;
-  document.cookie = `${SESSION_HINT_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0`;
+  const doc = sessionDocument();
+  if (doc === undefined) return;
+  doc.cookie = `${SESSION_HINT_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0`;
 }
