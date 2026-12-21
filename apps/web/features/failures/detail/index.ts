@@ -7,6 +7,8 @@ export {
   APPROVALS_APP_PATH,
   FAILURES_BACK_PATH,
   approvalsPath,
+  artifactApiPath,
+  artifactIdFromKey,
   parseFailureIdFromPath,
 } from "./paths";
 export {
@@ -27,6 +29,7 @@ export {
 } from "./format";
 export type {
   FailureDetail,
+  FailureDetailArtifact,
   FailureDetailAssertion,
   FailureDetailDiagnosis,
   FailureDetailDiff,
@@ -36,5 +39,6 @@ export type {
   FailureDetailPatchOp,
   FailureDetailReplay,
   FailureDetailTimelineNode,
+  FailureDetailTrace,
   FetchFailureDetailResult,
 } from "./types";

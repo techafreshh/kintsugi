@@ -83,6 +83,31 @@ export interface FailureDetailReplay {
   completedAt: string | null;
 }
 
+export interface FailureDetailTrace {
+  id: string;
+  failureId: string | null;
+  diagnosisId: string | null;
+  stage: string;
+  model: string | null;
+  mode: string | null;
+  durationMs: number;
+  tokensIn: number;
+  tokensOut: number;
+  cost: number;
+  prompt: string | null;
+  response: string | null;
+  parsedVerdict: unknown;
+  error: string | null;
+  createdAt: string | null;
+}
+
+export interface FailureDetailArtifact {
+  id: string;
+  label: string;
+  href: string;
+  sourceKey: string;
+}
+
 export interface FailureDetail {
   id: string;
   status: string;
@@ -100,6 +125,8 @@ export interface FailureDetail {
   diagnosis: FailureDetailDiagnosis | null;
   patches: FailureDetailPatch[];
   replays: FailureDetailReplay[];
+  traces: FailureDetailTrace[];
+  artifacts: FailureDetailArtifact[];
 }
 
 export type FetchFailureDetailResult =
