@@ -110,6 +110,12 @@ interface VerificationBody {
   verified_at: string | null;
 }
 
+interface ApprovalDetailBody {
+  patch_status: string;
+  approval_status: string | null;
+  status: string;
+}
+
 interface JsonResponseLike {
   status(): number;
   json(): Promise<unknown>;
@@ -616,6 +622,20 @@ test("onboarding → capture → replay → approve → verified", async ({ page
       status: "verified",
       verified: true,
       verified_execution_id: state.expected.followupExecutionId,
+    });
+
+    const approvalResponse = await page.request.get(
+      `${state.baseUrl}/api/patches/${patchId}`,
+    );
+    const approval = await jsonBody<ApprovalDetailBody>(
+      approvalResponse,
+      200,
+      "GET /api/patches/:id",
+    );
+    expect(approval).toMatchObject({
+      status: "verified",
+      patch_status: "verified",
+      approval_status: "verified",
     });
 
     await page.setViewportSize({ width: 1280, height: 720 });

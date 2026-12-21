@@ -1,8 +1,8 @@
 /**
  * Post-publish verification persistence (issue #101): tenant-scoped context
  * reads, latest-patch-by-failure lookup, and guarded published -> verified
- * updates with MTTR, verified execution id, and one audit row. All SQL under
- * `tenantScope` (RLS).
+ * updates of patch, failure, and approval status with MTTR, verified execution
+ * id, and one audit row. All SQL under `tenantScope` (RLS).
  */
 import type {
   VerifyProdContext,
@@ -148,7 +148,9 @@ export function createVerifyProdRepository(
         }
         await client.query(
           `UPDATE approvals
-              SET verified_at = $2::timestamptz, mttr_ms = $3
+              SET status = 'verified',
+                  verified_at = $2::timestamptz,
+                  mttr_ms = $3
             WHERE patch_id = $1
                OR (patch_id IS NULL AND $4::uuid IS NOT NULL
                    AND failure_id = $4::uuid)`,
