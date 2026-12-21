@@ -6,6 +6,7 @@ import {
   createFailureService,
   evaluateTransition,
   extractLastNodeName,
+  FAILURE_STATUSES,
   normalizeErrorClass,
   normalizeStatus,
   resolveErrorClass,
@@ -161,6 +162,11 @@ describe("failure lifecycle state machine", () => {
     expect(normalizeStatus("published")).toBe("published");
     expect(normalizeStatus("rolled-back")).toBe("rolled_back");
     expect(normalizeStatus("rolledBack")).toBe("rolled_back");
+    expect(normalizeStatus("replay_failed")).toBe("replay_failed");
+    expect(normalizeStatus("Replay Failed")).toBe("replay_failed");
+    expect(normalizeStatus("replayFailed")).toBe("replay_failed");
+    expect(FAILURE_STATUSES).toContain("replay_failed");
+    expect(new Set(FAILURE_STATUSES).size).toBe(FAILURE_STATUSES.length);
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
   });
@@ -190,6 +196,7 @@ describe("failure lifecycle state machine", () => {
       ["new", "failed", "pipeline"],
       ["patched", "failed", "pipeline"],
       ["failed", "dismissed", "api"],
+      ["replay_failed", "dismissed", "api"],
     ];
     for (const [from, to, stage] of cases) {
       const evaluation = evaluateTransition(from, to);
@@ -240,6 +247,30 @@ describe("failure lifecycle state machine", () => {
         `${status}->dismissed must stay blocked`,
       ).toBe(false);
     }
+    expect(evaluateTransition("replay_failed", "dismissed", "capture")).toEqual({
+      ok: false,
+      code: "stage_not_owner",
+      from: "replay_failed",
+      to: "dismissed",
+    });
+    expect(evaluateTransition("new", "replay_failed")).toEqual({
+      ok: false,
+      code: "invalid_transition",
+      from: "new",
+      to: "replay_failed",
+    });
+    expect(evaluateTransition("replay_failed", "diagnosing")).toEqual({
+      ok: false,
+      code: "invalid_transition",
+      from: "replay_failed",
+      to: "diagnosing",
+    });
+    expect(evaluateTransition("replay_failed", "failed")).toEqual({
+      ok: false,
+      code: "invalid_transition",
+      from: "replay_failed",
+      to: "failed",
+    });
     expect(evaluateTransition("new", "dismissed", "user")).toMatchObject({
       ok: true,
       stage: "api",
@@ -389,6 +420,30 @@ describe("failure service use cases", () => {
         to: "2026-01-31T23:59:59.999Z",
       },
     });
+
+    await service.list(TENANT_A, { status: "replay_failed" });
+    expect(repository.listCalls[1]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        status: "replay_failed",
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
+
+    await service.list(TENANT_A, { status: "replayFailed" });
+    expect(repository.listCalls[2]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        status: "replay_failed",
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
   });
 
   it("enriches list and detail entries with deterministic fingerprints", async () => {
@@ -524,6 +579,26 @@ describe("failure service use cases", () => {
       ok: false,
       error: "not_found",
     });
+  });
+
+  it("dismisses replay_failed failures through the api stage", async () => {
+    const repository = new FakeFailureRepository();
+    const service = createFailureService({ repository });
+    repository.add(makeDetail({ status: "replay_failed" }));
+
+    const outcome = await service.dismiss(TENANT_A, FAILURE_ID);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("expected dismiss ok");
+    expect(outcome.failure.failure.status).toBe("dismissed");
+    expect(repository.transitions).toEqual([
+      {
+        tenantId: TENANT_A,
+        failureId: FAILURE_ID,
+        expectedStatus: "replay_failed",
+        nextStatus: "dismissed",
+        stage: "api",
+      },
+    ]);
   });
 
   it("blocks dismissing published, verified, or rolled_back failures", async () => {
