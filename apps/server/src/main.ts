@@ -45,6 +45,7 @@ import {
 } from "./replay/index.js";
 import { createReportsService } from "./reports/index.js";
 import { loadEncryptionConfig } from "./security/crypto.js";
+import { closeServer, installShutdownHandlers } from "./shutdown.js";
 import {
   createVerifyProdEnqueuer,
   createVerifyProdService,
@@ -55,7 +56,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
+export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<void> {
   const config = loadServerConfig(env);
   const pool = createPool(config.databaseUrl);
   pool.on("error", () => undefined);
@@ -158,10 +159,15 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => void {
     console.error(`kintsugi queue start failed: ${errorMessage(error)}`);
   });
   console.log(`kintsugi api listening on :${config.port}`);
+  let stopPromise: Promise<void> | null = null;
   return () => {
-    server.close();
-    void queue.stop().catch(() => undefined);
-    void pool.end().catch(() => undefined);
+    if (stopPromise !== null) return stopPromise;
+    stopPromise = (async () => {
+      await closeServer(server);
+      await queue.stop().catch(() => undefined);
+      await pool.end().catch(() => undefined);
+    })();
+    return stopPromise;
   };
 }
 
@@ -176,5 +182,9 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
-  startApi();
+  const stop = startApi();
+  installShutdownHandlers(
+    { close: stop },
+    { onSignal: (signal) => console.log(`kintsugi api stopping (${signal})`) },
+  );
 }
