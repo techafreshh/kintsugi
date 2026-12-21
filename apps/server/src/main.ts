@@ -157,6 +157,7 @@ export function startApi(env: NodeJS.ProcessEnv = process.env): () => Promise<vo
     audit,
     demo,
     reports,
+    publicUrl: config.publicUrl,
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {

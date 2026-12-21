@@ -221,7 +221,7 @@ Every application variable is optional: unset (or blank) disables the feature th
 | `TINYFISH_API_KEY` | unset (search off) | TinyFish search credentials; unset (or blank) keeps diagnose enrichment offline with zero outbound search calls. |
 | `TINYFISH_API_BASE_URL` | built-in default | Override of the TinyFish search base URL (`https://agent.tinyfish.ai`); blank means the built-in default. |
 | `MOCK_UPSTREAM_URL` | seeder default `http://localhost:3001` | Mock-upstream root driving the demo workflow HTTP node (`<base>/api/users`). |
-| `KINTSUGI_PUBLIC_URL` | `http://localhost:<port>` | Public Kintsugi root used to build the error-trigger `/error-hook` target. |
+| `KINTSUGI_PUBLIC_URL` | `http://localhost:<port>` | Public Kintsugi root used to build the error-trigger `/error-hook` target and the v2 instance hook URL base (`<base>/hooks/<token>`); in v2, blank or invalid values fall back to the direct request origin with forwarded headers ignored. |
 | `DATABASE_URL` | built from `POSTGRES_*` | Postgres connection string for `npm run migrate`; blank builds the local URL from `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (omitting the password segment when `POSTGRES_PASSWORD` is blank). |
 | `POSTGRES_DB` | `kintsugi` | Local Postgres database name used by compose and the blank-`DATABASE_URL` fallback. |
 | `POSTGRES_USER` | `kintsugi` | Local Postgres user used by compose and the blank-`DATABASE_URL` fallback. |

@@ -6,6 +6,7 @@ import {
   loadServerConfig,
   resolveDatabaseUrl,
   resolvePort,
+  resolvePublicUrl,
 } from "../apps/server/src/config.js";
 
 // Issue #149: password fixtures are assembled at runtime so this file
@@ -44,8 +45,42 @@ describe("server config", () => {
     expect(loadServerConfig({})).toEqual({
       port: 8080,
       databaseUrl: DEFAULT_DATABASE_URL,
+      publicUrl: undefined,
     });
     expect(DEFAULT_DATABASE_URL).toBe("postgres://kintsugi@127.0.0.1:5432/kintsugi");
+  });
+
+  it("parses KINTSUGI_PUBLIC_URL into a normalized base and ignores blank or invalid values", () => {
+    expect(
+      loadServerConfig({
+        KINTSUGI_PUBLIC_URL: " https://kintsugi.example/base/ ",
+      }).publicUrl,
+    ).toBe("https://kintsugi.example/base");
+    expect(
+      resolvePublicUrl({ KINTSUGI_PUBLIC_URL: "http://localhost:8080/" }),
+    ).toBe("http://localhost:8080");
+    expect(
+      resolvePublicUrl({ KINTSUGI_PUBLIC_URL: "https://kintsugi.example:443/" }),
+    ).toBe("https://kintsugi.example");
+    for (const invalid of [
+      undefined,
+      "",
+      "   ",
+      "not-a-url",
+      "ftp://kintsugi.example",
+      "https://user:pass@kintsugi.example",
+      "https://kintsugi.example/?x=1",
+      "https://kintsugi.example/#frag",
+    ]) {
+      expect(
+        resolvePublicUrl({ KINTSUGI_PUBLIC_URL: invalid }),
+        String(invalid),
+      ).toBeUndefined();
+    }
+    expect(
+      loadServerConfig({ KINTSUGI_PUBLIC_URL: "ftp://kintsugi.example" })
+        .publicUrl,
+    ).toBeUndefined();
   });
 
   it("honors a valid PORT and trims surrounding whitespace", () => {
