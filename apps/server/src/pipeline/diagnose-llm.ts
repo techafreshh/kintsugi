@@ -28,6 +28,7 @@ import {
 import type { RuleDiagnosisResult } from "./diagnose-rules.js";
 import {
   normalizeEvidenceQuote,
+  scrubEvidencePointer,
   type EvidencePointer,
 } from "./evidence.js";
 
@@ -68,10 +69,15 @@ function resolutionMap(
     prompt: EvidencePointer;
     collected: EvidencePointer;
   }>,
+  secrets: readonly string[],
 ): Map<string, EvidencePointer> {
   const map = new Map<string, EvidencePointer>();
   for (const candidate of candidates) {
-    const collected = normalizePointer(candidate.collected);
+    const rawCollected = normalizePointer(candidate.collected);
+    const collected = normalizePointer(
+      scrubEvidencePointer(rawCollected, secrets),
+    );
+    map.set(pointerKey(rawCollected), collected);
     map.set(pointerKey(collected), collected);
     map.set(pointerKey(normalizePointer(candidate.prompt)), collected);
     const redacted = redactJson(collected);
@@ -187,7 +193,7 @@ export function createLlmDiagnosisAdvisor(
       }
       const verdict = parsed.verdict;
 
-      const resolution = resolutionMap(built.evidence);
+      const resolution = resolutionMap(built.evidence, built.secrets);
       const unresolved: EvidencePointer[] = [];
       const resolvedEvidence: EvidencePointer[] = [];
       for (const candidate of verdict.evidence) {
@@ -214,7 +220,9 @@ export function createLlmDiagnosisAdvisor(
       const evidence =
         resolvedEvidence.length > 0
           ? resolvedEvidence
-          : collected.map((pointer) => normalizePointer(pointer));
+          : collected.map((pointer) =>
+              scrubEvidencePointer(normalizePointer(pointer), built.secrets),
+            );
       await safeRecordTrace(traces, {
         ...base,
         parsedVerdict: verdict,

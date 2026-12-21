@@ -45,4 +45,4 @@ export {
   type LlmTraceRepository,
   type LlmTraceWriter,
 } from "./trace.js";
-export { scrubSecretsInText } from "./secrets.js";
+export { scrubSecretsInText } from "../security/secrets.js";

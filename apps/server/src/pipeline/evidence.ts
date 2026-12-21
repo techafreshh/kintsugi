@@ -1,9 +1,11 @@
 /**
- * Deterministic diagnosis evidence pointer builder (issue #94): turns
+ * Deterministic diagnosis evidence pointer builder (issues #94/#195): turns
  * normalized traversal signals into exact `{kind, node, path, quote}`
- * pointers, deduped and capped. Pure: no I/O, framework, SQL, or LLM
- * imports.
+ * pointers, deduped, capped, and scrubbed of secret values. Pure: no I/O,
+ * framework, SQL, or LLM imports.
  */
+import { redactText } from "../security/redact.js";
+import { collectSecretValues, scrubSecretsInText } from "../security/secrets.js";
 import {
   collectDiagnosisSignals,
   type RawHttpSignal,
@@ -53,6 +55,35 @@ export function normalizeEvidenceQuote(value: string): string {
   return collapsed.slice(0, MAX_QUOTE);
 }
 
+/** Redacts and scrubs one evidence quote, then keeps quote normalization stable. */
+export function scrubEvidenceQuote(
+  value: string,
+  secrets: readonly string[] = [],
+): string {
+  return normalizeEvidenceQuote(scrubSecretsInText(redactText(value), secrets));
+}
+
+/** Returns a copy of one pointer with its quote scrubbed and structure intact. */
+export function scrubEvidencePointer(
+  pointer: EvidencePointer,
+  secrets: readonly string[] = [],
+): EvidencePointer {
+  return {
+    kind: pointer.kind,
+    node: pointer.node,
+    path: pointer.path,
+    quote: scrubEvidenceQuote(pointer.quote, secrets),
+  };
+}
+
+/** Scrubs every pointer quote without mutating the input pointers. */
+export function scrubEvidencePointers(
+  pointers: readonly EvidencePointer[],
+  secrets: readonly string[] = [],
+): EvidencePointer[] {
+  return pointers.map((pointer) => scrubEvidencePointer(pointer, secrets));
+}
+
 function statusQuote(code: number, rawQuote: string): string {
   const trimmed = rawQuote.trim();
   const prefixed = /^http\s+\d{3}\b/i.test(trimmed)
@@ -70,6 +101,7 @@ function httpKind(signal: RawHttpSignal): string {
 export function collectDiagnosisEvidence(input: unknown): CollectedDiagnosisEvidence {
   try {
     const signals = collectDiagnosisSignals(input);
+    const secrets = collectSecretValues(input);
     const pointers: EvidencePointer[] = [];
     const seenPointers = new Set<string>();
     const addPointer = (pointer: EvidencePointer): void => {
@@ -78,7 +110,7 @@ export function collectDiagnosisEvidence(input: unknown): CollectedDiagnosisEvid
         kind: pointer.kind,
         node: pointer.node,
         path: pointer.path === "" ? "fixture" : pointer.path,
-        quote: normalizeEvidenceQuote(pointer.quote),
+        quote: scrubEvidenceQuote(pointer.quote, secrets),
       };
       const key = `${normalized.kind}|${normalized.node ?? ""}|${normalized.path}|${normalized.quote}`;
       if (seenPointers.has(key)) return;
@@ -88,7 +120,7 @@ export function collectDiagnosisEvidence(input: unknown): CollectedDiagnosisEvid
 
     const http: HttpEvidence[] = signals.http.map((signal) => {
       const kind = httpKind(signal);
-      const quote = statusQuote(signal.code, signal.rawQuote);
+      const quote = scrubEvidenceQuote(statusQuote(signal.code, signal.rawQuote), secrets);
       const pointer: EvidencePointer = {
         kind,
         node: signal.node,

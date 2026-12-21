@@ -165,6 +165,36 @@ describe("deterministic diagnosis service", () => {
     expect(result.conclusive).toBe(true);
   });
 
+  it("scrubs secret values from deterministic evidence before persistence and return", async () => {
+    const repository = new MemoryDiagnosisRepository();
+    const secret = "instance-secret-key-1234567890abcdef";
+    repository.add(
+      failure({
+        payload: {
+          node: "Map",
+          statusCode: 401,
+          api_key: secret,
+          body: { error: "Unauthorized", detail: `rejected key ${secret}` },
+        },
+        errorMessage: `Request failed with key ${secret}`,
+      }),
+    );
+    const service = createDiagnosisService({ repository });
+    const outcome = await service.diagnose({ tenantId: TENANT_A, failureId: FAILURE_ID });
+    expect(outcome.status).toBe("diagnosed");
+    if (outcome.status !== "diagnosed") throw new Error("expected diagnosed");
+    expect(outcome.result.failure_class).toBe("credential_or_permission");
+    expect(outcome.result.rule_hits).toContain("http_401");
+    const persisted = repository.diagnoses[0]!.result;
+    expect(persisted.failure_class).toBe("credential_or_permission");
+    expect(persisted.rule_hits).toContain("http_401");
+    for (const evidence of [persisted.evidence, outcome.result.evidence]) {
+      const serialized = JSON.stringify(evidence);
+      expect(serialized).toContain("[REDACTED]");
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
   it("falls back to the payload artifact document for execution, workflow, and timeline", async () => {
     const repository = new MemoryDiagnosisRepository();
     const artifacts = new MemoryArtifactReader();

@@ -10,6 +10,8 @@ import {
   evaluateDiagnosisRules,
   type RuleDiagnosisResult,
 } from "./diagnose-rules.js";
+import { collectSecretValues } from "../security/secrets.js";
+import { scrubEvidencePointers } from "./evidence.js";
 import type { TimelineNode } from "./timeline.js";
 
 type UnknownRecord = Record<string, unknown>;
@@ -236,6 +238,23 @@ function normalizeAcceptedResult(result: RuleDiagnosisResult): RuleDiagnosisResu
   };
 }
 
+function scrubResultEvidence(result: RuleDiagnosisResult, secrets: readonly string[]): RuleDiagnosisResult {
+  const evidence = scrubEvidencePointers(result.evidence ?? result.evidencePointers ?? [], secrets);
+  return { ...result, evidence, evidencePointers: evidence };
+}
+
+function collectResultSecrets(failure: DiagnosisFailureContext, payloadDocument: unknown, artifacts: LoadedArtifacts, result: RuleDiagnosisResult): string[] {
+  return collectSecretValues({
+    payload: failure.payload,
+    errorMessage: failure.errorMessage,
+    timeline: failure.timeline,
+    payloadDocument,
+    execution: artifacts.execution,
+    workflow: artifacts.workflow,
+    result,
+  });
+}
+
 export function createDiagnosisService(
   options: DiagnosisServiceOptions,
 ): DiagnosisService {
@@ -284,6 +303,7 @@ export function createDiagnosisService(
         execution: artifacts.execution,
         workflow: artifacts.workflow,
       });
+      const payloadDocument = await artifacts.loadPayloadDocument();
 
       let persistenceInput: DiagnosisPersistenceInput = {
         tenantId: input.tenantId,
@@ -292,7 +312,6 @@ export function createDiagnosisService(
       };
 
       if (!result.conclusive && advisor !== undefined) {
-        const payloadDocument = await artifacts.loadPayloadDocument();
         let advice: DiagnosisAdvisorOutcome;
         try {
           advice = await advisor.advise({
@@ -310,11 +329,12 @@ export function createDiagnosisService(
           advice = { status: "unavailable" };
         }
         if (advice.status === "rejected") {
+          const secrets = collectResultSecrets(failure, payloadDocument, artifacts, result);
           return {
             status: "inconclusive",
             failureId: input.failureId,
             diagnosisId: null,
-            result,
+            result: scrubResultEvidence(result, secrets),
           };
         }
         if (advice.status === "accepted") {
@@ -332,6 +352,11 @@ export function createDiagnosisService(
         }
       }
 
+      const secrets = collectResultSecrets(failure, payloadDocument, artifacts, persistenceInput.result);
+      persistenceInput = {
+        ...persistenceInput,
+        result: scrubResultEvidence(persistenceInput.result, secrets),
+      };
       const recorded = await repository.recordRuleDiagnosis(persistenceInput);
       if (recorded.status === "not_found") return { status: "not_found" };
       if (recorded.status === "already_diagnosed") {

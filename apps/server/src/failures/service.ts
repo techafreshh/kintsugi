@@ -3,6 +3,7 @@
  * deterministic fingerprints, idempotent dismissal, and guarded transitions
  * over an injected `FailureRepository`. Framework- and SQL-free.
  */
+import { scrubEvidencePointers } from "../pipeline/evidence.js";
 import { computeFailureFingerprint, extractLastNodeName, resolveErrorClass } from "./fingerprint.js";
 import { evaluateTransition, normalizeStatus } from "./state-machine.js";
 import {
@@ -178,6 +179,12 @@ function enrichListRow(row: FailureListRow): FailureListEntry {
 
 function enrichDetail(data: FailureDetailData): FailureDetailEntry {
   const { diagnosis, patches, replays, auditEvents, traces, ...failure } = data;
+  const scrubbedDiagnosis =
+    diagnosis === null
+      ? null
+      : diagnosis.evidence === undefined
+        ? diagnosis
+        : { ...diagnosis, evidence: scrubEvidencePointers(diagnosis.evidence) };
   const fingerprint = computeFailureFingerprint({
     workflowId: failure.workflowId,
     lastNode: extractLastNodeName(failure.timeline, failure.payload),
@@ -190,7 +197,7 @@ function enrichDetail(data: FailureDetailData): FailureDetailEntry {
   return {
     failure,
     fingerprint,
-    diagnosis,
+    diagnosis: scrubbedDiagnosis,
     patches,
     replays,
     auditEvents,

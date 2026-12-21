@@ -497,7 +497,17 @@ describe("LLM diagnosis stage advisor", () => {
     expect(repo.diagnoses).toHaveLength(1);
     const recorded = repo.recorded[0]!;
     expect(recorded.result.evidence.length).toBeGreaterThan(0);
-    expect(recorded.result.evidence.some((pointer) => pointer.quote.includes(API_KEY))).toBe(true);
+    expect(
+      recorded.result.evidence.every((pointer) => !pointer.quote.includes(API_KEY)),
+    ).toBe(true);
+    expect(
+      recorded.result.evidence.some((pointer) => pointer.quote.includes("[REDACTED]")),
+    ).toBe(true);
+    expect(recorded.result.evidencePointers).toEqual(recorded.result.evidence);
+    if (outcome.status !== "diagnosed") throw new Error("expected diagnosed");
+    expect(
+      outcome.result.evidence.every((pointer) => !pointer.quote.includes(API_KEY)),
+    ).toBe(true);
     const prompt = traces.records[0]!.prompt!;
     expect(prompt).not.toContain(API_KEY);
     expect(prompt).toContain("[REDACTED]");
