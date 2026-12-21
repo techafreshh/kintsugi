@@ -76,13 +76,35 @@ function collectionFrom(payload: unknown): unknown[] {
   return [];
 }
 
-export function normalizeExecutionList(payload: unknown): VerifyExecutionSummary[] {
-  const summaries: VerifyExecutionSummary[] = [];
-  for (const entry of collectionFrom(payload)) {
-    const summary = toSummary(entry);
-    if (summary !== null) summaries.push(summary);
+export interface ExecutionPage {
+  executions: VerifyExecutionSummary[];
+  nextCursor: string | null;
+}
+
+function cursorFrom(parsed: unknown): string | null {
+  if (!isRecord(parsed)) return null;
+  for (const key of ["nextCursor", "next_cursor"]) {
+    const value = parsed[key];
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed !== "") return trimmed;
+    }
   }
-  return summaries;
+  return null;
+}
+
+export function parseExecutionPage(payload: unknown): ExecutionPage {
+  const parsed = parseMaybeJson(payload);
+  const executions: VerifyExecutionSummary[] = [];
+  for (const entry of collectionFrom(parsed)) {
+    const summary = toSummary(entry);
+    if (summary !== null) executions.push(summary);
+  }
+  return { executions, nextCursor: cursorFrom(parsed) };
+}
+
+export function normalizeExecutionList(payload: unknown): VerifyExecutionSummary[] {
+  return parseExecutionPage(payload).executions;
 }
 
 export function isSuccessfulExecution(

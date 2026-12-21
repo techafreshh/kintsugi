@@ -7,14 +7,15 @@
 import {
   computeMttrMs,
   isVerificationWindowExpired,
-  normalizeExecutionList,
   selectVerificationExecution,
   DEFAULT_WINDOW_MS,
 } from "./select.js";
+import { listAllExecutions } from "./pagination.js";
 import type {
   VerifyClientResolver,
   VerifyProdContext,
   VerifyProdOutcome,
+  VerifyExecutionSummary,
   VerifyProdRepository,
   VerifyProdService,
 } from "./types.js";
@@ -223,15 +224,15 @@ export function createVerifyProdService(
       };
     }
 
-    let rawExecutions: unknown;
+    let executions: VerifyExecutionSummary[];
     try {
-      rawExecutions = await client.listExecutions({
+      executions = await listAllExecutions(client, {
         workflowId: context.workflowId,
         status: "success",
       });
     } catch {
       try {
-        rawExecutions = await client.listExecutions();
+        executions = await listAllExecutions(client);
       } catch (fallbackError) {
         return {
           status: "upstream_error",
@@ -242,7 +243,6 @@ export function createVerifyProdService(
         };
       }
     }
-    const executions = normalizeExecutionList(rawExecutions);
     const selected = selectVerificationExecution(executions, {
       workflowId: context.workflowId,
       publishedAt: context.publishedAt,

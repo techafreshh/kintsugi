@@ -4,8 +4,11 @@ import {
   createVerifyProdEnqueuer,
   createVerifyProdJobProcessor,
   createVerifyProdService,
+  EXECUTION_PAGE_LIMIT,
   isVerificationWindowExpired,
+  listAllExecutions,
   normalizeExecutionList,
+  parseExecutionPage,
   parseVerifyProdJobData,
   selectVerificationExecution,
   type VerifyExecutionsClient,
@@ -115,13 +118,24 @@ class MemoryVerifyRepository implements VerifyProdRepository {
   }
 }
 
+interface FakeScriptStep {
+  response?: unknown;
+  error?: unknown;
+}
+
 class FakeExecutionsClient implements VerifyExecutionsClient {
   readonly calls: unknown[] = [];
   responses: unknown[] = [];
   errors: unknown[] = [];
+  script: FakeScriptStep[] = [];
 
   async listExecutions(options?: unknown): Promise<unknown> {
     this.calls.push(options);
+    if (this.script.length > 0) {
+      const step = this.script.shift()!;
+      if (step.error !== undefined) throw step.error;
+      return step.response ?? { data: [] };
+    }
     const error = this.errors.shift();
     if (error !== undefined) throw error;
     return this.responses.shift() ?? { data: [] };
@@ -238,6 +252,52 @@ describe("verify-prod selection and MTTR rules", () => {
     expect(untimed?.execution.id).toBe("untimed");
   });
 
+  it("parses cursor pages and tolerates snake_case cursor aliases", () => {
+    expect(
+      parseExecutionPage({
+        data: [{ id: "1", status: "success" }],
+        nextCursor: "page-2",
+      }),
+    ).toEqual({
+      executions: [
+        {
+          id: "1",
+          workflowId: null,
+          status: "success",
+          finished: null,
+          startedAt: null,
+          stoppedAt: null,
+        },
+      ],
+      nextCursor: "page-2",
+    });
+    expect(
+      parseExecutionPage({
+        executions: [{ id: "2", status: "error" }],
+        next_cursor: "snake-2",
+      }).nextCursor,
+    ).toBe("snake-2");
+    expect(parseExecutionPage({ data: [], nextCursor: "" }).nextCursor).toBeNull();
+    expect(parseExecutionPage([{ id: "3", status: "error" }]).nextCursor).toBeNull();
+  });
+
+  it("bounds traversal with a page cap", async () => {
+    const calls: unknown[] = [];
+    const client: VerifyExecutionsClient = {
+      async listExecutions(options) {
+        calls.push(options);
+        return { data: [], nextCursor: `page-${calls.length + 1}` };
+      },
+    };
+    await listAllExecutions(client, { status: "success" }, { maxPages: 3 });
+    expect(calls).toHaveLength(3);
+    expect(calls).toEqual([
+      { status: "success", limit: 100 },
+      { status: "success", limit: 100, cursor: "page-2" },
+      { status: "success", limit: 100, cursor: "page-3" },
+    ]);
+  });
+
   it("computes MTTR from failure creation with fallbacks and clamps at zero", () => {
     expect(
       computeMttrMs({
@@ -309,7 +369,80 @@ describe("verify-prod service", () => {
       verifiedExecutionId: "exec-new",
       mttrMs: 3_720_000,
     });
-    expect(client.calls[0]).toEqual({ workflowId: WORKFLOW_ID, status: "success" });
+    expect(client.calls[0]).toEqual({
+      workflowId: WORKFLOW_ID,
+      status: "success",
+      limit: EXECUTION_PAGE_LIMIT,
+    });
+  });
+
+  it("follows nextCursor and verifies against the earliest success across pages", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({
+      data: [
+        {
+          id: "exec-later",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          startedAt: "2026-03-05T10:03:00.000Z",
+          stoppedAt: "2026-03-05T10:04:00.000Z",
+        },
+      ],
+      nextCursor: "page-2",
+    });
+    client.responses.push({
+      data: [
+        {
+          id: "exec-earlier",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          startedAt: "2026-03-05T10:01:00.000Z",
+          stoppedAt: "2026-03-05T10:02:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("verified");
+    if (outcome.status !== "verified") return;
+    expect(outcome.verifiedExecutionId).toBe("exec-earlier");
+    expect(outcome.verifiedAt).toBe("2026-03-05T10:02:00.000Z");
+    expect(outcome.mttrMs).toBe(3_720_000);
+    expect(repository.marks[0]?.verifiedExecutionId).toBe("exec-earlier");
+    expect(client.calls).toEqual([
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100 },
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100, cursor: "page-2" },
+    ]);
+  });
+
+  it("returns pending only after traversing every page", async () => {
+    const { service, repository, client } = harness();
+    client.responses.push({
+      data: [
+        {
+          id: "stale-1",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T09:00:00.000Z",
+        },
+      ],
+      nextCursor: "page-2",
+    });
+    client.responses.push({
+      data: [{ id: "exec-err", status: "error" }],
+      nextCursor: "page-3",
+    });
+    client.responses.push({ data: [], nextCursor: null });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("pending");
+    expect(repository.marks).toHaveLength(0);
+    expect(client.calls).toHaveLength(3);
+    expect(client.calls[2]).toEqual({
+      workflowId: WORKFLOW_ID,
+      status: "success",
+      limit: 100,
+      cursor: "page-3",
+    });
   });
 
   it("returns pending without changing status when no success exists yet", async () => {
@@ -386,10 +519,132 @@ describe("verify-prod service", () => {
     const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
     expect(outcome.status).toBe("verified");
     expect(client.calls).toEqual([
-      { workflowId: WORKFLOW_ID, status: "success" },
-      undefined,
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100 },
+      { limit: 100 },
     ]);
     expect(repository.marks[0]?.verifiedExecutionId).toBe("exec-fallback");
+  });
+
+  it("paginates the unfiltered fallback and selects the earliest success", async () => {
+    const { service, client } = harness();
+    client.errors.push(Object.assign(new Error("unsupported filter"), { status: 400 }));
+    client.responses.push({
+      data: [
+        {
+          id: "exec-unfiltered-later",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T10:09:00.000Z",
+        },
+      ],
+      nextCursor: "fallback-2",
+    });
+    client.responses.push({
+      data: [
+        {
+          id: "exec-unfiltered-earlier",
+          workflowId: WORKFLOW_ID,
+          status: "success",
+          stoppedAt: "2026-03-05T10:04:00.000Z",
+        },
+      ],
+      nextCursor: null,
+    });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("verified");
+    if (outcome.status !== "verified") return;
+    expect(outcome.verifiedExecutionId).toBe("exec-unfiltered-earlier");
+    expect(outcome.mttrMs).toBe(3_840_000);
+    expect(client.calls).toEqual([
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100 },
+      { limit: 100 },
+      { limit: 100, cursor: "fallback-2" },
+    ]);
+  });
+
+  it("restarts fallback from the first page when filtered pagination fails mid-walk", async () => {
+    const { service, client } = harness();
+    client.script.push(
+      {
+        response: {
+          data: [
+            {
+              id: "exec-filtered-later",
+              workflowId: WORKFLOW_ID,
+              status: "success",
+              stoppedAt: "2026-03-05T10:09:00.000Z",
+            },
+          ],
+          nextCursor: "filtered-2",
+        },
+      },
+      { error: Object.assign(new Error("page failed"), { status: 502 }) },
+      {
+        response: {
+          data: [
+            {
+              id: "exec-fallback-earlier",
+              workflowId: WORKFLOW_ID,
+              status: "success",
+              stoppedAt: "2026-03-05T10:03:00.000Z",
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    );
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("verified");
+    if (outcome.status !== "verified") return;
+    expect(outcome.verifiedExecutionId).toBe("exec-fallback-earlier");
+    expect(client.calls).toEqual([
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100 },
+      { workflowId: WORKFLOW_ID, status: "success", limit: 100, cursor: "filtered-2" },
+      { limit: 100 },
+    ]);
+  });
+
+  it("surfaces upstream_error when paginated fallback also fails", async () => {
+    const { service, client } = harness();
+    client.errors.push(new Error("filtered failed"));
+    client.errors.push(
+      Object.assign(new Error("fallback failed"), { status: 503, detail: "busy" }),
+    );
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome).toMatchObject({
+      status: "upstream_error",
+      message: "fallback failed",
+      detail: "busy",
+      httpStatus: 503,
+    });
+    expect(client.calls).toHaveLength(2);
+  });
+
+  it("stops traversal on repeated or empty cursors", async () => {
+    const { service, client } = harness();
+    client.responses.push({ data: [], nextCursor: "loop" });
+    client.responses.push({ data: [], nextCursor: "loop" });
+    const outcome = await service.poll({ tenantId: TENANT, patchId: PATCH_ID });
+    expect(outcome.status).toBe("pending");
+    expect(client.calls).toHaveLength(2);
+
+    const emptyCursor = harness();
+    emptyCursor.client.responses.push({ data: [], nextCursor: "   " });
+    const emptyOutcome = await emptyCursor.service.poll({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(emptyOutcome.status).toBe("pending");
+    expect(emptyCursor.client.calls).toHaveLength(1);
+
+    const absentCursor = harness();
+    absentCursor.client.responses.push({ data: [] });
+    const absentOutcome = await absentCursor.service.poll({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(absentOutcome.status).toBe("pending");
+    expect(absentCursor.client.calls).toHaveLength(1);
   });
 
   it("rejects non-published patches and is idempotent once verified", async () => {
