@@ -50,11 +50,6 @@ Expected outcomes, all exit `0`:
 3. The Playwright spec drives these steps and proves the failure reaches
    status `verified`:
    - **Login:** `/login` posts `POST /api/auth/login` and lands on `/app`.
-   - **Sign up:** `/signup` (alias `/register`) posts `POST /api/auth/register`
-     and lands on `/app` with a new tenant owner session (covered by
-     [test/accounts-api.test.ts](../test/accounts-api.test.ts),
-     [test/registration.test.ts](../test/registration.test.ts), and
-     [test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts)).
    - **Onboarding:** `/app/instances` connects an instance with
      `POST /api/instances`, shows the one-time `hook_url` and
      `webhook_secret`, and records `active` / `healthy` / `self_hosted`.
@@ -87,6 +82,15 @@ Expected outcomes, all exit `0`:
      ([e2e/fixtures/screenshots.ts](../e2e/fixtures/screenshots.ts)); the
      spec also asserts zero off-origin browser requests.
 4. Confirm the run ends with Playwright `1 passed` and exit code `0`.
+
+Self-serve account creation (`POST /api/auth/register` with alias
+`POST /api/auth/signup`, plus `/signup` and `/register`) and owner user
+creation (`POST /api/users`) are covered by
+[test/accounts-api.test.ts](../test/accounts-api.test.ts),
+[test/registration.test.ts](../test/registration.test.ts),
+[test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts),
+[test/auth-live.test.ts](../test/auth-live.test.ts), and the embedded-runtime
+black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts).
 
 ### Manual compose path
 
