@@ -39,6 +39,7 @@ export function registerAuditRoutes(
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const events = await audit.list(auth.tenantId);
     const serialized = events.map(serializeAuditEvent);
+    c.header("Cache-Control", "no-store");
     return c.json({ ok: true, events: serialized, audit_events: serialized });
   });
 
@@ -46,6 +47,7 @@ export function registerAuditRoutes(
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const result = await audit.verify(auth.tenantId);
+    c.header("Cache-Control", "no-store");
     if (result.valid) return c.json({ valid: true }, 200);
     return c.json(
       { valid: false, first_broken_id: result.first_broken_id },
