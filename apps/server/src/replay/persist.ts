@@ -57,9 +57,7 @@ function reportFromRecord(record: ReplayRecord): ReplayReport {
       record.completedAt ?? resultRecord.completed_at ?? resultRecord.completedAt,
     logsObjectKey: record.logsObjectKey,
   };
-  const report = buildReplayReport(input);
-  if (record.outcome !== null) report.outcome = record.outcome;
-  return report;
+  return buildReplayReport(input);
 }
 
 function mergePersistInput(
@@ -102,7 +100,7 @@ function persistedOutcome(
     report,
     replayId: replay.id,
     replay_id: replay.id,
-    outcome: replay.outcome ?? report.outcome,
+    outcome: report.outcome,
     runner_type: replay.runnerType,
     assertions: replay.assertions,
     mocked_calls: replay.mockedCalls,

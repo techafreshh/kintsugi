@@ -358,6 +358,7 @@ describe("mock HTTP proxy", () => {
       expect(report.mockedCalls).toBe(1);
       expect(report.mocked_calls).toBe(1);
       expect(report.violations).toBe(1);
+      expect(report.outcome).toBe("failed");
       expect(report.logs).toHaveLength(2);
     }
     const logs = serializeReplayLogs(direct, {
@@ -366,6 +367,12 @@ describe("mock HTTP proxy", () => {
     });
     expect(logs).toContain('"mocked_calls":1');
     expect(logs).toContain('"violations":1');
+    expect(logs).toContain('"outcome":"failed"');
+
+    const clean = createMockProxy(invoiceCassette());
+    clean.handle({ method: "POST", url: INVOICE_URL, body: INVOICE_BODY });
+    expect(clean.violations).toBe(0);
+    expect(buildReplayReport(clean).outcome).toBe("passed");
   });
 
   it("performs no live egress on a cassette miss", () => {

@@ -54,6 +54,11 @@ export function serializeReplay(
     ? (redactedAssertions as ReplayAssertion[])
     : [];
 
+  const violations =
+    finiteNumber(record.violations) ??
+    finiteNumber(resultRecord.violations) ??
+    0;
+
   const rawOutcome = record.outcome ?? resultRecord.outcome;
   let outcome = normalizeReplayOutcome(rawOutcome);
   if (outcome === null) {
@@ -62,6 +67,7 @@ export function serializeReplay(
       outcome = statusOutcome;
     }
   }
+  if (outcome === "passed" && violations > 0) outcome = "failed";
 
   const runnerType =
     stringOrNull(
@@ -76,10 +82,6 @@ export function serializeReplay(
     finiteNumber(record.mockedCalls) ??
     finiteNumber(resultRecord.mocked_calls) ??
     finiteNumber(resultRecord.mockedCalls) ??
-    0;
-  const violations =
-    finiteNumber(record.violations) ??
-    finiteNumber(resultRecord.violations) ??
     0;
   const durationMs =
     finiteNumber(record.durationMs) ??
