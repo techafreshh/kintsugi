@@ -36,7 +36,7 @@ const NETWORK_MESSAGE =
 function authErrorMessage(status: number): string | null {
   if (status === 401) return "Your session expired. Sign in again to continue.";
   if (status === 403) {
-    return "Only workspace owners can approve, roll back, send back, or dismiss patches.";
+    return "Only workspace owners can approve, reject, roll back, send back, or dismiss patches.";
   }
   return null;
 }

@@ -122,6 +122,8 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("Confirm send back");
     expect(actions).toContain("Confirm dismiss");
     expect(actions).toContain("Confirm rollback");
+    expect(actions).toContain("label: \"Reject\"");
+    expect(actions).toContain("Confirm reject");
     expect(actions).toContain("Publish conflict");
   });
 
@@ -139,6 +141,8 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("rollback");
     expect(actions).toContain("dismiss");
     expect(actions).toContain("approve");
+    expect(actions).toContain("case \"reject\"");
+    expect(actions).toContain("return \"rejected\"");
   });
 
   it("vendors coss dialog + scroll-area and records them in the UI ledger", () => {
@@ -186,5 +190,7 @@ describe("approvals route and UI contracts", () => {
     const block = api.slice(start, api.indexOf("]);", start) + 3);
     expect(block).not.toContain("sent_back");
     expect(block).toContain("awaiting_approval");
+    expect(api).toContain("/api/patches/:id/reject");
+    expect(api).toContain("/api/approvals/:id/reject");
   });
 });

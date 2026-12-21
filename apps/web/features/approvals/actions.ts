@@ -28,6 +28,7 @@ const AWAITING_ACTIONS: readonly ApprovalAction[] = [
   "approve",
   "send_back",
   "dismiss",
+  "reject",
 ];
 
 const ROLLBACK_ACTIONS: readonly ApprovalAction[] = ["rollback"];
@@ -63,6 +64,8 @@ export function canonicalActionStatus(action: ApprovalAction): string {
       return "sent_back";
     case "dismiss":
       return "dismissed";
+    case "reject":
+      return "rejected";
   }
 }
 
@@ -137,6 +140,17 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     title: "Dismiss this patch?",
     description:
       "Dismissing removes the patch from the approvals queue so it is never published. Nothing is written to n8n.",
+  },
+  reject: {
+    action: "reject",
+    label: "Reject",
+    confirmLabel: "Confirm reject",
+    pendingLabel: "Rejecting…",
+    rowVariant: "destructive-outline",
+    dialogVariant: "destructive-outline",
+    title: "Reject this patch?",
+    description:
+      "Rejecting closes the patch as rejected without publishing it. Nothing is written to n8n.",
   },
 };
 

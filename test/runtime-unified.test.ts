@@ -168,6 +168,11 @@ describe("unified receiver runtime", () => {
       join(webRoot, "instances", "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi instances</title></head><body>instances onboarding shell</body></html>",
     );
+    mkdirSync(join(webRoot, "app", "approvals"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "app", "approvals", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi approvals</title></head><body>approvals queue shell</body></html>",
+    );
     const spawned = spawnReceiver({
       ...process.env,
       PORT: String(port),
@@ -249,6 +254,11 @@ describe("unified receiver runtime", () => {
       });
       expect(instancesRedirect.status).toBe(302);
       expect(instancesRedirect.headers.get("location")).toBe("/login");
+      const approvalsRedirect = await fetch(`${base}/app/approvals`, {
+        redirect: "manual",
+      });
+      expect(approvalsRedirect.status).toBe(302);
+      expect(approvalsRedirect.headers.get("location")).toBe("/login");
 
       const appShell = await fetch(`${base}/app`, {
         headers: { cookie: "kintsugi_session_hint=1" },
@@ -256,6 +266,15 @@ describe("unified receiver runtime", () => {
       expect(appShell.status).toBe(200);
       expect(appShell.headers.get("content-type") ?? "").toContain("text/html");
       expect(await appShell.text()).toContain("authenticated app shell");
+
+      const approvalsShell = await fetch(`${base}/app/approvals`, {
+        headers: { cookie: "kintsugi_session_hint=1" },
+      });
+      expect(approvalsShell.status).toBe(200);
+      expect(approvalsShell.headers.get("content-type") ?? "").toContain(
+        "text/html",
+      );
+      expect(await approvalsShell.text()).toContain("approvals queue shell");
 
       const hintMe = await fetch(`${base}/api/auth/me`, {
         headers: { cookie: "kintsugi_session_hint=1" },
@@ -371,12 +390,25 @@ describe("unified receiver runtime", () => {
       expect(secondTenant.status).toBe(201);
       expect(secondTenant.json.tenant_id).not.toBe(firstTenant.json.tenant_id);
 
-      for (const path of ["/api/failures", "/api/audit", "/api/reports/weekly"]) {
+      for (const path of [
+        "/api/failures",
+        "/api/approvals",
+        "/api/audit",
+        "/api/reports/weekly",
+      ]) {
         const response = await fetch(`${base}${path}`, {
           headers: { cookie: `kintsugi_session=${firstTenant.token}` },
         });
         expect(response.status, path).toBe(200);
       }
+      const approvalsList = await fetch(`${base}/api/approvals`, {
+        headers: { cookie: `kintsugi_session=${firstTenant.token}` },
+      });
+      expect(await approvalsList.json()).toEqual({
+        ok: true,
+        approvals: [],
+        queue: [],
+      });
 
       const firstMe = await fetch(`${base}/api/auth/me`, {
         headers: { cookie: `kintsugi_session=${firstTenant.token}` },
@@ -415,6 +447,27 @@ describe("unified receiver runtime", () => {
       });
 
       const sessionCookie = `kintsugi_session=${firstTenant.token}`;
+      const missingPatchId = "99999999-9999-4999-8999-999999999991";
+      const missingPatch = await fetch(`${base}/api/patches/${missingPatchId}`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(missingPatch.status).toBe(404);
+      expect(await missingPatch.json()).toEqual({ error: "not_found" });
+
+      const malformedReject = await fetch(
+        `${base}/api/patches/${missingPatchId}/reject`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: sessionCookie,
+          },
+          body: "{bad",
+        },
+      );
+      expect(malformedReject.status).toBe(400);
+      expect(await malformedReject.json()).toEqual({ error: "invalid_request" });
+
       const instanceList = await fetch(`${base}/api/instances`, {
         headers: { cookie: sessionCookie },
       });

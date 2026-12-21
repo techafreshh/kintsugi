@@ -306,6 +306,7 @@ describe("approval status and action rules", () => {
         "approve",
         "send_back",
         "dismiss",
+        "reject",
       ]);
     }
     expect(availableActionsForStatus("published")).toEqual(["rollback"]);
@@ -320,6 +321,7 @@ describe("approval status and action rules", () => {
     expect(canonicalActionStatus("rollback")).toBe("rolled_back");
     expect(canonicalActionStatus("send_back")).toBe("sent_back");
     expect(canonicalActionStatus("dismiss")).toBe("dismissed");
+    expect(canonicalActionStatus("reject")).toBe("rejected");
     expect(APPROVALS_PATH).toBe("/app/approvals");
     expect(approvalActionPath("approve", "patch/1 2")).toBe(
       "/api/patches/patch%2F1%202/approve",
@@ -332,6 +334,9 @@ describe("approval status and action rules", () => {
     );
     expect(approvalActionPath("dismiss", "p1")).toBe(
       "/api/patches/p1/dismiss",
+    );
+    expect(approvalActionPath("reject", "p1")).toBe(
+      "/api/patches/p1/reject",
     );
   });
 
@@ -361,7 +366,20 @@ describe("approval status and action rules", () => {
       pendingLabel: "Rolling back…",
       rowVariant: "destructive-outline",
     });
-    for (const action of ["approve", "rollback", "send_back", "dismiss"] as const) {
+    expect(approvalActionCopy("reject")).toMatchObject({
+      label: "Reject",
+      confirmLabel: "Confirm reject",
+      pendingLabel: "Rejecting…",
+      rowVariant: "destructive-outline",
+      dialogVariant: "destructive-outline",
+    });
+    for (const action of [
+      "approve",
+      "rollback",
+      "send_back",
+      "dismiss",
+      "reject",
+    ] as const) {
       const copy = approvalActionCopy(action);
       expect(copy.label).not.toBe(copy.confirmLabel);
       expect(copy.title.length).toBeGreaterThan(0);
@@ -483,6 +501,12 @@ describe("approval queue reducers", () => {
     expect(
       applyApprovalSuccess(rows, "one", "send_back", {
         item: null,
+        status: "rejected",
+      }).map((row) => row.id),
+    ).toEqual(["two"]);
+    expect(
+      applyApprovalSuccess(rows, "one", "reject", {
+        item: item({ id: "one", status: "rejected" }),
         status: "rejected",
       }).map((row) => row.id),
     ).toEqual(["two"]);
@@ -707,7 +731,9 @@ describe("approvals transport client", () => {
           ? "rolled_back"
           : action === "send-back"
             ? "sent_back"
-            : "dismissed";
+            : action === "reject"
+              ? "rejected"
+              : "dismissed";
       return jsonResponse(
         serverItem({
           status,
@@ -728,12 +754,14 @@ describe("approvals transport client", () => {
     await performApprovalAction("patch-1", "rollback", fetchFn);
     await performApprovalAction("patch-1", "send_back", fetchFn);
     await performApprovalAction("patch-1", "dismiss", fetchFn);
+    await performApprovalAction("patch-1", "reject", fetchFn);
 
     expect(calls.map((call) => call.url)).toEqual([
       "/api/patches/patch%2F1/approve",
       "/api/patches/patch-1/rollback",
       "/api/patches/patch-1/send-back",
       "/api/patches/patch-1/dismiss",
+      "/api/patches/patch-1/reject",
     ]);
     for (const call of calls) {
       expect(call.init).toMatchObject({
@@ -768,6 +796,10 @@ describe("approvals transport client", () => {
     const sentBack = await performApprovalAction("p1", "send_back", sentBackBody);
     expect(sentBack.ok).toBe(true);
     if (sentBack.ok) expect(sentBack.status).toBe("sent_back");
+    const rejectedBody = (async (): Promise<Response> =>
+      jsonResponse({ ok: true })) as typeof fetch;
+    const rejected = await performApprovalAction("p1", "reject", rejectedBody);
+    expect(rejected).toEqual({ ok: true, item: null, status: "rejected" });
   });
 
   it("shows the exact API message on 409 conflicts", async () => {

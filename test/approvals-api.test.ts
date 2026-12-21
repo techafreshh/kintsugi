@@ -140,6 +140,7 @@ class FakeApprovalService implements ApprovalService {
   rollbackOutcome: ApprovalRollbackOutcome = { status: "not_found" };
   sendBackOutcome: ApprovalMutationOutcome = { status: "not_found" };
   dismissOutcome: ApprovalMutationOutcome = { status: "not_found" };
+  rejectOutcome: ApprovalMutationOutcome = { status: "not_found" };
 
   async approve(input: ApprovalServiceInput): Promise<ApprovalApproveOutcome> {
     this.calls.push({ method: "approve", input });
@@ -163,6 +164,16 @@ class FakeApprovalService implements ApprovalService {
   ): Promise<ApprovalMutationOutcome> {
     this.calls.push({ method: "dismiss", input });
     return this.dismissOutcome;
+  }
+
+  async reject(
+    input: ApprovalServiceInput & {
+      reason?: string | null;
+      message?: string | null;
+    },
+  ): Promise<ApprovalMutationOutcome> {
+    this.calls.push({ method: "reject", input });
+    return this.rejectOutcome;
   }
 
   async list(tenantId: string): Promise<ApprovalPatchContext[]> {
@@ -514,6 +525,112 @@ describe("approval HTTP routes", () => {
       error: "invalid_status",
       patch_status: "rolled_back",
       rolled_back_at: persistedAt,
+    });
+  });
+
+  it("rejects patches through both aliases with body forwarding and error mapping", async () => {
+    const { app, approvals, ownerHeaders, memberHeaders } = harness();
+    for (const path of [
+      `/api/patches/${PATCH_ID}/reject`,
+      `/api/approvals/${APPROVAL_ID}/reject`,
+    ]) {
+      const unauthorized = await app.request(path, { method: "POST" });
+      expect(unauthorized.status, path).toBe(401);
+      expect(await unauthorized.json()).toEqual({ error: "unauthorized" });
+      const forbidden = await app.request(path, {
+        method: "POST",
+        headers: memberHeaders,
+      });
+      expect(forbidden.status, path).toBe(403);
+      expect(await forbidden.json()).toEqual({ error: "forbidden" });
+    }
+    expect(approvals.calls).toHaveLength(0);
+
+    approvals.rejectOutcome = {
+      status: "rejected",
+      context: makeContext({
+        status: "rejected",
+        failureStatus: "rejected",
+        approvalStatus: "rejected",
+      }),
+    };
+    const ok = await app.request(`/api/patches/${PATCH_ID}/reject`, {
+      method: "POST",
+      headers: { ...ownerHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ reason: "unsafe", message: "do not publish" }),
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({
+      ok: true,
+      status: "rejected",
+      patch_status: "rejected",
+      failure_status: "rejected",
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
+      message: "patch rejected",
+    });
+    expect(approvals.calls[0]).toEqual({
+      method: "reject",
+      input: {
+        tenantId: TENANT_A,
+        patchId: PATCH_ID,
+        actor: USER_A,
+        reason: "unsafe",
+        message: "do not publish",
+      },
+    });
+
+    const alias = await app.request(`/api/approvals/${APPROVAL_ID}/reject`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(alias.status).toBe(200);
+    expect(approvals.calls[1]?.method).toBe("reject");
+
+    const malformed = await app.request(`/api/patches/${PATCH_ID}/reject`, {
+      method: "POST",
+      headers: { ...ownerHeaders, "content-type": "application/json" },
+      body: "{bad",
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: "invalid_request" });
+
+    const malformedId = await app.request("/api/patches/not-a-uuid/reject", {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(malformedId.status).toBe(404);
+    expect(await malformedId.json()).toEqual({ error: "not_found" });
+
+    approvals.rejectOutcome = { status: "not_found" };
+    const missing = await app.request(
+      "/api/patches/99999999-9999-4999-8999-999999999991/reject",
+      { method: "POST", headers: ownerHeaders },
+    );
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "not_found" });
+
+    approvals.rejectOutcome = {
+      status: "conflict",
+      code: "invalid_status",
+      httpStatus: 409,
+      message: `patch ${PATCH_ID} cannot be rejected from status published`,
+      patchId: PATCH_ID,
+      failureId: FAILURE_ID,
+      context: makeContext({ status: "published" }),
+    };
+    const conflict = await app.request(`/api/patches/${PATCH_ID}/reject`, {
+      method: "POST",
+      headers: ownerHeaders,
+    });
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({
+      error: "invalid_status",
+      status: "published",
+      patch_status: "published",
+      failure_status: "published",
+      patch_id: PATCH_ID,
+      failure_id: FAILURE_ID,
     });
   });
 

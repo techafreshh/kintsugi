@@ -23,6 +23,7 @@ export type {
   ApprovalPublishConflictInput,
   ApprovalPublishFailureInput,
   ApprovalRecordOutcome,
+  ApprovalRejectedInput,
   ApprovalReplaySummary,
   ApprovalRepository,
   ApprovalRollbackOutcome,

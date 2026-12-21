@@ -6,6 +6,7 @@
 import type {
   ApprovalDismissedInput,
   ApprovalRecordOutcome,
+  ApprovalRejectedInput,
   ApprovalRolledBackInput,
   ApprovalSentBackInput,
 } from "../approvals/types.js";
@@ -27,6 +28,12 @@ const SEND_BACK_ELIGIBLE = new Set([
   "patched",
 ]);
 const DISMISS_BLOCKED = new Set(["published", "verified", "rolled_back"]);
+const REJECT_ELIGIBLE = new Set([
+  "patch_ready",
+  "awaiting_approval",
+  "approved",
+  "patched",
+]);
 // A sent-back patch is terminal; only an active failure returns to diagnosed so
 // planning can produce a fresh replacement patch.
 const FAILURE_SEND_BACK_RESET = new Set([
@@ -178,52 +185,103 @@ export async function markSentBackOp(
   return okOrMissing(await loadApprovalContext(client, input.patchId));
 }
 
-export async function markDismissedOp(
+interface ClosedStateInput {
+  tenantId: string;
+  patchId: string;
+  actor: string;
+  reason?: string | null;
+  message?: string | null;
+}
+
+interface ClosedStateConfig {
+  target: "dismissed" | "rejected";
+  isAllowed: (status: string) => boolean;
+  auditAction: string;
+  auditEvent: string;
+  eventAction: "dismiss" | "reject";
+  stage: string;
+  includeMessage: boolean;
+}
+
+async function markClosedStateOp(
   client: TenantClient,
-  input: ApprovalDismissedInput,
+  input: ClosedStateInput,
+  config: ClosedStateConfig,
 ): Promise<ApprovalRecordOutcome> {
   const patch = await lockPatch(client, input.patchId);
   if (patch === null) return { status: "not_found" };
   const failureBefore = await lockFailure(client, patch.failureId);
-  if (patch.status === "dismissed") {
+  if (patch.status === config.target) {
     return okOrMissing(await loadApprovalContext(client, input.patchId));
   }
-  if (DISMISS_BLOCKED.has(patch.status)) {
+  if (!config.isAllowed(patch.status)) {
     return { status: "invalid_status", currentStatus: patch.status };
   }
   await client.query(
-    `UPDATE patches SET status = 'dismissed', updated_at = now() WHERE id = $1`,
-    [input.patchId],
+    `UPDATE patches SET status = $2, updated_at = now() WHERE id = $1`,
+    [input.patchId, config.target],
   );
   if (patch.failureId !== null) {
     await client.query(
-      `UPDATE failures SET status = 'dismissed', updated_at = now() WHERE id = $1`,
-      [patch.failureId],
+      `UPDATE failures SET status = $2, updated_at = now() WHERE id = $1`,
+      [patch.failureId, config.target],
     );
   }
   await upsertApproval(client, {
     tenantId: input.tenantId,
     patchId: input.patchId,
     failureId: patch.failureId,
-    status: "dismissed",
+    status: config.target,
     actor: input.actor,
     decidedAt: new Date().toISOString(),
   });
+  const payload: Record<string, unknown> = {
+    failure_id: patch.failureId,
+    patch_id: input.patchId,
+    action: config.eventAction,
+    event: config.auditEvent,
+    from: failureBefore ?? patch.status,
+    to: config.target,
+    stage: config.stage,
+    reason: input.reason ?? null,
+    actor: input.actor,
+  };
+  if (config.includeMessage) payload.message = input.message ?? null;
   await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
-    action: "status_transition",
-    payload: {
-      failure_id: patch.failureId,
-      patch_id: input.patchId,
-      action: "dismiss",
-      event: "approval_dismissed",
-      from: failureBefore ?? patch.status,
-      to: "dismissed",
-      stage: "api",
-      reason: input.reason ?? null,
-      actor: input.actor,
-    },
+    action: config.auditAction,
+    payload,
   });
   return okOrMissing(await loadApprovalContext(client, input.patchId));
+}
+
+export async function markDismissedOp(
+  client: TenantClient,
+  input: ApprovalDismissedInput,
+): Promise<ApprovalRecordOutcome> {
+  return markClosedStateOp(client, input, {
+    target: "dismissed",
+    isAllowed: (status) => !DISMISS_BLOCKED.has(status),
+    auditAction: "status_transition",
+    auditEvent: "approval_dismissed",
+    eventAction: "dismiss",
+    stage: "api",
+    includeMessage: false,
+  });
+}
+
+export async function markRejectedOp(
+  client: TenantClient,
+  input: ApprovalRejectedInput,
+): Promise<ApprovalRecordOutcome> {
+  return markClosedStateOp(client, input, {
+    target: "rejected",
+    isAllowed: (status) => REJECT_ELIGIBLE.has(status),
+    auditAction: "reject",
+    auditEvent: "approval_rejected",
+    eventAction: "reject",
+    stage: "approval",
+    includeMessage: true,
+  });
 }

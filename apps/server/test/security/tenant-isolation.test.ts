@@ -16,6 +16,7 @@ import {
   type ApprovalPatchContext,
   type ApprovalPublishedInput,
   type ApprovalRecordOutcome,
+  type ApprovalRejectedInput,
   type ApprovalRepository,
   type ApprovalRolledBackInput,
   type ApprovalSentBackInput,
@@ -288,6 +289,12 @@ class MemoryApprovalRepository implements ApprovalRepository {
   ): Promise<ApprovalRecordOutcome> {
     return this.finish(input.tenantId, input.patchId, "dismissed");
   }
+
+  async markRejected(
+    input: ApprovalRejectedInput,
+  ): Promise<ApprovalRecordOutcome> {
+    return this.finish(input.tenantId, input.patchId, "rejected");
+  }
 }
 
 function auditEvent(id: string, tenantId: string): AuditEventRecord {
@@ -451,6 +458,8 @@ describe("cross-tenant reads and mutations through the API", () => {
       },
       { path: `/api/patches/${PATCH_A}/approve`, method: "POST" },
       { path: `/api/approvals/${APPROVAL_A}/dismiss`, method: "POST" },
+      { path: `/api/patches/${PATCH_A}/reject`, method: "POST" },
+      { path: `/api/approvals/${APPROVAL_A}/reject`, method: "POST" },
     ];
     for (const attempt of attempts) {
       const res = await app.request(attempt.path, {

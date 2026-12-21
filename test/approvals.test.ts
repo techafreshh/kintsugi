@@ -256,6 +256,33 @@ class RecordingRepository implements ApprovalRepository {
     this.contexts.set(updated.id, updated);
     return { status: "ok", context: { ...updated } };
   }
+
+  readonly rejectedInputs: unknown[] = [];
+
+  async markRejected(
+    input: Parameters<ApprovalRepository["markRejected"]>[0],
+  ): Promise<
+    | { status: "ok"; context: ApprovalPatchContext }
+    | { status: "not_found" }
+    | { status: "invalid_status"; currentStatus: string }
+  > {
+    this.events.push("repo:markRejected");
+    this.timeline.push("repo:markRejected");
+    this.rejectedInputs.push(input);
+    const current = this.contexts.get(input.patchId);
+    if (current === undefined) return { status: "not_found" };
+    if (current.status === "rejected") {
+      return { status: "ok", context: { ...current } };
+    }
+    const updated: ApprovalPatchContext = {
+      ...current,
+      status: "rejected",
+      failureStatus: "rejected",
+      approvalStatus: "rejected",
+    };
+    this.contexts.set(updated.id, updated);
+    return { status: "ok", context: { ...updated } };
+  }
 }
 
 class MemoryArtifacts implements ApprovalArtifactWriter, ApprovalArtifactReader {
@@ -1342,6 +1369,86 @@ describe("approval rollback, send-back, and dismiss", () => {
         expect(dismissedBlocked.message).toContain(status);
       }
     }
+  });
+
+  it("rejects pending patches idempotently and blocks terminal statuses", async () => {
+    const pending = harness();
+    const rejected = await pending.service.reject({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+      actor: "owner-1",
+      reason: "unsafe_change",
+      message: "do not publish",
+    });
+    expect(rejected.status).toBe("rejected");
+    if (rejected.status === "rejected") {
+      expect(rejected.context.status).toBe("rejected");
+      expect(rejected.context.failureStatus).toBe("rejected");
+      expect(rejected.context.approvalStatus).toBe("rejected");
+    }
+    expect(pending.repository.rejectedInputs).toEqual([
+      {
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+        actor: "owner-1",
+        reason: "unsafe_change",
+        message: "do not publish",
+      },
+    ]);
+    expect(pending.client.calls).toHaveLength(0);
+    expect(pending.repository.events).not.toContain("repo:recordSnapshot");
+
+    const repeated = await pending.service.reject({
+      tenantId: TENANT,
+      patchId: PATCH_ID,
+    });
+    expect(repeated.status).toBe("rejected");
+    if (repeated.status === "rejected") {
+      expect(repeated.context.status).toBe("rejected");
+    }
+    expect(pending.repository.rejectedInputs).toHaveLength(2);
+
+    for (const status of [
+      "published",
+      "verified",
+      "rolled_back",
+      "sent_back",
+      "dismissed",
+    ]) {
+      const guarded = harness({ context: { status } });
+      const blocked = await guarded.service.reject({
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+      });
+      expect(blocked.status).toBe("conflict");
+      if (blocked.status === "conflict") {
+        expect(blocked.code).toBe("invalid_status");
+        expect(blocked.message).toContain(status);
+      }
+      expect(guarded.repository.events).not.toContain("repo:markRejected");
+      expect(guarded.client.calls).toHaveLength(0);
+    }
+
+    for (const status of [
+      "patch_ready",
+      "awaiting_approval",
+      "approved",
+      "patched",
+    ]) {
+      const eligible = harness({ context: { status } });
+      const outcome = await eligible.service.reject({
+        tenantId: TENANT,
+        patchId: PATCH_ID,
+      });
+      expect(outcome.status, status).toBe("rejected");
+    }
+
+    const missing = harness();
+    const notFound = await missing.service.reject({
+      tenantId: TENANT,
+      patchId: APPROVAL_ID,
+    });
+    expect(notFound.status).toBe("not_found");
   });
 });
 
