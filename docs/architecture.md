@@ -17,7 +17,7 @@ module ownership.
  Next.js static web export (apps/web/app → apps/web/features, built to apps/web/out)
    public: /  /docs  /demo  /bench  /login
    authenticated: /app  /app/failures/:id  /app/instances  /app/approvals
-                  /app/audit  /app/reports  /app/settings
+                  /app/audit  /app/reports  /settings
         │  /api/*  /hooks/*  /api/auth/*
         ▼
  v2 API (apps/server/src/main.ts → app.ts → api/* route handlers)
@@ -139,8 +139,10 @@ view → diagnose → patch → sandbox verify → deterministic tier (`src/pipe
 → act. The legacy htmx dashboard is served at `GET /dashboard` with
 `GET /dashboard/feed` and `GET /dashboard/events/:id` detail fragments
 (diagnosis, diff, verification log, agent traces, approve/reject/revert
-buttons). The v2 API also hosts the built web export at `/` and keeps
-`/dashboard` for the legacy UI; the legacy pure modules re-export
+buttons). The legacy receiver (`src/receiver/app.ts`, `npm start`) hosts the
+built web export at `/` and keeps `/dashboard` for the legacy UI; the v2 API
+(`apps/server/src/app.ts`) serves only the API routes and `/healthz`. The
+legacy pure modules re-export
 `packages/core` shims so both paths share sanitization, redaction, diff, and
 patch validation rules. The receiver/CLI entrypoints remain documented in
 [README.md](../README.md).

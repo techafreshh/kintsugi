@@ -96,7 +96,7 @@ Expected outcomes, all exit `0`:
    `/app/failures/:id` (detail with diagnosis, diff, replay, traces),
    `/app/approvals` (approve, rollback, send-back, dismiss),
    `/app/audit` (hash-chained audit log), `/app/reports` (weekly report), and
-   `/app/settings`. The legacy v1 dashboard remains at `/dashboard` and
+   `/settings`. The legacy v1 dashboard remains at `/dashboard` and
    `/dashboard/events/:id`.
 5. Use the same API endpoints as the automated path: `POST /api/instances`,
    `POST /hooks/:token`, `POST /api/patches/:id/replay`,

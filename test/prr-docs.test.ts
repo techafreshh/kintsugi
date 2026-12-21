@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
  */
 
 const read = (file: string): string => readFileSync(file, "utf8");
+const ROOT = process.cwd();
 
 const DOCS = {
   prr: "docs/PRR.md",
@@ -152,6 +153,7 @@ describe("acceptance walk contract", () => {
       "/app/instances",
       "/app/approvals",
       "/app/failures/:id",
+      "/settings",
       "POST /api/instances",
       "POST /hooks/:token",
       "POST /api/patches/:id/replay",
@@ -163,6 +165,7 @@ describe("acceptance walk contract", () => {
     ]) {
       expect(walk, `acceptance walk missing ${marker}`).toContain(marker);
     }
+    expect(walk).not.toContain("/app/settings");
   });
 
   it("maps PRD deliverables to tests, commands, or URLs", () => {
@@ -227,6 +230,31 @@ describe("architecture document contract", () => {
     ]) {
       expect(lower, `architecture missing ${marker}`).toContain(marker);
     }
+  });
+
+  it("maps the documented routes to existing app pages", () => {
+    expect(architecture).toContain("/settings");
+    expect(architecture).not.toContain("/app/settings");
+    const routes: Record<string, string> = {
+      "/": "apps/web/app/page.tsx",
+      "/docs": "apps/web/app/docs/page.tsx",
+      "/demo": "apps/web/app/demo/page.tsx",
+      "/bench": "apps/web/app/bench/page.tsx",
+      "/login": "apps/web/app/login/page.tsx",
+      "/app": "apps/web/app/(app)/app/page.tsx",
+      "/app/instances": "apps/web/app/(app)/app/instances/page.tsx",
+      "/app/failures": "apps/web/app/(app)/app/failures/page.tsx",
+      "/app/failures/:id": "apps/web/app/(app)/app/failures/[id]/page.tsx",
+      "/app/approvals": "apps/web/app/(app)/app/approvals/page.tsx",
+      "/app/audit": "apps/web/app/(app)/app/audit/page.tsx",
+      "/app/reports": "apps/web/app/(app)/app/reports/page.tsx",
+      "/settings": "apps/web/app/(app)/settings/page.tsx",
+    };
+    for (const [route, file] of Object.entries(routes)) {
+      expect(walk, `acceptance walk missing route ${route}`).toContain(route);
+      expect(existsSync(join(ROOT, file)), `route ${route} has no page ${file}`).toBe(true);
+    }
+    expect(existsSync(join(ROOT, "apps/web/app/(app)/app/settings/page.tsx"))).toBe(false);
   });
 
   it("documents lifecycle, trust boundaries, and the legacy v1 path", () => {
