@@ -10,14 +10,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
   type ReadStream,
   type Stats,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   ARTIFACT_KEY_PREFIX,
   assertSafeArtifactSegment,
@@ -32,6 +31,11 @@ import {
   resolveRetentionDays,
   type ArtifactEnv,
 } from "./config.js";
+import {
+  artifactFilePath,
+  resolveContainedArtifactDirectory,
+  resolveContainedArtifactFile,
+} from "./paths.js";
 
 export const DEFAULT_CONTENT_TYPE = "application/octet-stream";
 
@@ -191,11 +195,6 @@ function toDate(value: unknown): Date | undefined {
   return date;
 }
 
-function isWithin(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-}
-
 function metadataFromStat(
   tenantId: string,
   artifactId: string,
@@ -237,36 +236,23 @@ export class ArtifactStore {
   }
 
   private resolveTarget(tenantIdOrKey: unknown, id?: unknown): OpenOutcome {
+    let tenantId: string;
+    let artifactId: string;
     if (id !== undefined) {
       if (!isSafeArtifactSegment(tenantIdOrKey) || !isSafeArtifactSegment(id)) {
         return { ok: false };
       }
-      const tenantId = tenantIdOrKey;
-      const artifactId = id;
-      const filePath = resolve(
-        this.root,
-        ARTIFACT_KEY_PREFIX,
-        tenantId,
-        artifactId,
-      );
-      if (!isWithin(this.root, filePath)) return { ok: false };
-      return { ok: true, filePath, tenantId, artifactId };
+      tenantId = tenantIdOrKey;
+      artifactId = id;
+    } else {
+      const parsed = parseArtifactKey(tenantIdOrKey);
+      if (parsed === null) return { ok: false };
+      tenantId = parsed.tenantId;
+      artifactId = parsed.artifactId;
     }
-    const parsed = parseArtifactKey(tenantIdOrKey);
-    if (parsed === null) return { ok: false };
-    const filePath = resolve(
-      this.root,
-      ARTIFACT_KEY_PREFIX,
-      parsed.tenantId,
-      parsed.artifactId,
-    );
-    if (!isWithin(this.root, filePath)) return { ok: false };
-    return {
-      ok: true,
-      filePath,
-      tenantId: parsed.tenantId,
-      artifactId: parsed.artifactId,
-    };
+    const filePath = resolveContainedArtifactFile(this.root, tenantId, artifactId);
+    if (filePath === null) return { ok: false };
+    return { ok: true, filePath, tenantId, artifactId };
   }
 
   /** Writes an artifact, applying optional mtime for deterministic retention tests. */
@@ -302,23 +288,27 @@ export class ArtifactStore {
     const customId =
       opts.id ?? opts.artifactId ?? opts.artifact_id ?? generateArtifactId();
     const artifactId = assertSafeArtifactSegment(customId, "artifact id");
-    const key = buildArtifactKey(tenantId, artifactId);
     const bytes = toBuffer(payload);
     const createdAt = toDate(opts.createdAt ?? opts.created_at);
     const contentType =
       (opts.contentType ?? opts.content_type ?? "").trim() || DEFAULT_CONTENT_TYPE;
 
-    const filePath = resolve(this.root, key);
-    if (!isWithin(this.root, filePath)) {
+    const filePath = artifactFilePath(this.root, tenantId, artifactId);
+    if (filePath === null) {
       throw new Error("artifact path escapes root");
     }
     mkdirSync(this.root, { recursive: true });
-    const realRoot = realpathSync(this.root);
-    const targetDir = dirname(filePath);
-    mkdirSync(targetDir, { recursive: true });
-    const realTargetDir = realpathSync(targetDir);
-    if (!isWithin(realRoot, join(realTargetDir, artifactId))) {
+    mkdirSync(dirname(filePath), { recursive: true });
+    if (resolveContainedArtifactDirectory(this.root, tenantId) === null) {
       throw new Error("artifact path escapes root");
+    }
+    try {
+      const existing = lstatSync(filePath);
+      if (existing.isSymbolicLink() || !existing.isFile()) {
+        throw new Error("artifact path escapes root");
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     writeFileSync(filePath, bytes);
     if (createdAt !== undefined) {
