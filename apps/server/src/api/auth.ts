@@ -5,7 +5,6 @@
  * under `src/auth/` and `src/db/`.
  */
 import type { Context, Hono, MiddlewareHandler } from "hono";
-import { getConnInfo } from "@hono/node-server/conninfo";
 import {
   createLoginRateLimiter,
   createLogoutRateLimiter,
@@ -23,6 +22,7 @@ import {
   sessionHintClearSetCookie,
 } from "../auth/session.js";
 import type { AuthContext, AuthService, LoginInput } from "../auth/service.js";
+import { clientAddress } from "./client-ip.js";
 import type { AppEnv } from "./types.js";
 
 function parseLoginBody(value: unknown): LoginInput | null {
@@ -55,18 +55,6 @@ function authResponse(context: AuthContext): {
     user_id: context.userId,
     role: context.role,
   };
-}
-
-function clientAddress(c: Context<AppEnv>): string {
-  try {
-    const address = getConnInfo(c).remote.address;
-    if (typeof address === "string" && address !== "") {
-      return address.startsWith("::ffff:") ? address.slice("::ffff:".length) : address;
-    }
-  } catch {
-    // Direct app.request() calls have no Node socket binding.
-  }
-  return "unknown";
 }
 
 function rateLimited(c: Context<AppEnv>, decision: RateLimitDecision): Response {

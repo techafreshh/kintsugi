@@ -50,6 +50,11 @@ Expected outcomes, all exit `0`:
 3. The Playwright spec drives these steps and proves the failure reaches
    status `verified`:
    - **Login:** `/login` posts `POST /api/auth/login` and lands on `/app`.
+   - **Sign up:** `/signup` (alias `/register`) posts `POST /api/auth/register`
+     and lands on `/app` with a new tenant owner session (covered by
+     [test/accounts-api.test.ts](../test/accounts-api.test.ts),
+     [test/registration.test.ts](../test/registration.test.ts), and
+     [test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts)).
    - **Onboarding:** `/app/instances` connects an instance with
      `POST /api/instances`, shows the one-time `hook_url` and
      `webhook_secret`, and records `active` / `healthy` / `self_hosted`.
@@ -90,15 +95,18 @@ Expected outcomes, all exit `0`:
    starts `db`, one-shot `migrate`, `api`, `worker`, and `web`.
 2. Open the web app at `http://127.0.0.1:3000/` and probe the API at
    `http://127.0.0.1:8080/healthz` (`200 {"ok":true}`).
-3. Public pages: `/`, `/docs`, `/demo`, `/bench`, `/login`.
-4. Sign in at `/login`, then follow the authenticated routes:
+3. Public pages: `/`, `/docs`, `/demo`, `/bench`, `/login`, `/signup` (alias
+   `/register`).
+4. Create a workspace at `/signup` (`POST /api/auth/register`) or sign in at
+   `/login`, then follow the authenticated routes:
    `/app` (Overview), `/app/instances` (onboarding), `/app/failures` (list),
    `/app/failures/:id` (detail with diagnosis, diff, replay, traces),
    `/app/approvals` (approve, rollback, send-back, dismiss),
    `/app/audit` (hash-chained audit log), `/app/reports` (weekly report), and
    `/settings`. The legacy v1 dashboard remains at `/dashboard` and
    `/dashboard/events/:id`.
-5. Use the same API endpoints as the automated path: `POST /api/instances`,
+5. Use the same API endpoints as the automated path: `POST /api/auth/register`
+   (alias `/api/auth/signup`), owner `POST /api/users`, `POST /api/instances`,
    `POST /hooks/:token`, `POST /api/patches/:id/replay`,
    `POST /api/patches/:id/approve`, `GET /api/patches/:id/verification`,
    `GET /api/failures/:id`, and `POST /api/patches/:id/rollback`. Public
@@ -130,7 +138,7 @@ in the external submission.
 | Legacy dashboard with agent traces | Tests + URL | [test/dashboard.test.ts](../test/dashboard.test.ts), [test/llm-traced.test.ts](../test/llm-traced.test.ts); `/dashboard`, `/dashboard/events/:id` |
 | v2 failure, instance, and artifact APIs | Tests | [test/failures-api.test.ts](../test/failures-api.test.ts), [test/instances-api.test.ts](../test/instances-api.test.ts), [test/artifacts.test.ts](../test/artifacts.test.ts), [test/n8n-v2-client.test.ts](../test/n8n-v2-client.test.ts); `npm test` |
 | CLI `fix` / `seed-demo` and demo seeding | Tests + CLI | [test/cli-fix.test.ts](../test/cli-fix.test.ts), [test/seedDemo.test.ts](../test/seedDemo.test.ts), [test/demo-seed.test.ts](../test/demo-seed.test.ts); `./bin/kintsugi fix <event-id>`, `./bin/kintsugi seed-demo`, `npm run demo:seed` |
-| Auth, roles, tenant isolation, and abuse resistance | Tests | [test/auth-api.test.ts](../test/auth-api.test.ts), [test/tenant-isolation.test.ts](../test/tenant-isolation.test.ts), [apps/server/test/security/prompt-injection.test.ts](../apps/server/test/security/prompt-injection.test.ts), [apps/server/test/security/tenant-isolation.test.ts](../apps/server/test/security/tenant-isolation.test.ts), [apps/server/test/security/unauthenticated-mutations.test.ts](../apps/server/test/security/unauthenticated-mutations.test.ts), [apps/server/test/security/webhook-abuse.test.ts](../apps/server/test/security/webhook-abuse.test.ts); `npm test -- security` |
+| Auth, roles, tenant isolation, and abuse resistance | Tests | [test/auth-api.test.ts](../test/auth-api.test.ts), [test/registration.test.ts](../test/registration.test.ts), [test/accounts-api.test.ts](../test/accounts-api.test.ts), [test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts), [test/tenant-isolation.test.ts](../test/tenant-isolation.test.ts), [apps/server/test/security/prompt-injection.test.ts](../apps/server/test/security/prompt-injection.test.ts), [apps/server/test/security/tenant-isolation.test.ts](../apps/server/test/security/tenant-isolation.test.ts), [apps/server/test/security/unauthenticated-mutations.test.ts](../apps/server/test/security/unauthenticated-mutations.test.ts), [apps/server/test/security/webhook-abuse.test.ts](../apps/server/test/security/webhook-abuse.test.ts); `npm test -- security` |
 | Reliability: crash recovery, duplicate webhook, idempotent publish | Tests | [apps/server/test/reliability/capture-crash.test.ts](../apps/server/test/reliability/capture-crash.test.ts), [apps/server/test/reliability/duplicate-webhook.test.ts](../apps/server/test/reliability/duplicate-webhook.test.ts), [apps/server/test/reliability/idempotent-publish.test.ts](../apps/server/test/reliability/idempotent-publish.test.ts); `npm test -- reliability` |
 | Hash-chained audit log and verification | Tests + URL | [test/audit-chain.test.ts](../test/audit-chain.test.ts), [test/audit-api.test.ts](../test/audit-api.test.ts); `GET /api/audit`, `GET /api/audit/verify`, `/app/audit` |
 | Weekly reports and CSV export | Tests + URL | [test/reports-domain.test.ts](../test/reports-domain.test.ts), [test/reports-api.test.ts](../test/reports-api.test.ts); `GET /api/reports/weekly`, `GET /api/reports/weekly.csv`, `/app/reports` |

@@ -448,7 +448,10 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
 
         const report = await runMigrations(client as unknown as MigrationClient, all);
         expect(report).toEqual({
-          applied: ["0016_tenant_scoped_foreign_keys.sql"],
+          applied: [
+            "0016_tenant_scoped_foreign_keys.sql",
+            "0017_tenant_registration.sql",
+          ],
           pending: [],
         });
 

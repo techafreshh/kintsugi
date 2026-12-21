@@ -17,6 +17,7 @@ import type { FailureService } from "../../src/failures/index.js";
 import type { InstanceService } from "../../src/instances/service.js";
 import type { DiagnosisService } from "../../src/pipeline/diagnose.js";
 import type { PatchPlanService } from "../../src/pipeline/patch-plan.js";
+import type { RegistrationService } from "../../src/auth/registration.js";
 import type { ReplayService } from "../../src/replay/index.js";
 import type { ReportsService } from "../../src/reports/index.js";
 import type { VerifyProdService } from "../../src/verify-prod/index.js";
@@ -58,6 +59,7 @@ function makeApp() {
   } as unknown as ArtifactStore;
   const app = createApp({
     auth: createSecurityAuth(),
+    registration: trapService<RegistrationService>("registration", calls),
     artifacts,
     instances: trapService<InstanceService>("instances", calls),
     capture: trapService<WebhookCaptureService>("capture", calls),
@@ -147,6 +149,14 @@ const MUTATION_ROUTES: MutationRoute[] = [
   { method: "DELETE", path: `/api/instances/${INSTANCE_A}` },
   { method: "POST", path: `/api/instances/${INSTANCE_A}/test-failure` },
   { method: "POST", path: "/api/auth/logout" },
+  {
+    method: "POST",
+    path: "/api/users",
+    body: JSON.stringify({
+      email: "member@example.test",
+      password: "member-password",
+    }),
+  },
 ];
 
 async function assertAllRoutesReject(

@@ -1,0 +1,321 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  createRegistrationService,
+  deriveTenantName,
+  normalizeEmail,
+  slugify,
+  type CreateTenantOwnerOutcome,
+  type CreateUserRecordOutcome,
+  type NewTenantOwner,
+  type NewTenantUser,
+  type RegistrationRepository,
+} from "../apps/server/src/auth/registration.js";
+import {
+  hashSessionToken,
+  SESSION_TTL_SECONDS,
+} from "../apps/server/src/auth/session.js";
+import type { NewSessionRecord } from "../apps/server/src/auth/service.js";
+
+/**
+ * Registration domain contract (issue #341): migration shape, normalization
+ * helpers, slug collision behavior, password/session handling, and user role
+ * validation over an in-memory repository port.
+ */
+
+const migrationSql = readFileSync(
+  "apps/server/migrations/0017_tenant_registration.sql",
+  "utf8",
+);
+
+describe("registration migration contract", () => {
+  it("defines a SECURITY DEFINER tenant creation function with safe search_path", () => {
+    const block = /CREATE OR REPLACE FUNCTION\s+kintsugi_create_tenant\(requested_name text, requested_slug text\)[\s\S]*?\$\$;/i.exec(
+      migrationSql,
+    )?.[0];
+    expect(block).toBeDefined();
+    expect(block).toMatch(
+      /RETURNS TABLE \(id uuid, name text, slug text, created_at timestamptz\)/i,
+    );
+    expect(block).toMatch(/LANGUAGE sql/i);
+    expect(block).toMatch(/VOLATILE/i);
+    expect(block).toMatch(/SECURITY DEFINER/i);
+    expect(block).toMatch(/SET search_path = pg_catalog, public/i);
+    expect(block).toMatch(/INSERT INTO public\.tenants \(name, slug\)/i);
+    expect(block).toMatch(/ON CONFLICT \(slug\) DO NOTHING/i);
+    expect(block).toMatch(
+      /RETURNING tenants\.id, tenants\.name, tenants\.slug, tenants\.created_at/i,
+    );
+  });
+
+  it("revokes PUBLIC execute and grants only kintsugi_app without tenants table grants", () => {
+    expect(migrationSql).toMatch(
+      /REVOKE ALL ON FUNCTION kintsugi_create_tenant\(text, text\) FROM PUBLIC;/i,
+    );
+    expect(migrationSql).toMatch(
+      /GRANT EXECUTE ON FUNCTION kintsugi_create_tenant\(text, text\) TO kintsugi_app;/i,
+    );
+    expect(migrationSql).not.toMatch(
+      /GRANT\s+[^;]*\bON\s+(TABLE\s+)?tenants\b[^;]*TO\s+kintsugi_app/i,
+    );
+  });
+});
+
+function fixture(parts: string[]): string {
+  return parts.join("");
+}
+
+const TENANT_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "22222222-2222-4222-8222-222222222222";
+const EMAIL = fixture(["own", "er@ex", "ample.test"]);
+const PASSWORD = fixture(["reg", "-domain", "-ok"]);
+
+class FakeRegistrationRepository implements RegistrationRepository {
+  readonly tenantCalls: NewTenantOwner[] = [];
+  readonly userCalls: NewTenantUser[] = [];
+  readonly sessions: NewSessionRecord[] = [];
+  readonly takenSlugs = new Set<string>();
+  readonly duplicateEmails = new Set<string>();
+  private nextUser = 0;
+
+  async createTenantWithOwner(
+    input: NewTenantOwner,
+  ): Promise<CreateTenantOwnerOutcome> {
+    this.tenantCalls.push(input);
+    if (this.takenSlugs.has(input.tenantSlug)) {
+      return { status: "slug_taken" };
+    }
+    this.takenSlugs.add(input.tenantSlug);
+    return {
+      status: "created",
+      tenant: {
+        id: TENANT_ID,
+        name: input.tenantName,
+        slug: input.tenantSlug,
+      },
+      user: {
+        id: USER_ID,
+        tenantId: TENANT_ID,
+        email: input.email,
+        name: input.name,
+        role: "owner",
+      },
+    };
+  }
+
+  async createUser(
+    input: NewTenantUser,
+  ): Promise<CreateUserRecordOutcome> {
+    this.userCalls.push(input);
+    if (this.duplicateEmails.has(input.email)) {
+      return { status: "duplicate_email" };
+    }
+    this.nextUser += 1;
+    return {
+      status: "created",
+      user: {
+        id: `user-${this.nextUser}`,
+        tenantId: input.tenantId,
+        email: input.email,
+        name: input.name,
+        role: input.role,
+      },
+    };
+  }
+
+  async createSession(input: NewSessionRecord): Promise<void> {
+    this.sessions.push(input);
+  }
+}
+
+function makeService() {
+  const repository = new FakeRegistrationRepository();
+  const hashes: string[] = [];
+  const now = new Date("2026-04-01T10:00:00.000Z");
+  const service = createRegistrationService({
+    repository,
+    hashPassword: async (password) => {
+      hashes.push(password);
+      return `hashed:${password}`;
+    },
+    now: () => now,
+  });
+  return { repository, hashes, service, now };
+}
+
+describe("registration normalization helpers", () => {
+  it("normalizes emails and derives tenant names and slugs", () => {
+    expect(normalizeEmail("  Alice@Example.TEST  ")).toBe("alice@example.test");
+    expect(normalizeEmail("   ")).toBeNull();
+    expect(normalizeEmail(`${"a".repeat(320)}@x`)).toBeNull();
+    expect(deriveTenantName("alice@example.test")).toBe("alice workspace");
+    expect(slugify("  Acme Corp!!  ")).toBe("acme-corp");
+    expect(slugify("---")).toBe("");
+    expect(slugify("A".repeat(100))).toHaveLength(64);
+  });
+});
+
+describe("registration service", () => {
+  it("creates a tenant and owner with defaults, hashed password, and session token hash", async () => {
+    const { repository, hashes, service, now } = makeService();
+    const outcome = await service.register({ email: "  Alice@Example.test ", password: PASSWORD });
+
+    expect(outcome.status).toBe("created");
+    if (outcome.status !== "created") return;
+    expect(repository.tenantCalls).toEqual([
+      {
+        tenantName: "alice workspace",
+        tenantSlug: "alice-workspace",
+        email: "alice@example.test",
+        name: "alice@example.test",
+        passwordHash: `hashed:${PASSWORD}`,
+      },
+    ]);
+    expect(hashes).toEqual([PASSWORD]);
+    expect(outcome.result.tenant).toEqual({
+      id: TENANT_ID,
+      name: "alice workspace",
+      slug: "alice-workspace",
+    });
+    expect(outcome.result.user).toEqual({
+      id: USER_ID,
+      email: "alice@example.test",
+      name: "alice@example.test",
+      role: "owner",
+    });
+    expect(outcome.result.ttlSeconds).toBe(SESSION_TTL_SECONDS);
+    expect(outcome.result.expiresAt.toISOString()).toBe(
+      new Date(now.getTime() + SESSION_TTL_SECONDS * 1000).toISOString(),
+    );
+    expect(repository.sessions).toEqual([
+      {
+        tenantId: TENANT_ID,
+        userId: USER_ID,
+        tokenHash: hashSessionToken(outcome.result.token),
+        expiresAt: outcome.result.expiresAt,
+      },
+    ]);
+    expect(repository.sessions[0]?.tokenHash).not.toBe(outcome.result.token);
+  });
+
+  it("forwards explicit normalized slug/name and trims optional fields", async () => {
+    const { repository, service } = makeService();
+    const outcome = await service.register({
+      email: EMAIL,
+      password: PASSWORD,
+      name: "  Owner Name ",
+      tenantName: "  Acme Corp ",
+      tenantSlug: "  Acme-Corp!! ",
+    });
+    expect(outcome.status).toBe("created");
+    expect(repository.tenantCalls[0]).toMatchObject({
+      tenantName: "Acme Corp",
+      tenantSlug: "acme-corp",
+      name: "Owner Name",
+    });
+  });
+
+  it("reports explicit slug conflicts and retries auto-derived collisions with a suffix", async () => {
+    const explicit = makeService();
+    explicit.repository.takenSlugs.add("taken");
+    const conflict = await explicit.service.register({
+      email: EMAIL,
+      password: PASSWORD,
+      tenantSlug: "taken",
+    });
+    expect(conflict).toEqual({ status: "slug_taken" });
+    expect(explicit.repository.tenantCalls).toHaveLength(1);
+    expect(explicit.repository.sessions).toHaveLength(0);
+
+    const auto = makeService();
+    auto.repository.takenSlugs.add("alice-workspace");
+    const created = await auto.service.register({
+      email: "alice@example.test",
+      password: PASSWORD,
+    });
+    expect(created.status).toBe("created");
+    expect(auto.repository.tenantCalls).toHaveLength(2);
+    expect(auto.repository.tenantCalls[0]?.tenantSlug).toBe("alice-workspace");
+    const retried = auto.repository.tenantCalls[1]?.tenantSlug ?? "";
+    expect(retried).toMatch(/^alice-workspace-[0-9a-f]{6}$/);
+    expect(retried.length).toBeLessThanOrEqual(64);
+    expect(auto.repository.sessions).toHaveLength(1);
+  });
+
+  it("returns invalid_input without hashing or touching the repository on invalid payloads", async () => {
+    const { repository, hashes, service } = makeService();
+    const invalidInputs = [
+      { email: "   ", password: PASSWORD },
+      { email: EMAIL, password: "" },
+      { email: `${"a".repeat(320)}@x`, password: PASSWORD },
+      { email: EMAIL, password: PASSWORD, tenantName: 7 },
+      { email: EMAIL, password: PASSWORD, tenantSlug: "!!!" },
+      { email: EMAIL, password: PASSWORD, name: { first: "x" } },
+    ];
+    for (const input of invalidInputs) {
+      expect(
+        await service.register(input as Parameters<typeof service.register>[0]),
+      ).toEqual({ status: "invalid_input" });
+    }
+    expect(hashes).toHaveLength(0);
+    expect(repository.tenantCalls).toHaveLength(0);
+  });
+});
+
+describe("registration user creation", () => {
+  it("defaults to member, normalizes email, and hashes the password", async () => {
+    const { repository, service } = makeService();
+    const outcome = await service.createUser({
+      tenantId: TENANT_ID,
+      email: "  Member@Example.TEST ",
+      password: PASSWORD,
+    });
+    expect(outcome.status).toBe("created");
+    if (outcome.status !== "created") return;
+    expect(outcome.user).toMatchObject({
+      tenantId: TENANT_ID,
+      email: "member@example.test",
+      name: "member@example.test",
+      role: "member",
+    });
+    expect(repository.userCalls[0]).toMatchObject({
+      tenantId: TENANT_ID,
+      email: "member@example.test",
+      role: "member",
+      passwordHash: `hashed:${PASSWORD}`,
+    });
+  });
+
+  it("allows owner role and rejects invalid roles or duplicate email", async () => {
+    const { repository, hashes, service } = makeService();
+    const owner = await service.createUser({
+      tenantId: TENANT_ID,
+      email: "second@example.test",
+      password: PASSWORD,
+      role: "owner",
+      name: "Second Owner",
+    });
+    expect(owner.status).toBe("created");
+    if (owner.status === "created") {
+      expect(owner.user.role).toBe("owner");
+      expect(owner.user.name).toBe("Second Owner");
+    }
+
+    const invalid = await service.createUser({
+      tenantId: TENANT_ID,
+      email: "third@example.test",
+      password: PASSWORD,
+      role: "admin",
+    });
+    expect(invalid).toEqual({ status: "invalid_input" });
+    expect(hashes).toHaveLength(1);
+
+    repository.duplicateEmails.add("dupe@example.test");
+    const duplicate = await service.createUser({
+      tenantId: TENANT_ID,
+      email: "Dupe@Example.TEST",
+      password: PASSWORD,
+    });
+    expect(duplicate).toEqual({ status: "duplicate_email" });
+  });
+});

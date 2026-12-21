@@ -11,7 +11,12 @@ import { readSessionToken } from "../auth/session.js";
 import { DEMO_TENANT_ID, isPublicDemoPath } from "../demo/ids.js";
 import type { AppEnv } from "./types.js";
 
-const PUBLIC_AUTH_PATHS = new Set(["/api/auth/login", "/api/auth/logout"]);
+const PUBLIC_AUTH_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/logout",
+  "/api/auth/register",
+  "/api/auth/signup",
+]);
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 async function resolveContext(
