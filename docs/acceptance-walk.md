@@ -114,8 +114,8 @@ black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts
    `/app` (Overview), `/app/instances` (onboarding), `/app/failures` (list),
    `/app/failures/:id` (detail with diagnosis, diff, replay, traces),
    `/app/approvals` (approve, reject, rollback, send-back, dismiss),
-   `/app/audit` (or `/audit`, hash-chained audit log), `/app/reports` (weekly report), and
-   `/settings`. The legacy v1 dashboard remains at `/dashboard` and
+   `/app/audit` (or `/audit`, hash-chained audit log), `/app/reports` (or `/reports`,
+   weekly report), and `/settings`. The legacy v1 dashboard remains at `/dashboard` and
    `/dashboard/events/:id`.
 5. Use the same API endpoints as the automated path: `POST /api/auth/register`
    (alias `/api/auth/signup`), owner `POST /api/users`, `POST /api/instances`,
@@ -154,7 +154,7 @@ in the external submission.
 | Auth, roles, tenant isolation, and abuse resistance | Tests | [test/auth-api.test.ts](../test/auth-api.test.ts), [test/registration.test.ts](../test/registration.test.ts), [test/accounts-api.test.ts](../test/accounts-api.test.ts), [test/web-signup-ui.test.ts](../test/web-signup-ui.test.ts), [test/tenant-isolation.test.ts](../test/tenant-isolation.test.ts), [apps/server/test/security/prompt-injection.test.ts](../apps/server/test/security/prompt-injection.test.ts), [apps/server/test/security/tenant-isolation.test.ts](../apps/server/test/security/tenant-isolation.test.ts), [apps/server/test/security/unauthenticated-mutations.test.ts](../apps/server/test/security/unauthenticated-mutations.test.ts), [apps/server/test/security/webhook-abuse.test.ts](../apps/server/test/security/webhook-abuse.test.ts); `npm test -- security` |
 | Reliability: crash recovery, duplicate webhook, idempotent publish | Tests | [apps/server/test/reliability/capture-crash.test.ts](../apps/server/test/reliability/capture-crash.test.ts), [apps/server/test/reliability/duplicate-webhook.test.ts](../apps/server/test/reliability/duplicate-webhook.test.ts), [apps/server/test/reliability/idempotent-publish.test.ts](../apps/server/test/reliability/idempotent-publish.test.ts); `npm test -- reliability` |
 | Hash-chained audit log and verification | Tests + URL | [test/audit-chain.test.ts](../test/audit-chain.test.ts), [test/audit-api.test.ts](../test/audit-api.test.ts), [test/runtime-unified.test.ts](../test/runtime-unified.test.ts); `GET /api/audit`, `GET /api/audit/verify`, `/app/audit`, `/audit` |
-| Weekly reports and CSV export | Tests + URL | [test/reports-domain.test.ts](../test/reports-domain.test.ts), [test/reports-api.test.ts](../test/reports-api.test.ts); `GET /api/reports/weekly`, `GET /api/reports/weekly.csv`, `/app/reports` |
+| Weekly reports and CSV export | Tests + URL | [test/reports-domain.test.ts](../test/reports-domain.test.ts), [test/reports-api.test.ts](../test/reports-api.test.ts), [test/reports-runtime-contract.test.ts](../test/reports-runtime-contract.test.ts); `GET /api/reports/weekly`, `GET /api/reports/weekly.csv`, `/app/reports`, `/reports` |
 | Public demo workspace | Tests + URL | [test/demo-api.test.ts](../test/demo-api.test.ts), [test/demo-live.test.ts](../test/demo-live.test.ts), [test/web-demo-ui.test.ts](../test/web-demo-ui.test.ts); `/demo`, `GET /api/demo`, `GET /api/demo/failures/:id` |
 | Public landing, docs, and WorkflowBench | Tests + URL | [test/web-marketing-ui.test.ts](../test/web-marketing-ui.test.ts), [test/web-docs-ui.test.ts](../test/web-docs-ui.test.ts), [test/web-bench-ui.test.ts](../test/web-bench-ui.test.ts), [apps/web/public/bench-v0.json](../apps/web/public/bench-v0.json); `/`, `/docs`, `/bench` |
 | Golden eval harness | Tests + CLI | [test/eval-harness.test.ts](../test/eval-harness.test.ts), [test/eval-bench.test.ts](../test/eval-bench.test.ts), [eval/dataset/v1/manifest.json](../eval/dataset/v1/manifest.json), [eval/README.md](../eval/README.md); `npm run eval`, `npm run bench` |
