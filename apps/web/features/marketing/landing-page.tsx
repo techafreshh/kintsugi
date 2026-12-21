@@ -180,8 +180,9 @@ export function LandingPage(): React.ReactElement {
               Explore Kintsugi Cloud
             </h2>
             <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-              Start with the read-only demo, read the setup guide, or sign in
-              to the operator console. WorkflowBench is coming soon.
+              Start with the read-only demo, read the setup guide, compare
+              the public WorkflowBench v0 leaderboard, or sign in to the
+              operator console.
             </p>
           </header>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -207,11 +208,12 @@ export function LandingPage(): React.ReactElement {
             <Card className="min-w-0">
               <CardHeader>
                 <CardTitle render={<h3 />} className="text-base">
-                  Benchmark
+                  WorkflowBench v0
                 </CardTitle>
                 <CardDescription className="text-pretty">
-                  WorkflowBench will cover reproducible replay benchmarks for
-                  repair quality. The benchmark workspace is coming soon.
+                  Reproducible golden-set leaderboard for the repair pipeline:
+                  repair_success, safety, cost, and latency_ms with the exact
+                  npm run bench command.
                 </CardDescription>
               </CardHeader>
               <CardPanel className="pt-0">
@@ -219,7 +221,7 @@ export function LandingPage(): React.ReactElement {
                   href="/bench"
                   className={buttonVariants({ variant: "outline", size: "sm" })}
                 >
-                  Benchmark (coming soon)
+                  Open WorkflowBench v0
                 </Link>
               </CardPanel>
             </Card>

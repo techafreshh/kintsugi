@@ -75,8 +75,10 @@ radius, `xl` = radius+4px. No token outside this table is introduced ad hoc.
   Reports (`/reports`), Settings (`/settings`). The authenticated Overview
   lives at `/app`; `/` is the public landing page.
 - **Public navigation (exact labels, fixed order):** Sign in (`/login`), Demo
-  (`/demo`), Benchmark (`/bench`), Docs (`/docs`). Public pages (`/`, `/docs`)
-  compose `PublicShell` without the auth shell, tenant context, or auth gate.
+  (`/demo`), Benchmark (`/bench`), Docs (`/docs`). Public pages (`/`, `/docs`,
+  `/demo`, `/bench`) compose `PublicShell` without the auth shell, tenant
+  context, or auth gate; `/bench` presents the WorkflowBench v0 leaderboard
+  and methodology with dense mono numeric columns.
 
 ## Components
 

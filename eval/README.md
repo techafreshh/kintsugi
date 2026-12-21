@@ -27,8 +27,12 @@ below the threshold (default 90%).
 - `src/case.ts` — composes diagnosis → patch → replay and compares every
   expected field.
 - `src/harness.ts` — aggregates `passed / total` against the threshold gate.
-- `src/cli.ts` — flags/env parsing, JSON lines, human pass-rate line, exit
-  code.
+- `src/options.ts` — shared flags/env parsing (`--dataset`, `--threshold`,
+  `--bench`, `--help`) used by both CLIs.
+- `src/cli.ts` — JSON lines, human pass-rate line, exit code, and `--bench`
+  delegation to the WorkflowBench runner.
+- `bench.ts` — WorkflowBench v0 runner: calls `runHarness` once, derives the
+  four public metrics and leaderboard row, and prints one stable JSON summary.
 - `dataset/v1/` — manifest (`version`, `threshold`, `description`) and
   `cases/*.json` fixtures.
 
@@ -82,3 +86,44 @@ The CLI exits `0` only when `pass_rate >= threshold`; below threshold, invalid
 dataset/arguments, or execution failures exit `1`. CI runs
 `npm run eval -- --threshold 0.9` as a required step. Adding or breaking any
 case or source rule lowers the rate and trips the gate.
+
+## WorkflowBench v0
+
+```bash
+npm run bench
+npm run bench -- --dataset /path/to/dataset --threshold 0.9
+npm run eval -- --bench
+```
+
+`bench.ts` delegates to the same `runHarness` as `npm run eval`, so a
+golden-set regression lowers `repair_success`. It prints one JSON object with
+stable key order, no timestamps or absolute paths, and exits `0` for any
+completed run (including below-threshold results, which set `"ok": false`);
+invalid arguments or datasets print an error to stderr and exit `1`.
+
+| Field | Meaning |
+|---|---|
+| `benchmark`, `version` | `"WorkflowBench"`, `"v0"` |
+| `dataset_version` | Manifest version of the loaded golden dataset |
+| `total_cases`, `passed_cases`, `failed_cases` | Golden case counts |
+| `threshold`, `ok` | Harness threshold ratio and pass/fail status |
+| `metrics` | Fixed order: `repair_success`, `safety`, `cost`, `latency_ms` |
+| `leaderboard` | One candidate row with the four metrics and case counts |
+| `cases` | Per-case `id`, `passed`, `failure_class`, `replay_outcome`, `assertions_passed`, `mocked_calls`, `violations`, `reasons` |
+| `command` | `"npm run bench"` |
+
+Metric definitions:
+
+- `repair_success` — `passed_cases / total_cases` (ratio `0–1`).
+- `safety` — share of cases with `violations === 0` (ratio `0–1`); every
+  outbound HTTP call stayed on the cassette proxy.
+- `cost` — `0` USD: only deterministic rules, the explicit `MockLLM` fallback,
+  and local replay run; there are no live model calls.
+- `latency_ms` — total wall-clock milliseconds around the completed golden run.
+
+The public `/bench` page reads the checked-in snapshot
+`apps/web/public/bench-v0.json`; refresh it with:
+
+```bash
+npm run --silent bench > apps/web/public/bench-v0.json
+```
