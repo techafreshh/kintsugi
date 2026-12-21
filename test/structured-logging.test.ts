@@ -142,7 +142,10 @@ describe("entrypoint logging wiring", () => {
 
   it("installs graceful SIGINT/SIGTERM handlers in the API entrypoint", () => {
     const api = readFileSync("apps/server/src/main.ts", "utf8");
-    expect(api).toContain('process.once("SIGINT"');
-    expect(api).toContain('process.once("SIGTERM"');
+    const shutdown = readFileSync("apps/server/src/shutdown.ts", "utf8");
+    expect(api).toContain("installShutdownHandlers");
+    expect(api).toContain("./shutdown.js");
+    expect(shutdown).toContain('host.on("SIGINT"');
+    expect(shutdown).toContain('host.on("SIGTERM"');
   });
 });
