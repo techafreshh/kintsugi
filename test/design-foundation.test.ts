@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -64,16 +64,14 @@ describe("v2 workspace shape", () => {
   });
 
   it("keeps @kintsugi/core and @kintsugi/shared free of Node/framework/I/O imports", () => {
+    const coreSources = readdirSync("packages/core/src")
+      .filter((name) => name.endsWith(".ts"))
+      .sort()
+      .map((name) => `packages/core/src/${name}`);
     for (const file of [
       "packages/shared/src/health.ts",
       "packages/shared/src/session.ts",
-      "packages/core/src/sanitize.ts",
-      "packages/core/src/redact.ts",
-      "packages/core/src/workflowDiff.ts",
-      "packages/core/src/workflowView.ts",
-      "packages/core/src/connections.ts",
-      "packages/core/src/patchOps.ts",
-      "packages/core/src/tier.ts",
+      ...coreSources,
     ]) {
       const text = read(file);
       expect(text, file).not.toMatch(/from ["']node:/);
