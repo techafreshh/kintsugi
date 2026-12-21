@@ -488,6 +488,82 @@ describe("Docker sandbox backend", () => {
   });
 });
 
+describe("runner auto-fallback failure containment", () => {
+  it("returns a canonical sanitized error report when local fallback throws", async () => {
+    const failed = fakeDocker({ runCode: 1 });
+    const runner = createRunner({
+      config: localRunnerConfig({ backend: "auto" }),
+      commandRunner: failed.runner,
+      localBackend: {
+        name: "local",
+        execute: async () => {
+          throw new Error("local fallback sandbox-secret exploded");
+        },
+      },
+      now: () => "2026-03-05T09:00:00.000Z",
+    });
+    const report = await runner.run(jobFixture());
+    expect(report.outcome).toBe("error");
+    expect(report.backend).toBe("local");
+    expect(report.error).toContain("[secret]");
+    expect(report.error).not.toContain("sandbox-secret");
+    const logs = report.logs as Record<string, unknown>;
+    expect(logs.fallback_from).toBe("docker");
+    expect(typeof logs.docker_error).toBe("string");
+    expect((logs.docker_error as string).length).toBeGreaterThan(0);
+    expect((report.cleanup as Record<string, unknown>).complete).toBe(true);
+  });
+
+  it("contains hostile non-Error throws from Docker and the local fallback", async () => {
+    const runner = createRunner({
+      config: localRunnerConfig({ backend: "auto" }),
+      dockerBackend: {
+        name: "docker",
+        preflight: async () => true,
+        execute: async () => {
+          throw new Error("docker exploded");
+        },
+      },
+      localBackend: {
+        name: "local",
+        execute: async () => {
+          throw Object.create(null) as Error;
+        },
+      },
+    });
+    const report = await runner.run(jobFixture());
+    expect(report.outcome).toBe("error");
+    expect(report.backend).toBe("local");
+    expect(report.error).toBe("runner_error");
+    const logs = report.logs as Record<string, unknown>;
+    expect(logs.fallback_from).toBe("docker");
+    expect(logs.docker_error).toContain("docker exploded");
+  });
+
+  it("does not retry or claim Docker fallback when auto preflights straight to local", async () => {
+    const unavailable = fakeDocker({ preflightCode: 1 });
+    let localCalls = 0;
+    const runner = createRunner({
+      config: localRunnerConfig({ backend: "auto" }),
+      commandRunner: unavailable.runner,
+      localBackend: {
+        name: "local",
+        execute: async () => {
+          localCalls += 1;
+          throw new Error("local only exploded");
+        },
+      },
+      now: () => "2026-03-05T09:00:00.000Z",
+    });
+    const report = await runner.run(jobFixture());
+    expect(report.outcome).toBe("error");
+    expect(report.backend).toBe("local");
+    expect(localCalls).toBe(1);
+    const logs = report.logs as Record<string, unknown>;
+    expect(logs.fallback_from).toBeUndefined();
+  });
+});
+
 describe("no-socket and runner Dockerfile static contracts", () => {
   const socketPath = ["", "var", "run", ["docker", "sock"].join(".")].join("/");
 
