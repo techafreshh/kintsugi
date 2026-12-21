@@ -349,6 +349,35 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(verified.context.mttrMs).toBe(4_320_000);
     expect(verified.context.verifiedAt).toBe(VERIFIED_AT);
 
+    const verifiedContext = await approvals.findPatchContext(tenantA, PATCH_A);
+    expect(verifiedContext?.status).toBe("verified");
+    expect(verifiedContext?.approvalStatus).toBe("verified");
+    const approvalAfterVerify = await tenantScope(applicationPool!, tenantA).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT status, verified_at, mttr_ms
+           FROM approvals WHERE patch_id = $1`,
+          [PATCH_A],
+        );
+        const row = result.rows[0];
+        return row === undefined
+          ? null
+          : {
+              status: row.status,
+              verified_at:
+                row.verified_at instanceof Date
+                  ? row.verified_at.toISOString()
+                  : row.verified_at,
+              mttr_ms: row.mttr_ms,
+            };
+      },
+    );
+    expect(approvalAfterVerify).toMatchObject({
+      status: "verified",
+      verified_at: VERIFIED_AT,
+    });
+    expect(Number(approvalAfterVerify?.mttr_ms)).toBe(4_320_000);
+
     const rolled = await approvals.markRolledBack({
       tenantId: tenantA,
       patchId: PATCH_A,
