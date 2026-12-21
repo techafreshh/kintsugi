@@ -99,7 +99,7 @@ export function serializeReplay(
     stringOrNull(firstDefined(resultRecord, ["completed_at", "completedAt"]));
 
   const id = String(record.id ?? "");
-  return {
+  const serialized: Record<string, unknown> = {
     id,
     replay_id: id,
     tenant_id: String(record.tenantId ?? ""),
@@ -128,4 +128,5 @@ export function serializeReplay(
         : redactJson(rawResult),
     created_at: stringOrNull(record.createdAt),
   };
+  return redactJson(serialized) as Record<string, unknown>;
 }

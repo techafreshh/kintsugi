@@ -463,7 +463,7 @@ describe("replay HTTP routes and serialization", () => {
   });
 
   it("redacts queued and persisted assertion and error payloads on replay reads", async () => {
-    const { app, service, headersA } = routeHarness();
+    const { app, service, repository, headersA } = routeHarness();
     const created = await app.request(`/api/patches/${PATCH_READY_2}/replay`, {
       method: "POST",
       headers: { ...headersA, "content-type": "application/json" },
@@ -494,6 +494,13 @@ describe("replay HTTP routes and serialization", () => {
     ];
     const createdText = JSON.stringify(createdBody);
     for (const secret of secrets) expect(createdText).not.toContain(secret);
+    expect(createdText).toContain("[REDACTED]");
+
+    const rawQueued = repository.records.get(replayId);
+    expect(rawQueued).toBeDefined();
+    const rawQueuedText = JSON.stringify(rawQueued);
+    for (const secret of secrets) expect(rawQueuedText).not.toContain(secret);
+    expect(rawQueuedText).toContain("[REDACTED]");
 
     const persisted = await service.persistResult({
       tenantId: TENANT_A,
@@ -539,8 +546,11 @@ describe("replay HTTP routes and serialization", () => {
       headers: headersA,
     });
     expect(latest.status).toBe(200);
+    expect(byIdText).toContain("[REDACTED]");
+
     const latestText = await latest.text();
     for (const secret of secrets) expect(latestText).not.toContain(secret);
+    expect(latestText).toContain("[REDACTED]");
     expect((JSON.parse(latestText) as Record<string, unknown>).outcome).toBe(
       "error",
     );
@@ -595,7 +605,11 @@ describe("replay HTTP routes and serialization", () => {
       failureId: FAILURE_ID,
       patchId: PATCH_ID,
       status: "failed",
+      runnerType: "token=legacy-runner-secret",
       outcome: "failed",
+      logsObjectKey: "tenant/token=legacy-logs-key-secret",
+      startedAt: "token=legacy-started-secret",
+      completedAt: "password=legacy-completed-secret",
       assertions: [
         {
           name: "output_shape",
@@ -604,29 +618,44 @@ describe("replay HTTP routes and serialization", () => {
           expected: "token=legacy-expected-secret",
           actual: "token=legacy-actual-secret",
           message: "token=legacy-message-secret",
-          extra: { note: "password=legacy-extra-secret" },
+          extra: {
+            note: "password=legacy-extra-secret",
+            token: "legacy-nested-assertion-secret",
+          },
         },
       ],
       result: {
         outcome: "failed",
         error: "runner failed with token=legacy-result-error-secret",
+        backend: "token=legacy-backend-secret",
         nested: { authorization: "Bearer legacy-result-auth-secret" },
       },
       createdAt: NOW,
     });
     const secretSerialized = JSON.stringify(secretLegacy);
     for (const secret of [
+      "legacy-runner-secret",
+      "legacy-logs-key-secret",
+      "legacy-started-secret",
+      "legacy-completed-secret",
       "legacy-expected-secret",
       "legacy-actual-secret",
       "legacy-message-secret",
       "legacy-extra-secret",
+      "legacy-nested-assertion-secret",
       "legacy-result-error-secret",
+      "legacy-backend-secret",
       "legacy-result-auth-secret",
     ]) {
       expect(secretSerialized).not.toContain(secret);
     }
+    expect(secretSerialized).toContain("[REDACTED]");
     expect(secretLegacy.outcome).toBe("failed");
     expect(secretLegacy.failed_assertions).toEqual(["output_shape"]);
+    expect(String(secretLegacy.runner_type)).toContain("[REDACTED]");
+    expect(String(secretLegacy.logs_object_key)).toContain("[REDACTED]");
+    expect(String(secretLegacy.started_at)).toContain("[REDACTED]");
+    expect(String(secretLegacy.completed_at)).toContain("[REDACTED]");
     expect(
       (secretLegacy.assertions as Array<Record<string, unknown>>).map(
         (assertion) => assertion.name,
@@ -675,6 +704,35 @@ describe("replay HTTP routes and serialization", () => {
           result: {},
           createdAt: NOW,
         },
+        {
+          id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          tenantId: TENANT_A,
+          failureId: FAILURE_ID,
+          patchId: PATCH_ID,
+          status: "failed",
+          outcome: "failed",
+          runnerType: "token=detail-runner-secret",
+          assertions: [
+            {
+              name: "output_shape",
+              type: "output_shape",
+              passed: false,
+              expected: "token=detail-expected-secret",
+              extra: { note: "password=detail-extra-secret" },
+            },
+          ],
+          mockedCalls: 0,
+          violations: 0,
+          logsObjectKey: "tenant/token=detail-logs-key-secret",
+          durationMs: 12,
+          startedAt: "token=detail-started-secret",
+          completedAt: "password=detail-completed-secret",
+          result: {
+            backend: "token=detail-backend-secret",
+            error: "runner failed with token=detail-result-error-secret",
+          },
+          createdAt: NOW,
+        },
       ],
       auditEvents: [],
       traces: [],
@@ -691,6 +749,94 @@ describe("replay HTTP routes and serialization", () => {
       logs_object_key: `tenant/${TENANT_A}/replay-x`,
       failed_assertions: ["output_shape"],
     });
+    const detailText = JSON.stringify(serialized);
+    for (const secret of [
+      "detail-runner-secret",
+      "detail-expected-secret",
+      "detail-extra-secret",
+      "detail-logs-key-secret",
+      "detail-started-secret",
+      "detail-completed-secret",
+      "detail-backend-secret",
+      "detail-result-error-secret",
+    ]) {
+      expect(detailText).not.toContain(secret);
+    }
+    expect(detailText).toContain("[REDACTED]");
+    expect(replays[1]).toMatchObject({
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      outcome: "failed",
+      failed_assertions: ["output_shape"],
+    });
+    expect(String(replays[1]?.runner_type)).toContain("[REDACTED]");
+  });
+
+  it("redacts legacy replay report fields on GET /api/replays/:id", async () => {
+    const { app, repository, headersA } = routeHarness();
+    const replayId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    repository.records.set(replayId, {
+      id: replayId,
+      tenantId: TENANT_A,
+      failureId: FAILURE_ID,
+      patchId: PATCH_ID,
+      status: "failed",
+      runnerType: "token=route-runner-secret",
+      assertions: [
+        {
+          name: "output_shape",
+          type: "output_shape",
+          passed: false,
+          expected: "token=route-expected-secret",
+          actual: "token=route-actual-secret",
+          message: "token=route-message-secret",
+          extra: { note: "password=route-extra-secret" },
+        },
+      ],
+      outcome: "failed",
+      mockedCalls: 1,
+      violations: 0,
+      logsObjectKey: "tenant/token=route-logs-key-secret",
+      durationMs: 10,
+      startedAt: "token=route-started-secret",
+      completedAt: "password=route-completed-secret",
+      result: {
+        outcome: "failed",
+        error: "runner failed with token=route-result-error-secret",
+        backend: "token=route-backend-secret",
+      },
+      createdAt: NOW,
+    });
+    const response = await app.request(`/api/replays/${replayId}`, {
+      headers: headersA,
+    });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    for (const secret of [
+      "route-runner-secret",
+      "route-expected-secret",
+      "route-actual-secret",
+      "route-message-secret",
+      "route-extra-secret",
+      "route-logs-key-secret",
+      "route-started-secret",
+      "route-completed-secret",
+      "route-result-error-secret",
+      "route-backend-secret",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).toContain("[REDACTED]");
+    const body = JSON.parse(text) as Record<string, unknown>;
+    expect(body.outcome).toBe("failed");
+    expect(body.failed_assertions).toEqual(["output_shape"]);
+    expect((body.assertions as Array<Record<string, unknown>>)[0]).toMatchObject({
+      name: "output_shape",
+      passed: false,
+    });
+    expect(String(body.runner_type)).toContain("[REDACTED]");
+    expect(String(body.logs_object_key)).toContain("[REDACTED]");
+    expect(String(body.started_at)).toContain("[REDACTED]");
+    expect(String(body.completed_at)).toContain("[REDACTED]");
   });
 
   it("mounts the replay worker handler to persist unavailable-strategy errors", async () => {

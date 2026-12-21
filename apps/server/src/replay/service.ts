@@ -10,6 +10,7 @@ import {
   type ReplayAssertion,
 } from "./assertions.js";
 import { createReplayReporter } from "./persist.js";
+import { redactJson } from "../security/redact.js";
 import { checkTestRunPreflight } from "./test-run-workflow.js";
 import {
   normalizeReplayStrategy,
@@ -234,7 +235,7 @@ export function createReplayService(options: ReplayServiceOptions): ReplayServic
     }
 
     const startedAt = nowIso(clock);
-    const assertions = assertionResult.assertions;
+    const assertions = redactJson(assertionResult.assertions) as ReplayAssertion[];
     const replay = await repository.insertQueuedReplay({
       tenantId: input.tenantId,
       failureId: context.failureId,

@@ -208,26 +208,31 @@ export function buildReplayReport(
     .map((assertion) => assertion.name);
   const outcome = deriveReplayOutcome(record);
   const now = nowIso(options);
-  const runnerType =
+  const rawRunnerType =
     firstText(record, ["runnerType", "runner_type", "strategy"]) ??
     options.runnerType ??
     "runner";
-  const startedAt =
+  const runnerType = redactText(rawRunnerType);
+  const startedAt = redactText(
     toIsoOrNull(firstDefined(record, ["startedAt", "started_at"])) ??
-    toIsoOrNull(options.startedAt) ??
-    now;
-  const completedAt =
+      toIsoOrNull(options.startedAt) ??
+      now,
+  );
+  const completedAt = redactText(
     toIsoOrNull(firstDefined(record, ["completedAt", "completed_at"])) ??
-    toIsoOrNull(options.completedAt) ??
-    now;
+      toIsoOrNull(options.completedAt) ??
+      now,
+  );
   const mockedCalls =
     firstNumber(record, ["mockedCalls", "mocked_calls"]) ?? 0;
   const violations = firstNumber(record, ["violations"]) ?? 0;
   const durationMs = firstNumber(record, ["durationMs", "duration_ms"]) ?? 0;
-  const logsObjectKey =
+  const rawLogsObjectKey =
     firstText(record, ["logsObjectKey", "logs_object_key"]) ??
     options.logsObjectKey ??
     null;
+  const logsObjectKey =
+    rawLogsObjectKey === null ? null : redactText(rawLogsObjectKey);
   const logsValue = firstDefined(record, ["logs"]);
   const logs = logsValue === undefined ? undefined : redactJson(logsValue);
   const rawError = errorText(
@@ -264,11 +269,11 @@ export function buildReplayReport(
     report.node_results = redactedNodes;
     report.nodes = redactedNodes;
   }
-  const backend = firstText(record, ["backend"]);
-  if (backend !== null) report.backend = backend;
+  const rawBackend = firstText(record, ["backend"]);
+  if (rawBackend !== null) report.backend = redactText(rawBackend);
   if (record.cleanup !== undefined) report.cleanup = redactJson(record.cleanup);
   if (record.caps !== undefined) report.caps = redactJson(record.caps);
-  return report;
+  return redactJson(report) as ReplayReport;
 }
 
 export interface ReplayLogContext {
