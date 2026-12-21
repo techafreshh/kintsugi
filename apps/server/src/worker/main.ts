@@ -81,6 +81,7 @@ export async function startWorker(
   const queue = createJobQueue({
     databaseUrl: config.databaseUrl,
     settings,
+    env,
     onError: (error) => {
       console.error(`kintsugi queue error: ${queueErrorMessage(error)}`);
     },

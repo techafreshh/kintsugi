@@ -58,7 +58,7 @@ async function resolveVersionFromWorkflow(
   }
 }
 
-export async function runApprovePublish(
+async function executeApprovePublish(
   input: ApprovePublishInput,
 ): Promise<ApprovePublishResult> {
   const { client, workflowId } = input;
@@ -125,6 +125,39 @@ export async function runApprovePublish(
     publishedAt: nowIso(input.now),
     publicationStatus: checked.status,
   };
+}
+
+const approvePublishInFlight = new Map<
+  string,
+  Promise<ApprovePublishResult>
+>();
+
+function approvePublishInFlightKey(input: ApprovePublishInput): string | null {
+  const key = input.idempotencyKey?.trim() ?? "";
+  if (key === "") return null;
+  return `${input.workflowId}\u0000${key}`;
+}
+
+/**
+ * Coalesces concurrent approve/publish sequences carrying the same workflow
+ * and idempotency key so duplicate in-process requests share one n8n write
+ * sequence; the map entry clears on settle to keep retry semantics intact.
+ */
+export function runApprovePublish(
+  input: ApprovePublishInput,
+): Promise<ApprovePublishResult> {
+  const key = approvePublishInFlightKey(input);
+  if (key === null) return executeApprovePublish(input);
+  const existing = approvePublishInFlight.get(key);
+  if (existing !== undefined) return existing;
+  let promise: Promise<ApprovePublishResult>;
+  promise = executeApprovePublish(input).finally(() => {
+    if (approvePublishInFlight.get(key) === promise) {
+      approvePublishInFlight.delete(key);
+    }
+  });
+  approvePublishInFlight.set(key, promise);
+  return promise;
 }
 
 async function publishVersion(

@@ -13,12 +13,30 @@ export const VERIFY_PROD_QUEUE = "verify-prod";
 export const DEFAULT_RETRY_LIMIT = 2;
 export const DEFAULT_RETRY_DELAY_SECONDS = 1;
 export const DEFAULT_RETRY_BACKOFF = true;
+export const DEFAULT_EXPIRE_IN_SECONDS = 900;
+export const DEFAULT_SUPERVISE_INTERVAL_SECONDS = 60;
+export const DEFAULT_MONITOR_INTERVAL_SECONDS = 60;
+// pg-boss constructor/queue assertions reject values outside these bounds.
+const MAX_EXPIRE_IN_SECONDS = 14 * 24 * 60 * 60;
+const MAX_INTERVAL_SECONDS = 24 * 60 * 60;
 
 export interface QueueSettings {
   retryLimit: number;
   retryDelaySeconds: number;
   retryBackoff: boolean;
 }
+
+export interface QueueRuntimeSettings {
+  expireInSeconds: number;
+  superviseIntervalSeconds: number;
+  monitorIntervalSeconds: number;
+}
+
+export const DEFAULT_QUEUE_RUNTIME_SETTINGS: QueueRuntimeSettings = {
+  expireInSeconds: DEFAULT_EXPIRE_IN_SECONDS,
+  superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+  monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
+};
 
 export interface QueueDefinition {
   name: string;
@@ -27,6 +45,7 @@ export interface QueueDefinition {
   retryLimit?: number;
   retryDelay?: number;
   retryBackoff?: boolean;
+  expireInSeconds?: number;
 }
 
 export interface SkeletonJobData {
@@ -131,6 +150,20 @@ function parseNonNegativeInt(value: string | undefined, fallback: number): numbe
   return parsed;
 }
 
+function parsePositiveInt(
+  value: string | undefined,
+  fallback: number,
+  max: number,
+): number {
+  const trimmed = value?.trim();
+  if (trimmed === undefined || trimmed === "") return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    return fallback;
+  }
+  return parsed;
+}
+
 function parseBoolean(value: string | undefined, fallback: boolean): boolean {
   const trimmed = value?.trim().toLowerCase();
   if (trimmed === undefined || trimmed === "") return fallback;
@@ -158,12 +191,48 @@ export function loadQueueSettings(env: QueueEnv = process.env): QueueSettings {
   };
 }
 
+type QueueRuntimeEnv = Partial<
+  Record<
+    | "QUEUE_EXPIRE_SECONDS"
+    | "QUEUE_SUPERVISE_INTERVAL_SECONDS"
+    | "QUEUE_MONITOR_INTERVAL_SECONDS",
+    string | undefined
+  >
+>;
+
+/** Parses pg-boss runtime recovery cadence; blank or invalid values use defaults. */
+export function loadQueueRuntimeSettings(
+  env: QueueRuntimeEnv = process.env,
+): QueueRuntimeSettings {
+  return {
+    expireInSeconds: parsePositiveInt(
+      env.QUEUE_EXPIRE_SECONDS,
+      DEFAULT_EXPIRE_IN_SECONDS,
+      MAX_EXPIRE_IN_SECONDS,
+    ),
+    superviseIntervalSeconds: parsePositiveInt(
+      env.QUEUE_SUPERVISE_INTERVAL_SECONDS,
+      DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      MAX_INTERVAL_SECONDS,
+    ),
+    monitorIntervalSeconds: parsePositiveInt(
+      env.QUEUE_MONITOR_INTERVAL_SECONDS,
+      DEFAULT_MONITOR_INTERVAL_SECONDS,
+      MAX_INTERVAL_SECONDS,
+    ),
+  };
+}
+
 /** Dead-letter queue first so the skeleton queue can point at it on creation. */
-export function createQueueDefinitions(settings: QueueSettings): QueueDefinition[] {
+export function createQueueDefinitions(
+  settings: QueueSettings,
+  runtime: QueueRuntimeSettings = DEFAULT_QUEUE_RUNTIME_SETTINGS,
+): QueueDefinition[] {
   return [
     {
       name: DEAD_LETTER_QUEUE,
       policy: "standard",
+      expireInSeconds: runtime.expireInSeconds,
     },
     {
       name: SKELETON_QUEUE,
@@ -172,6 +241,7 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
       retryLimit: settings.retryLimit,
       retryDelay: settings.retryDelaySeconds,
       retryBackoff: settings.retryBackoff,
+      expireInSeconds: runtime.expireInSeconds,
     },
     {
       name: CAPTURE_QUEUE,
@@ -180,6 +250,7 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
       retryLimit: settings.retryLimit,
       retryDelay: settings.retryDelaySeconds,
       retryBackoff: settings.retryBackoff,
+      expireInSeconds: runtime.expireInSeconds,
     },
     {
       name: REPLAY_QUEUE,
@@ -188,6 +259,7 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
       retryLimit: settings.retryLimit,
       retryDelay: settings.retryDelaySeconds,
       retryBackoff: settings.retryBackoff,
+      expireInSeconds: runtime.expireInSeconds,
     },
     {
       name: VERIFY_PROD_QUEUE,
@@ -196,6 +268,7 @@ export function createQueueDefinitions(settings: QueueSettings): QueueDefinition
       retryLimit: settings.retryLimit,
       retryDelay: settings.retryDelaySeconds,
       retryBackoff: settings.retryBackoff,
+      expireInSeconds: runtime.expireInSeconds,
     },
   ];
 }

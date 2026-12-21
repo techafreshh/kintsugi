@@ -13,11 +13,15 @@ import { createAdminPool } from "../apps/server/src/db/pool.js";
 import {
   CAPTURE_QUEUE,
   DEAD_LETTER_QUEUE,
+  DEFAULT_EXPIRE_IN_SECONDS,
+  DEFAULT_MONITOR_INTERVAL_SECONDS,
+  DEFAULT_SUPERVISE_INTERVAL_SECONDS,
   REPLAY_QUEUE,
   SKELETON_QUEUE,
   VERIFY_PROD_QUEUE,
   buildIdempotencyKey,
   createQueueDefinitions,
+  loadQueueRuntimeSettings,
   loadQueueSettings,
   resolveIdempotencyKey,
 } from "../apps/server/src/queue/contracts.js";
@@ -130,12 +134,71 @@ describe("queue contracts", () => {
     ).toEqual({ retryLimit: 2, retryDelaySeconds: 1, retryBackoff: true });
   });
 
-  it("defines the dead-letter queue first and wires skeleton, capture, replay, and verify-prod retry settings", () => {
-    const definitions = createQueueDefinitions({
-      retryLimit: 3,
-      retryDelaySeconds: 4,
-      retryBackoff: false,
+  it("loads runtime expiry and supervise/monitor cadence with defaults and fallbacks", () => {
+    expect(loadQueueRuntimeSettings({})).toEqual({
+      expireInSeconds: DEFAULT_EXPIRE_IN_SECONDS,
+      superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
     });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: " 1 ",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "2",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "3",
+      }),
+    ).toEqual({
+      expireInSeconds: 1,
+      superviseIntervalSeconds: 2,
+      monitorIntervalSeconds: 3,
+    });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: "0",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "-5",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "not-a-number",
+      }),
+    ).toEqual({
+      expireInSeconds: DEFAULT_EXPIRE_IN_SECONDS,
+      superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
+    });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: "1209601",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "86401",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "90000",
+      }),
+    ).toEqual({
+      expireInSeconds: DEFAULT_EXPIRE_IN_SECONDS,
+      superviseIntervalSeconds: DEFAULT_SUPERVISE_INTERVAL_SECONDS,
+      monitorIntervalSeconds: DEFAULT_MONITOR_INTERVAL_SECONDS,
+    });
+    expect(
+      loadQueueRuntimeSettings({
+        QUEUE_EXPIRE_SECONDS: "1209600",
+        QUEUE_SUPERVISE_INTERVAL_SECONDS: "86400",
+        QUEUE_MONITOR_INTERVAL_SECONDS: "86400",
+      }),
+    ).toEqual({
+      expireInSeconds: 1209600,
+      superviseIntervalSeconds: 86400,
+      monitorIntervalSeconds: 86400,
+    });
+  });
+
+  it("defines the dead-letter queue first and wires skeleton, capture, replay, and verify-prod retry settings", () => {
+    const definitions = createQueueDefinitions(
+      {
+        retryLimit: 3,
+        retryDelaySeconds: 4,
+        retryBackoff: false,
+      },
+      {
+        expireInSeconds: 7,
+        superviseIntervalSeconds: 60,
+        monitorIntervalSeconds: 60,
+      },
+    );
     expect(definitions.map((definition) => definition.name)).toEqual([
       DEAD_LETTER_QUEUE,
       SKELETON_QUEUE,
@@ -172,6 +235,9 @@ describe("queue contracts", () => {
       retryDelay: 4,
       retryBackoff: false,
     });
+    for (const definition of definitions) {
+      expect(definition.expireInSeconds).toBe(7);
+    }
   });
 });
 
