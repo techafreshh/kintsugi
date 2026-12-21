@@ -4,6 +4,7 @@
  * cluster from `embedded-postgres` on loopback so the unified receiver runs
  * self-contained with no external database or Docker daemon.
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -26,7 +27,6 @@ export interface RuntimeDatabaseHandle {
 }
 
 const EMBEDDED_USER = "kintsugi";
-const EMBEDDED_PASSWORD = "kintsugi";
 const EMBEDDED_DATABASE = "kintsugi";
 const PROBE_TIMEOUT_MS = 1500;
 const STOP_TIMEOUT_MS = 4000;
@@ -295,6 +295,8 @@ export async function ensureRuntimeDatabase(
   mkdirSync(dir, { recursive: true });
   const preferredPort = resolveEmbeddedPort(env);
   const port = await selectFreePort(preferredPort);
+  // Per-boot credential shared by the embedded cluster and the returned URL.
+  const embeddedPassword = randomBytes(32).toString("hex");
   logger.info("starting embedded Postgres", {
     port,
     ephemeral,
@@ -305,7 +307,7 @@ export async function ensureRuntimeDatabase(
     databaseDir: dir,
     port,
     user: EMBEDDED_USER,
-    password: EMBEDDED_PASSWORD,
+    password: embeddedPassword,
     authMethod: "password",
     initdbFlags: ["--auth-host=trust"],
     persistent: !ephemeral,
@@ -335,7 +337,7 @@ export async function ensureRuntimeDatabase(
     throw error;
   }
 
-  const databaseUrl = `postgres://${EMBEDDED_USER}@127.0.0.1:${port}/${EMBEDDED_DATABASE}`;
+  const databaseUrl = `postgres://${EMBEDDED_USER}:${encodeURIComponent(embeddedPassword)}@127.0.0.1:${port}/${EMBEDDED_DATABASE}`;
   let stopPromise: Promise<void> | null = null;
   return {
     databaseUrl,
