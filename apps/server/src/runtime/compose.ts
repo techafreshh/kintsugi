@@ -26,6 +26,7 @@ import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
 import { createOverviewRepository } from "../db/overview-repository.js";
 import { createPool } from "../db/pool.js";
+import { createRecurrenceLinker } from "../db/recurrence-repository.js";
 import { createRegistrationRepository } from "../db/registration-repository.js";
 import { createReplayRepository } from "../db/replay-repository.js";
 import { createReportsRepository } from "../db/report-repository.js";
@@ -107,11 +108,13 @@ export function composeApiDependencies(
     },
   });
   const captureRepository = createCaptureRepository(pool);
+  const linkRecurrence = createRecurrenceLinker(pool);
   const capture = createWebhookCaptureService({
     authenticateHook: (input) => instances.authenticateHook(input),
     repository: captureRepository,
     artifacts,
     enqueue: createCaptureEnqueuer(queue),
+    linkRecurrence,
     env,
   });
   const testFailure = createTestFailureService({
@@ -119,6 +122,7 @@ export function composeApiDependencies(
     repository: captureRepository,
     artifacts,
     enqueue: createCaptureEnqueuer(queue),
+    linkRecurrence,
   });
   const failures = createFailureService({
     repository: createFailuresRepository(pool),

@@ -18,6 +18,7 @@ import type {
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "./diagnosis-mappers.js";
+import { linkFailureRecurrence } from "./recurrence-repository.js";
 import type { TenantClient, TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -251,6 +252,10 @@ export function createPatchPlanRepository(
             patch_id: record.id,
             risk_level: input.riskLevel,
           },
+        });
+        await linkFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
         });
         return { status: "recorded", patch: record, failureStatus: "patched" };
       });

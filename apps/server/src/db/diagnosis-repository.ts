@@ -16,6 +16,7 @@ import type {
 } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
+import { linkFailureRecurrence } from "./recurrence-repository.js";
 import type { TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -158,6 +159,33 @@ export function createDiagnosisRepository(
         }
         const diagnosisId = String(insertedRow.id);
 
+        if (result.conclusive) {
+          await client.query(
+            `UPDATE failures
+             SET status = 'diagnosed', updated_at = now()
+             WHERE id = $1`,
+            [input.failureId],
+          );
+          await appendAuditEvent(client, {
+            tenantId: input.tenantId,
+            actor: "diagnosis",
+            action: "status_transition",
+            payload: {
+              failure_id: input.failureId,
+              from: "diagnosing",
+              to: "diagnosed",
+              stage: "diagnosis",
+              failure_class: result.failure_class,
+              rule_hits: result.rule_hits,
+              model: input.model ?? null,
+              mode: input.mode ?? null,
+            },
+          });
+        }
+        await linkFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+        });
         if (!result.conclusive) {
           return {
             status: "recorded",
@@ -166,28 +194,6 @@ export function createDiagnosisRepository(
             failureStatus: "diagnosing",
           };
         }
-
-        await client.query(
-          `UPDATE failures
-           SET status = 'diagnosed', updated_at = now()
-           WHERE id = $1`,
-          [input.failureId],
-        );
-        await appendAuditEvent(client, {
-          tenantId: input.tenantId,
-          actor: "diagnosis",
-          action: "status_transition",
-          payload: {
-            failure_id: input.failureId,
-            from: "diagnosing",
-            to: "diagnosed",
-            stage: "diagnosis",
-            failure_class: result.failure_class,
-            rule_hits: result.rule_hits,
-            model: input.model ?? null,
-            mode: input.mode ?? null,
-          },
-        });
         return {
           status: "recorded",
           diagnosisId,

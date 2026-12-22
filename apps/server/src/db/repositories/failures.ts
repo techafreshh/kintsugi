@@ -15,6 +15,7 @@ import {
   type FailurePatch,
   type FailureRecord,
   type FailureRepository,
+  type RollbackProposal,
   type StatusTransitionInput,
   type StatusTransitionResult,
 } from "../../failures/index.js";
@@ -29,6 +30,7 @@ const FAILURE_COLUMNS = `id, tenant_id, instance_id, workflow_id, execution_id,
   status, payload, error_message, artifact_key, payload_object_key, timeline,
   timeline_object_key, execution_object_key, workflow_object_key,
   capture_completed_at, patch_refusal_reason,
+  fingerprint, prior_failure_id, rollback_proposal, rollback_proposed_at,
   snapshot_artifact_key, snapshot_version_id, published_version_id,
   published_at, rolled_back_at, restored_version_id, verified_at,
   verified_execution_id, mttr_ms, created_at, updated_at`;
@@ -70,6 +72,14 @@ function parseJson(value: unknown, fallback: unknown = null): unknown {
   } catch {
     return fallback;
   }
+}
+
+function parseProposal(value: unknown): RollbackProposal | null {
+  const parsed = parseJson(value, null);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as RollbackProposal;
 }
 
 function parseTimeline(value: unknown): TimelineNode[] | null {
@@ -123,6 +133,10 @@ function mapFailure(row: Record<string, unknown>): FailureRecord {
     errorMessage: nullableString(row.error_message),
     payload: parseJson(row.payload, {}),
     captureCompletedAt: toNullableIso(row.capture_completed_at),
+    fingerprint: nullableString(row.fingerprint),
+    priorFailureId: nullableString(row.prior_failure_id),
+    rollbackProposal: parseProposal(row.rollback_proposal),
+    rollbackProposedAt: toNullableIso(row.rollback_proposed_at),
     patchRefusalReason: nullableString(row.patch_refusal_reason),
     snapshotArtifactKey: nullableString(row.snapshot_artifact_key),
     snapshotVersionId: nullableString(row.snapshot_version_id),

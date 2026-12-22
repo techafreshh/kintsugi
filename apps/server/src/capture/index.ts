@@ -31,6 +31,7 @@ export {
   type WebhookCaptureService,
 } from "./webhook.js";
 export { createCaptureEnqueuer } from "./enqueue.js";
+export type { CaptureRecurrenceLinker } from "./intake.js";
 export {
   createHookRateLimiter,
   type HookRateLimitDecision,

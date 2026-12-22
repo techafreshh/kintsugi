@@ -15,6 +15,7 @@ import type {
 } from "../pipeline/capture.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
+import { linkFailureRecurrence } from "./recurrence-repository.js";
 import type { TenantPool, TenantQueryResult } from "./tenant-context.js";
 import { tenantScope, type QueryablePool } from "./tenant.js";
 
@@ -240,6 +241,10 @@ export function createCaptureRepository(
             to: "diagnosing",
             stage: "capture",
           },
+        });
+        await linkFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
         });
         return true;
       });
