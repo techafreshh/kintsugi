@@ -55,7 +55,10 @@ export async function startApi(
     }
   }
   if (signal?.aborted) return noopDrain;
-  const { appOptions, queue, pool } = composeApiDependencies({ env, logger });
+  const { appOptions, queue, pool, telemetry } = composeApiDependencies({
+    env,
+    logger,
+  });
   const app = createApp(appOptions);
   const server = serve({ fetch: app.fetch, port: config.port });
   void queue.start().catch((error: unknown) => {
@@ -69,6 +72,7 @@ export async function startApi(
     if (stopPromise !== null) return stopPromise;
     stopPromise = (async () => {
       await closeServer(server);
+      await telemetry.flush().catch(() => undefined);
       await queue.stop().catch(() => undefined);
       await pool.end().catch(() => undefined);
     })();

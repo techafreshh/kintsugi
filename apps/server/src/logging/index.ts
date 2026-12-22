@@ -7,4 +7,5 @@ export {
   type Logger,
   type LoggerOptions,
   type LoggerSinks,
+  type LogTraceContext,
 } from "./logger.js";

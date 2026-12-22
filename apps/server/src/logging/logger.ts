@@ -2,8 +2,10 @@
  * Framework-free structured logger (issue #116): one JSON object per stdout or
  * stderr line with required `ts`, `level`, `msg`, and `service` fields. Extra
  * fields are normalized safely and can never overwrite the required keys or
- * leak through `Error` serialization quirks.
+ * leak through `Error` serialization quirks. Active trace spans (issue #423)
+ * add `trace_id`/`span_id` correlation fields.
  */
+import { currentSpanContext } from "../tracing/context.js";
 
 export type LogLevel = "info" | "warn" | "error";
 
@@ -24,6 +26,11 @@ export interface Logger {
   info(msg: string, fields?: LogFields): void;
   warn(msg: string, fields?: LogFields): void;
   error(msg: string, fields?: LogFields): void;
+}
+
+export interface LogTraceContext {
+  traceId?: string;
+  spanId?: string;
 }
 
 const RESERVED_KEYS = new Set(["ts", "level", "msg", "service", "__proto__", "constructor", "prototype"]);
@@ -86,6 +93,7 @@ export function formatLogLine(
   msg: string,
   fields: LogFields | undefined,
   now: () => Date,
+  traceContext?: LogTraceContext,
 ): string {
   const base = {
     ts: now().toISOString(),
@@ -111,6 +119,14 @@ export function formatLogLine(
       }
     }
   }
+  if (traceContext !== undefined) {
+    if (typeof traceContext.traceId === "string" && traceContext.traceId !== "") {
+      record.trace_id = traceContext.traceId;
+    }
+    if (typeof traceContext.spanId === "string" && traceContext.spanId !== "") {
+      record.span_id = traceContext.spanId;
+    }
+  }
   try {
     return JSON.stringify(record);
   } catch {
@@ -127,7 +143,14 @@ export function createLogger(options: LoggerOptions): Logger {
     err: options.sinks?.err ?? defaults.err,
   };
   const emit = (level: LogLevel, msg: string, fields?: LogFields): void => {
-    const line = formatLogLine(level, service, msg, fields, now);
+    const line = formatLogLine(
+      level,
+      service,
+      msg,
+      fields,
+      now,
+      currentSpanContext(),
+    );
     if (level === "error") sinks.err(line);
     else sinks.out(line);
   };

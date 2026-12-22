@@ -13,6 +13,8 @@ import { loadServerConfig } from "../config.js";
 import { createLogger, type Logger } from "../logging/index.js";
 import type { JobQueue } from "../queue/index.js";
 import { closeServer } from "../shutdown.js";
+import type { Telemetry } from "../tracing/telemetry.js";
+import { applyTraceHeaders, startHttpTrace } from "../tracing/http.js";
 import { startWorker, type WorkerHandle } from "../worker/main.js";
 import { composeApiDependencies } from "./compose.js";
 import { ensureRuntimeDatabase } from "./embedded-postgres.js";
@@ -54,9 +56,15 @@ export function isV2Path(path: string): boolean {
   );
 }
 
+export interface UnifiedTraceOptions {
+  telemetry?: Telemetry;
+  logger?: Logger;
+}
+
 export function createUnifiedDispatcher(
   v2App: FetchApp,
   fallbackApp?: FetchApp,
+  traceOptions?: UnifiedTraceOptions,
 ): FetchApp {
   return {
     async fetch(request: Request): Promise<Response> {
@@ -64,7 +72,19 @@ export function createUnifiedDispatcher(
       if (isV2Path(path) || fallbackApp === undefined) {
         return v2App.fetch(request);
       }
-      return fallbackApp.fetch(request);
+      if (traceOptions?.telemetry === undefined) {
+        return fallbackApp.fetch(request);
+      }
+      const trace = startHttpTrace(
+        traceOptions.telemetry,
+        { method: request.method, path, headers: request.headers },
+        traceOptions.logger,
+      );
+      const response = await trace.run(
+        () => fallbackApp.fetch(request),
+        (result) => result?.status,
+      );
+      return applyTraceHeaders(response, trace.responseHeaders);
     },
   };
 }
@@ -112,7 +132,10 @@ export async function startUnifiedRuntime(
         error: errorMessage(error),
       });
     }
-    const dispatcher = createUnifiedDispatcher(v2App, options.fallbackApp);
+    const dispatcher = createUnifiedDispatcher(v2App, options.fallbackApp, {
+      telemetry: composed.telemetry,
+      logger,
+    });
     const port = options.port ?? config.port;
     server = serve({ fetch: dispatcher.fetch, port });
     logger.info(`kintsugi runtime listening on :${port}`, {
@@ -139,6 +162,7 @@ export async function startUnifiedRuntime(
           collect(() => worker?.stop() ?? Promise.resolve()),
           collect(() => queue?.stop() ?? Promise.resolve()),
         ]);
+        await collect(() => composed.telemetry.flush());
         await collect(() => pool?.end() ?? Promise.resolve());
         await collect(() => database.stop());
         await collect(() => options.onStop?.());

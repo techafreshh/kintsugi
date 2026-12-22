@@ -20,6 +20,7 @@ import {
   redactSecret,
   truncate,
 } from "./errors.js";
+import { buildN8nHeaders } from "./headers.js";
 import {
   buildRelativePath,
   encodeId,
@@ -525,14 +526,12 @@ export class N8nClient {
       ? normalizeIdempotencyKey(input.idempotencyKey, "idempotencyKey") ??
         this.#defaultIdempotencyKey
       : undefined;
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      "X-N8N-API-KEY": this.#apiKey,
-    };
-    if (bodyText !== undefined) headers["Content-Type"] = "application/json";
-    if (idempotencyKey !== undefined) {
-      headers[this.#idempotencyHeader] = idempotencyKey;
-    }
+    const headers = buildN8nHeaders({
+      apiKey: this.#apiKey,
+      bodyText,
+      idempotencyHeader: this.#idempotencyHeader,
+      idempotencyKey,
+    });
     const maxAttempts = this.#retryPolicy.maxRetries + 1;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       const attempts = attempt + 1;
