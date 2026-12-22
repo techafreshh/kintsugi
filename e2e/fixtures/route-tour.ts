@@ -31,6 +31,7 @@ interface RouteReadiness {
   headingPatterns?: readonly RegExp[];
   sections?: readonly string[];
   text?: readonly string[];
+  absentSelectors?: readonly string[];
 }
 
 /** Page-specific ready markers; shared manifest owns paths/labels only. */
@@ -52,6 +53,8 @@ const ROUTE_READINESS: Record<string, RouteReadiness> = {
       "MTTR",
       "Instance switcher",
     ],
+    // Loading skeletons share every marker above, so wait for them to clear.
+    absentSelectors: ['[aria-busy="true"]'],
   },
   "/failures": { headings: ["Failures", "Failure queue"] },
   "/app/failures": { headings: ["Failures", "Failure queue"] },
@@ -162,6 +165,9 @@ async function expectGuardedRouteReady(
     .locator('[aria-label="Tenant context"]')
     .getByText("Preview", { exact: true });
   await expect(previewBadge).toBeVisible();
+  for (const selector of readiness.absentSelectors ?? []) {
+    await expect(page.locator(selector)).toHaveCount(0);
+  }
   for (const heading of readiness.headings ?? []) {
     await expect(
       page.getByRole("heading", { name: heading, exact: true }),

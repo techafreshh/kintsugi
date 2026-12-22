@@ -331,6 +331,34 @@ describe("overview query normalization", () => {
     });
   });
 
+  it("lowercases mixed-case UUIDs so filters match canonical row ids", async () => {
+    const upper = "33333333-3333-4333-8333-33333333333A";
+    const lower = upper.toLowerCase();
+    expect(normalizeOverviewQuery({ instance: upper })).toEqual({
+      ok: true,
+      instanceId: lower,
+    });
+
+    const repository: OverviewRepository = {
+      async loadFailures() {
+        return [failure({ id: "a", instanceId: lower, status: "patched" })];
+      },
+      async loadReplays() {
+        return [replay({ id: "r-a", instanceId: lower, outcome: "passed" })];
+      },
+      async loadInstances() {
+        return [instance({ id: lower })];
+      },
+    };
+    const service = createOverviewService({ repository, now: () => NOW });
+    const outcome = await service.get("tenant-1", { instance: upper });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.overview.instanceId).toBe(lower);
+    expect(outcome.overview.recent.map((item) => item.id)).toEqual(["a"]);
+    expect(outcome.overview.counters.fixReady).toBe(1);
+  });
+
   it("rejects a malformed instance id as invalid_request", () => {
     expect(normalizeOverviewQuery({ instance: "not-a-uuid" })).toEqual({
       ok: false,

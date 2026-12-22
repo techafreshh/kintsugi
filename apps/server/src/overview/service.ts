@@ -45,7 +45,7 @@ export function normalizeOverviewQuery(
   }
   if (raw === null) return { ok: true, instanceId: null };
   if (!UUID_PATTERN.test(raw)) return { ok: false, error: "invalid_request" };
-  return { ok: true, instanceId: raw };
+  return { ok: true, instanceId: raw.toLowerCase() };
 }
 
 export function createOverviewService(

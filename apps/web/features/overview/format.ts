@@ -37,10 +37,14 @@ export function formatCount(value: number): string {
 export function formatMttr(
   counters: Pick<OverviewCounters, "mttrMs" | "mttrMinutes">,
 ): string {
-  if (counters.mttrMs === null) return "—";
-  const minutes = Number.isFinite(counters.mttrMinutes)
-    ? Math.max(0, counters.mttrMinutes)
-    : 0;
+  const hasMs = counters.mttrMs !== null;
+  const hasMinutes =
+    Number.isFinite(counters.mttrMinutes) && counters.mttrMinutes > 0;
+  if (!hasMs && !hasMinutes) return "—";
+  const minutes =
+    Number.isFinite(counters.mttrMinutes) && counters.mttrMinutes > 0
+      ? counters.mttrMinutes
+      : 0;
   return `${MINUTES_FORMATTER.format(minutes)} min`;
 }
 

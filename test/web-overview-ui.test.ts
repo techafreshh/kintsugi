@@ -378,6 +378,7 @@ describe("overview presentation helpers", () => {
     expect(formatCount(Number.NaN)).toBe("0");
     expect(formatCount(-4)).toBe("0");
     expect(formatMttr({ mttrMs: null, mttrMinutes: 0 })).toBe("—");
+    expect(formatMttr({ mttrMs: null, mttrMinutes: 14 })).toBe("14 min");
     expect(formatMttr({ mttrMs: 840_000, mttrMinutes: 14 })).toBe("14 min");
     expect(formatMttr({ mttrMs: 150_000, mttrMinutes: 2.5 })).toBe("2.5 min");
     expect(formatReplayHint(0, 0)).toBe("No terminal replays yet");
@@ -698,6 +699,8 @@ describe("overview UI static contracts", () => {
     expect(walk).toContain("GET /api/overview");
     expect(walk).toContain("test/web-overview-ui.test.ts");
     const tour = read("e2e/fixtures/route-tour.ts");
+    expect(tour).toContain("absentSelectors");
+    expect(tour).toContain('aria-busy="true"');
     expect(tour).toContain("Top failing workflows");
     expect(tour).toContain("Recent feed");
     expect(tour).toContain("Instance switcher");
