@@ -5,13 +5,14 @@
  * self-contained with no external database or Docker daemon.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type EmbeddedPostgres from "embedded-postgres";
 import type { Logger } from "../logging/index.js";
 import { createAdminPool } from "../db/pool.js";
+import { createEmbeddedLifecycle } from "./embedded-lifecycle.js";
 
 export type EmbeddedPostgresMode = "auto" | "on" | "off";
 
@@ -29,7 +30,6 @@ export interface RuntimeDatabaseHandle {
 const EMBEDDED_USER = "kintsugi";
 const EMBEDDED_DATABASE = "kintsugi";
 const PROBE_TIMEOUT_MS = 1500;
-const STOP_TIMEOUT_MS = 4000;
 
 type EmbeddedPostgresConstructor = typeof import("embedded-postgres").default;
 let embeddedModulePromise: Promise<EmbeddedPostgresConstructor> | null = null;
@@ -46,7 +46,8 @@ const EXIT_HOOK_EVENTS = [
  * `embedded-postgres` installs a process-exit hook on import that exits with
  * 130/143 on SIGINT/SIGTERM, which would preempt the receiver's own graceful
  * drain. Capture listeners around the lazy import and drop only the hooks the
- * library added, leaving runtime/receiver handlers intact.
+ * library added, leaving runtime/receiver handlers intact; teardown is owned
+ * by `embedded-lifecycle.ts` instead.
  */
 async function loadEmbeddedPostgres(): Promise<EmbeddedPostgresConstructor> {
   if (embeddedModulePromise === null) {
@@ -248,23 +249,6 @@ async function ensureDatabase(
   }
 }
 
-async function stopEmbedded(
-  postgres: EmbeddedPostgres,
-  dir: string,
-  ephemeral: boolean,
-  logger: Logger,
-): Promise<void> {
-  try {
-    await withTimeout(postgres.stop(), STOP_TIMEOUT_MS, "embedded postgres stop");
-  } catch (error) {
-    logger.warn("embedded Postgres stop failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  } finally {
-    if (ephemeral) rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 /**
  * Returns a usable Postgres connection URL: the configured one when reachable
  * (or forced off), otherwise a fresh embedded Postgres 16 cluster. The stop
@@ -326,27 +310,28 @@ export async function ensureRuntimeDatabase(
       });
     },
   });
+  const lifecycle = createEmbeddedLifecycle({
+    dataDir: dir,
+    ephemeral,
+    logger,
+    stopPostgres: () => postgres.stop(),
+  });
   try {
     if (!existsSync(join(dir, "PG_VERSION"))) {
       await postgres.initialise();
     }
     await postgres.start();
+    lifecycle.activate();
     await ensureDatabase(postgres, EMBEDDED_DATABASE);
   } catch (error) {
-    await stopEmbedded(postgres, dir, ephemeral, logger);
+    await lifecycle.stop();
     throw error;
   }
 
   const databaseUrl = `postgres://${EMBEDDED_USER}:${encodeURIComponent(embeddedPassword)}@127.0.0.1:${port}/${EMBEDDED_DATABASE}`;
-  let stopPromise: Promise<void> | null = null;
   return {
     databaseUrl,
     embedded: true,
-    stop: () => {
-      if (stopPromise === null) {
-        stopPromise = stopEmbedded(postgres, dir, ephemeral, logger);
-      }
-      return stopPromise;
-    },
+    stop: () => lifecycle.stop(),
   };
 }
