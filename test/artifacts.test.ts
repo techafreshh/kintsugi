@@ -168,6 +168,100 @@ describe("ArtifactStore", () => {
     expect(stored.key.split("/")).toHaveLength(3);
   });
 
+  it("persists content type across store instances and cleans it up on overwrite and delete", async () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const stored = store.store({
+      tenantId: TENANT_A,
+      id: "json-artifact",
+      data: { ok: true },
+      contentType: "application/json",
+    });
+    expect(stored.contentType).toBe("application/json");
+
+    const fresh = new ArtifactStore({ root });
+    const sidecarPath = join(root, "tenant", TENANT_A, ".meta", "json-artifact");
+    expect(existsSync(sidecarPath)).toBe(true);
+    expect(fresh.stat(TENANT_A, stored.id)?.contentType).toBe("application/json");
+    expect(fresh.stat(stored.key)?.contentType).toBe("application/json");
+    expect(fresh.get(TENANT_A, stored.id)?.contentType).toBe("application/json");
+    expect(fresh.list(TENANT_A)).toHaveLength(1);
+    expect(fresh.list(TENANT_A)[0]?.contentType).toBe("application/json");
+    expect(fresh.list().map((item) => item.id)).toEqual(["json-artifact"]);
+
+    const opened = fresh.open(TENANT_A, stored.id);
+    expect(opened?.contentType).toBe("application/json");
+    if (opened === null) throw new Error("expected artifact stream");
+    const chunks: Buffer[] = [];
+    opened.stream.on("data", (chunk: string | Buffer) => chunks.push(Buffer.from(chunk)));
+    await new Promise<void>((resolvePromise, reject) => {
+      opened.stream.on("error", reject);
+      opened.stream.on("end", () => resolvePromise());
+    });
+    expect(Buffer.concat(chunks).toString("utf8")).toBe('{"ok":true}');
+
+    const overwritten = fresh.store({
+      tenantId: TENANT_A,
+      id: "json-artifact",
+      data: "plain text now",
+      content_type: "text/plain",
+    });
+    expect(overwritten.contentType).toBe("text/plain");
+    expect(new ArtifactStore({ root }).stat(TENANT_A, "json-artifact")?.contentType).toBe(
+      "text/plain",
+    );
+
+    expect(fresh.delete(TENANT_A, "json-artifact")).toBe(true);
+    expect(existsSync(sidecarPath)).toBe(false);
+    expect(existsSync(join(root, "tenant", TENANT_A, "json-artifact"))).toBe(false);
+    expect(fresh.stat(TENANT_A, "json-artifact")).toBeNull();
+  });
+
+  it("falls back to the default content type for legacy or corrupt metadata", async () => {
+    const root = makeTempDir();
+    const tenantDir = join(root, "tenant", TENANT_A);
+    mkdirSync(tenantDir, { recursive: true });
+    writeFileSync(join(tenantDir, "legacy-artifact"), "legacy-bytes");
+    const store = new ArtifactStore({ root });
+
+    expect(store.stat(TENANT_A, "legacy-artifact")?.contentType).toBe(
+      "application/octet-stream",
+    );
+    expect(store.get(TENANT_A, "legacy-artifact")?.contentType).toBe(
+      "application/octet-stream",
+    );
+    expect(store.list(TENANT_A)[0]?.contentType).toBe("application/octet-stream");
+    const legacyOpen = store.open(TENANT_A, "legacy-artifact");
+    expect(legacyOpen?.contentType).toBe("application/octet-stream");
+    if (legacyOpen === null) throw new Error("expected legacy artifact stream");
+    const legacyChunks: Buffer[] = [];
+    legacyOpen.stream.on("data", (chunk: string | Buffer) =>
+      legacyChunks.push(Buffer.from(chunk)),
+    );
+    await new Promise<void>((resolvePromise, reject) => {
+      legacyOpen.stream.on("error", reject);
+      legacyOpen.stream.on("end", () => resolvePromise());
+    });
+    expect(Buffer.concat(legacyChunks).toString("utf8")).toBe("legacy-bytes");
+
+    const stored = store.store({
+      tenantId: TENANT_A,
+      id: "corrupt-artifact",
+      data: "{}",
+      contentType: "application/json",
+    });
+    const metaDir = join(tenantDir, ".meta");
+    writeFileSync(join(metaDir, "corrupt-artifact"), "{not-json");
+    expect(store.stat(TENANT_A, stored.id)?.contentType).toBe("application/octet-stream");
+    expect(store.get(TENANT_A, stored.id)?.contentType).toBe("application/octet-stream");
+    expect(
+      store.list(TENANT_A).every((item) => item.contentType === "application/octet-stream"),
+    ).toBe(true);
+
+    writeFileSync(join(metaDir, "corrupt-artifact"), JSON.stringify({ contentType: "  " }));
+    expect(store.stat(TENANT_A, stored.id)?.contentType).toBe("application/octet-stream");
+  });
+
   it("supports positional store input, custom ids, deterministic createdAt, and JSON payloads", () => {
     const root = makeTempDir();
     const store = new ArtifactStore(root);
@@ -365,6 +459,26 @@ describe("GET /api/artifacts/:id", () => {
     expect(await res.json()).toEqual({ error: "unauthorized" });
   });
 
+  it("streams a JSON artifact with its stored application/json content type", async () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const body = '{"ok":true}';
+    const stored = store.store({
+      tenantId: TENANT_A,
+      data: body,
+      contentType: "application/json",
+    });
+    const app = createApp({ auth: new TwoTenantAuth(), artifacts: store });
+
+    const res = await app.request(`/api/artifacts/${stored.id}`, {
+      headers: cookie(TOKEN_A),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(res.headers.get("content-length")).toBe(String(Buffer.byteLength(body)));
+    expect(await res.text()).toBe(body);
+  });
+
   it("streams the caller tenant's artifact bytes with content headers and CSP", async () => {
     const { app, artifactId, bytes } = makeArtifactApp();
     const res = await app.request(`/api/artifacts/${artifactId}`, {
@@ -536,6 +650,47 @@ describe("artifact symlink containment", () => {
     expect(Buffer.concat(chunks).toString("utf8")).toBe("through-link");
     expect(store.delete(TENANT_A, stored.id)).toBe(true);
     expect(store.read(TENANT_A, stored.id)).toBeNull();
+  });
+
+  it("ignores a symlinked sidecar and never deletes its outside target", () => {
+    const root = makeTempDir();
+    const store = new ArtifactStore({ root });
+    const stored = store.store({
+      tenantId: TENANT_A,
+      id: "artifact-1",
+      data: "{}",
+      contentType: "application/json",
+    });
+    const outsideDir = makeTempDir();
+    const outsideMeta = join(outsideDir, "artifact-1");
+    writeFileSync(outsideMeta, JSON.stringify({ contentType: "text/html" }));
+    const sidecarPath = join(root, "tenant", TENANT_A, ".meta", stored.id);
+    rmSync(sidecarPath);
+    symlinkSync(outsideMeta, sidecarPath, "file");
+
+    expect(store.stat(TENANT_A, stored.id)?.contentType).toBe("application/octet-stream");
+    expect(store.delete(TENANT_A, stored.id)).toBe(true);
+    expect(existsSync(outsideMeta)).toBe(true);
+    expect(readFileSync(outsideMeta, "utf8")).toBe(JSON.stringify({ contentType: "text/html" }));
+  });
+
+  it("refuses to store through a symlinked .meta directory and leaves the outside dir untouched", () => {
+    const root = makeTempDir();
+    const outsideDir = makeTempDir();
+    const tenantDir = join(root, "tenant", TENANT_A);
+    mkdirSync(tenantDir, { recursive: true });
+    symlinkSync(outsideDir, join(tenantDir, ".meta"), "dir");
+    const store = new ArtifactStore({ root });
+
+    expect(() =>
+      store.store({
+        tenantId: TENANT_A,
+        id: "artifact-1",
+        data: '{"ok":true}',
+        contentType: "application/json",
+      }),
+    ).toThrow("artifact metadata path escapes root");
+    expect(existsSync(join(outsideDir, "artifact-1"))).toBe(false);
   });
 
   it("leaves old outside artifacts untouched when retention scans a symlinked tenant directory", () => {

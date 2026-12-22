@@ -36,8 +36,15 @@ import {
   resolveContainedArtifactDirectory,
   resolveContainedArtifactFile,
 } from "./paths.js";
+import {
+  DEFAULT_CONTENT_TYPE,
+  deleteContentType,
+  normalizeContentType,
+  readContentType,
+  writeContentType,
+} from "./metadata.js";
 
-export const DEFAULT_CONTENT_TYPE = "application/octet-stream";
+export { DEFAULT_CONTENT_TYPE } from "./metadata.js";
 
 export interface StoredArtifact {
   id: string;
@@ -290,8 +297,7 @@ export class ArtifactStore {
     const artifactId = assertSafeArtifactSegment(customId, "artifact id");
     const bytes = toBuffer(payload);
     const createdAt = toDate(opts.createdAt ?? opts.created_at);
-    const contentType =
-      (opts.contentType ?? opts.content_type ?? "").trim() || DEFAULT_CONTENT_TYPE;
+    const contentType = normalizeContentType(opts.contentType ?? opts.content_type);
 
     const filePath = artifactFilePath(this.root, tenantId, artifactId);
     if (filePath === null) {
@@ -314,6 +320,7 @@ export class ArtifactStore {
     if (createdAt !== undefined) {
       utimesSync(filePath, createdAt, createdAt);
     }
+    writeContentType(this.root, tenantId, artifactId, contentType);
     const stats = lstatSync(filePath);
     return metadataFromStat(tenantId, artifactId, stats, contentType);
   }
@@ -329,7 +336,13 @@ export class ArtifactStore {
       return null;
     }
     if (!stats.isFile() || stats.isSymbolicLink()) return null;
-    const metadata = metadataFromStat(target.tenantId, target.artifactId, stats);
+    const contentType = readContentType(this.root, target.tenantId, target.artifactId);
+    const metadata = metadataFromStat(
+      target.tenantId,
+      target.artifactId,
+      stats,
+      contentType,
+    );
     return { ...metadata, stream: createReadStream(target.filePath) };
   }
 
@@ -354,8 +367,9 @@ export class ArtifactStore {
       const stats = lstatSync(target.filePath);
       if (!stats.isFile() || stats.isSymbolicLink()) return null;
       const data = readFileSync(target.filePath);
+      const contentType = readContentType(this.root, target.tenantId, target.artifactId);
       return {
-        ...metadataFromStat(target.tenantId, target.artifactId, stats),
+        ...metadataFromStat(target.tenantId, target.artifactId, stats, contentType),
         data,
       };
     } catch {
@@ -370,7 +384,8 @@ export class ArtifactStore {
     try {
       const stats = lstatSync(target.filePath);
       if (!stats.isFile() || stats.isSymbolicLink()) return null;
-      return metadataFromStat(target.tenantId, target.artifactId, stats);
+      const contentType = readContentType(this.root, target.tenantId, target.artifactId);
+      return metadataFromStat(target.tenantId, target.artifactId, stats, contentType);
     } catch {
       return null;
     }
@@ -415,7 +430,14 @@ export class ArtifactStore {
         try {
           const stats = lstatSync(filePath);
           if (!stats.isFile() || stats.isSymbolicLink()) continue;
-          results.push(metadataFromStat(tenant, name, stats));
+          results.push(
+            metadataFromStat(
+              tenant,
+              name,
+              stats,
+              readContentType(this.root, tenant, name),
+            ),
+          );
         } catch {
           continue;
         }
@@ -449,6 +471,7 @@ export class ArtifactStore {
       const stats = lstatSync(target.filePath);
       if (!stats.isFile() || stats.isSymbolicLink()) return false;
       unlinkSync(target.filePath);
+      deleteContentType(this.root, target.tenantId, target.artifactId);
       return true;
     } catch {
       return false;
