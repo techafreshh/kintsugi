@@ -1,5 +1,6 @@
 import type React from "react";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardDescription,
@@ -109,6 +110,19 @@ export function ReplayCard({
                   >
                     {replay.id}
                   </Badge>
+                  {replay.logsArtifactHref !== null ? (
+                    <a
+                      href={replay.logsArtifactHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "xs",
+                      })}
+                    >
+                      View replay logs
+                    </a>
+                  ) : null}
                 </div>
 
                 <dl className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4">
