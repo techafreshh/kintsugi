@@ -35,7 +35,24 @@ interface RouteReadiness {
 
 /** Page-specific ready markers; shared manifest owns paths/labels only. */
 const ROUTE_READINESS: Record<string, RouteReadiness> = {
-  "/app": { headings: ["Overview", "Failure inbox"] },
+  "/app": {
+    headings: ["Overview", "Failure inbox", "Top failing workflows", "Recent feed"],
+    sections: [
+      "Overview counters",
+      "Failure inbox",
+      "Top failing workflows",
+      "Recent feed",
+    ],
+    text: [
+      "Failures (24h)",
+      "Failures (7d)",
+      "Fix-ready",
+      "Replay passed",
+      "Verified",
+      "MTTR",
+      "Instance switcher",
+    ],
+  },
   "/failures": { headings: ["Failures", "Failure queue"] },
   "/app/failures": { headings: ["Failures", "Failure queue"] },
   "/app/failures/unknown": {
