@@ -11,6 +11,7 @@ import type {
   NewSessionRecord,
   StoredSession,
 } from "../auth/service.js";
+import { insertSession } from "./session-writer.js";
 import type { TenantPool, TenantQueryResult } from "./tenant-context.js";
 import {
   findTenantBySlug,
@@ -80,11 +81,7 @@ export function createAuthRepository(pool: AuthDbPool): AuthRepository {
 
     async createSession(input: NewSessionRecord): Promise<void> {
       await tenantScope(pool, input.tenantId).run(async (client) => {
-        await client.query(
-          `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
-           VALUES ($1, $2, $3, $4)`,
-          [input.tenantId, input.userId, input.tokenHash, input.expiresAt],
-        );
+        await insertSession(client, input);
       });
     },
 
