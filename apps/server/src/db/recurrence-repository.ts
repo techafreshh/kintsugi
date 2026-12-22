@@ -171,15 +171,25 @@ async function applyRecurrenceForFailure(
     nextProposal = decision.rollbackProposal;
   }
 
+  const sameProposalTarget =
+    existingProposal !== null &&
+    nextProposal !== null &&
+    proposalTargetIdentity(existingProposal) ===
+      proposalTargetIdentity(nextProposal);
   const nextProposedAt =
     nextProposal === null
       ? null
-      : existingProposedAt !== null &&
-          existingProposal !== null &&
-          proposalTargetIdentity(existingProposal) ===
-            proposalTargetIdentity(nextProposal)
+      : existingProposedAt !== null && sameProposalTarget
         ? existingProposedAt
         : nextProposal.proposed_at;
+  if (nextProposal !== null && sameProposalTarget && nextProposedAt !== null) {
+    // Keep the stored JSON timestamps aligned with the preserved column.
+    nextProposal = {
+      ...nextProposal,
+      proposed_at: nextProposedAt,
+      created_at: existingProposal.created_at ?? nextProposedAt,
+    };
+  }
 
   const fingerprintChanged =
     loaded.storedFingerprint !== decision.fingerprint;

@@ -606,8 +606,60 @@ describeLive("failure recurrence against live Postgres", () => {
       patch_id: priorPatch,
       fingerprint: finalized?.fingerprint,
     });
+    expect(finalized?.rollbackProposal?.proposed_at).toBe(
+      finalized?.rollbackProposedAt,
+    );
     expect(await countFor("failure_linked")).toBe(1);
     expect(await countFor("rollback_proposed")).toBe(1);
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("clears later links and appends failure_unlinked when a prior fingerprint changes", async () => {
+    const UNLINK_PRIOR = "44444444-4444-4444-8444-444444444471";
+    const UNLINK_LATER = "44444444-4444-4444-8444-444444444472";
+    const WORKFLOW = "wf-unlink-order";
+
+    await seedFailure({
+      id: UNLINK_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      timeline: TIMELINE,
+      createdAt: "2026-05-01T15:00:00.000Z",
+    });
+    await seedFailure({
+      id: UNLINK_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      timeline: TIMELINE,
+      createdAt: "2026-05-01T15:10:00.000Z",
+    });
+    await recordDiagnosis(tenantA, UNLINK_LATER);
+    const linked = await failuresRepository().findDetail(
+      tenantA,
+      UNLINK_LATER,
+    );
+    expect(linked?.priorFailureId).toBe(UNLINK_PRIOR);
+
+    await recordDiagnosis(tenantA, UNLINK_PRIOR, "credential_or_permission");
+
+    const cleared = await failuresRepository().findDetail(
+      tenantA,
+      UNLINK_LATER,
+    );
+    expect(cleared?.priorFailureId ?? null).toBeNull();
+    expect(cleared?.rollbackProposal ?? null).toBeNull();
+    const unlinkedEvents = (cleared?.auditEvents ?? []).filter(
+      (event) => event.action === "failure_unlinked",
+    );
+    expect(unlinkedEvents).toHaveLength(1);
+    expect(unlinkedEvents[0]?.payload).toMatchObject({
+      failure_id: UNLINK_LATER,
+      previous_prior_failure_id: UNLINK_PRIOR,
+      prior_failure_id: null,
+      rollback_withdrawn: true,
+    });
     expect(await auditService().verify(tenantA)).toEqual({ valid: true });
   });
 });
