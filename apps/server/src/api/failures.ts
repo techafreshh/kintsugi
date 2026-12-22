@@ -8,6 +8,7 @@ import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
 import type { DiagnosisService } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import { readJsonObjectBody } from "./json-body.js";
 import { serializeReplay } from "./replay-view.js";
 import type {
   FailureDetailEntry,
@@ -216,29 +217,6 @@ export function serializeFailureDetail(entry: FailureDetailEntry): Record<string
   };
 }
 
-type JsonBodyResult =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false };
-
-async function readJsonBody(c: Context<AppEnv>): Promise<JsonBodyResult> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") return { ok: false };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
-  } catch {
-    return { ok: false };
-  }
-}
-
 function conflictResponse(
   c: Context<AppEnv>,
   outcome: Extract<FailureMutationOutcome, { ok: false; error: "conflict" }>,
@@ -360,8 +338,10 @@ export function registerFailureRoutes(
     if (failureId === undefined || !isFailureId(failureId)) {
       return c.json({ error: "not_found" }, 404);
     }
-    const body = await readJsonBody(c);
-    if (!body.ok) return c.json({ error: "invalid_request" }, 400);
+    const body = await readJsonObjectBody(c);
+    if (!body.ok || !body.supplied) {
+      return c.json({ error: "invalid_request" }, 400);
+    }
     const outcome = await failures.transition(
       auth.tenantId,
       failureId,

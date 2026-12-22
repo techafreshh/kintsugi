@@ -21,6 +21,7 @@ import {
   type InstanceService,
   type RotateKeyInput,
 } from "../instances/service.js";
+import { readJsonObjectBody } from "./json-body.js";
 import type { AppEnv } from "./types.js";
 
 export interface InstanceView {
@@ -60,29 +61,6 @@ export function serializeInstance(record: InstanceRecord): InstanceView {
 function requireAuth(c: Context<AppEnv>): AuthContext | null {
   const auth = c.get("auth") as AuthContext | undefined;
   return auth === undefined || auth === null ? null : auth;
-}
-
-type JsonBodyResult =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false };
-
-async function readJsonBody(c: Context<AppEnv>): Promise<JsonBodyResult> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") return { ok: true, value: {} };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
-  } catch {
-    return { ok: false };
-  }
 }
 
 function requiredString(
@@ -161,7 +139,7 @@ export function registerInstanceRoutes(
   app.post("/api/instances", async (c) => {
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
-    const body = await readJsonBody(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const label = requiredString(body.value, ["label", "name"]);
     const baseUrl = requiredString(body.value, [
@@ -248,7 +226,7 @@ export function registerInstanceRoutes(
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
     if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
-    const body = await readJsonBody(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const apiKey = optionalString(body.value, [
       "api_key",

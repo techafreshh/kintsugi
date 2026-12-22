@@ -15,11 +15,8 @@ import type {
 } from "../approvals/index.js";
 import { isFailureId } from "../failures/index.js";
 import { serializeApprovalContext } from "./approval-view.js";
+import { readJsonObjectBody } from "./json-body.js";
 import type { AppEnv } from "./types.js";
-
-type OptionalBody =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false };
 
 function requireAuth(c: Context<AppEnv>): AuthContext | null {
   const auth = c.get("auth") as AuthContext | undefined;
@@ -28,25 +25,6 @@ function requireAuth(c: Context<AppEnv>): AuthContext | null {
 
 function forbidden(c: Context<AppEnv>) {
   return c.json({ error: "forbidden" }, 403);
-}
-
-async function readOptionalJsonObject(c: Context<AppEnv>): Promise<OptionalBody> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") return { ok: true, value: {} };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
-  } catch {
-    return { ok: false };
-  }
 }
 
 function firstString(
@@ -259,7 +237,7 @@ export function registerApprovalRoutes(
     if (auth.role !== "owner") return forbidden(c);
     const id = routeId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
-    const body = await readOptionalJsonObject(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const outcome = await approvals.sendBack({
       tenantId: auth.tenantId,
@@ -277,7 +255,7 @@ export function registerApprovalRoutes(
     if (auth.role !== "owner") return forbidden(c);
     const id = routeId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
-    const body = await readOptionalJsonObject(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const outcome = await approvals.dismiss({
       tenantId: auth.tenantId,
@@ -294,7 +272,7 @@ export function registerApprovalRoutes(
     if (auth.role !== "owner") return forbidden(c);
     const id = routeId(c);
     if (id === null) return c.json({ error: "not_found" }, 404);
-    const body = await readOptionalJsonObject(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const outcome = await approvals.reject({
       tenantId: auth.tenantId,

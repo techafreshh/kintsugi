@@ -21,32 +21,10 @@ import {
 } from "../auth/session.js";
 import type { AuthContext } from "../auth/service.js";
 import { clientAddress } from "./client-ip.js";
+import { readJsonObjectBody } from "./json-body.js";
 import type { AppEnv } from "./types.js";
 
-type JsonBodyResult =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false };
-
 type TextField = { ok: true; value: string | null } | { ok: false };
-
-async function readJsonBody(c: Context<AppEnv>): Promise<JsonBodyResult> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") return { ok: true, value: {} };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed as Record<string, unknown> };
-  } catch {
-    return { ok: false };
-  }
-}
 
 function readRequiredString(
   record: Record<string, unknown>,
@@ -170,7 +148,7 @@ export function registerAccountRoutes(
   const throttle = createRegistrationRateLimitMiddleware(rateLimiter);
 
   const handleRegister = async (c: Context<AppEnv>): Promise<Response> => {
-    const body = await readJsonBody(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const parsed = parseRegisterBody(body.value);
     if (parsed === null) return c.json({ error: "invalid_request" }, 400);
@@ -212,7 +190,7 @@ export function registerAccountRoutes(
     const auth = requireAuth(c);
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     if (auth.role !== "owner") return c.json({ error: "forbidden" }, 403);
-    const body = await readJsonBody(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const parsed = parseCreateUserBody(body.value);
     if (parsed === null) return c.json({ error: "invalid_request" }, 400);
