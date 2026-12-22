@@ -126,7 +126,6 @@ describe("tracing config", () => {
     const config = loadTracingConfig({
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318///",
       OTEL_EXPORTER_OTLP_HEADERS: "x-token=abc,other=two",
-      OTEL_EXPORTER_OTLP_TRAces_TIMEOUT: undefined,
       OTEL_EXPORTER_OTLP_TIMEOUT: "not-a-number",
       OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-5",
     });
@@ -134,6 +133,14 @@ describe("tracing config", () => {
     expect(config.headers).toEqual({ "x-token": "abc", other: "two" });
     expect(config.timeoutMs).toBe(10000);
     expect(config.exportOtlp).toBe(true);
+  });
+
+  it("falls back to the generic timeout when the per-signal timeout is invalid", () => {
+    const config = loadTracingConfig({
+      OTEL_EXPORTER_OTLP_TIMEOUT: "5000",
+      OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "not-a-number",
+    });
+    expect(config.timeoutMs).toBe(5000);
   });
 
   it("enables otlp export with the default endpoint when explicitly selected", () => {
