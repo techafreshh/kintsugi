@@ -316,6 +316,17 @@ export function createWebhookCaptureService(
           workflowId,
           errorMessage,
           generateId,
+          audit: {
+            actor: "webhook",
+            action: "failure_captured",
+            payload: {
+              action: "capture_failure",
+              event: "failure_captured",
+              stage: "capture",
+              actor: "webhook",
+              source: "webhook",
+            },
+          },
         },
       );
       return { status: "ok", failureId: intake.failureId, created: intake.created };

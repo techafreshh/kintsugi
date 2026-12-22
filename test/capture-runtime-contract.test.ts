@@ -285,6 +285,31 @@ describe("signed capture intake and synthetic test failure on the unified runtim
         target: created.id,
         payload: { instance_id: created.id },
       });
+      const captureEvents = auditList.events.filter(
+        (event) =>
+          event.action === "failure_captured" &&
+          event.payload.failure_id === firstAck.failure_id,
+      );
+      expect(captureEvents).toHaveLength(1);
+      expect(captureEvents[0]).toMatchObject({
+        action: "failure_captured",
+        target: firstAck.failure_id,
+        actor: "webhook",
+        payload: {
+          failure_id: firstAck.failure_id,
+          instance_id: created.id,
+          execution_id: "exec-capture-contract-1",
+          workflow_id: fakeN8n.workflowId,
+          event: "failure_captured",
+          action: "capture_failure",
+          stage: "capture",
+          actor: "webhook",
+          source: "webhook",
+        },
+      });
+      const serializedCaptureEvent = JSON.stringify(captureEvents[0]);
+      expect(serializedCaptureEvent).not.toContain(rawSecretValue);
+      expect(serializedCaptureEvent).not.toContain("credentials");
       const testFailureEvent = auditList.events.find(
         (event) =>
           event.action === "test_failure_created" &&

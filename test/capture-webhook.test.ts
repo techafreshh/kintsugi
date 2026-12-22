@@ -299,6 +299,24 @@ describe("webhook capture route", () => {
       workflowId: "wf-1",
       errorMessage: "boom",
     });
+    expect(repository.claims[0]?.audit).toEqual({
+      actor: "webhook",
+      action: "failure_captured",
+      payload: {
+        action: "capture_failure",
+        event: "failure_captured",
+        stage: "capture",
+        actor: "webhook",
+        source: "webhook",
+        failure_id: "failure-1",
+        instance_id: INSTANCE_A,
+        execution_id: "exec-1",
+        workflow_id: "wf-1",
+      },
+    });
+    const serializedAudit = JSON.stringify(repository.claims[0]?.audit);
+    expect(serializedAudit).not.toContain(SECRET);
+    expect(serializedAudit).not.toContain(TOKEN);
     expect(artifacts.files.get(artifactKey)).toEqual({
       tenantId: TENANT_A,
       id: "failure-1",

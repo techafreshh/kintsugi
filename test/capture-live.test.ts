@@ -294,6 +294,36 @@ describeLive("capture hook against live Postgres", () => {
       created: false,
     });
 
+    const auditRows = await tenantScope(applicationPool!, tenantId).run(
+      async (client) => {
+        const result = await client.query(
+          `SELECT actor, action, target, payload
+           FROM audit_events
+           WHERE action = $1 AND payload->>'failure_id' = $2`,
+          ["failure_captured", failureId],
+        );
+        return result.rows;
+      },
+    );
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]).toMatchObject({
+      actor: "webhook",
+      action: "failure_captured",
+      target: failureId,
+      payload: {
+        failure_id: failureId,
+        instance_id: instanceId,
+        execution_id: "live-exec-1",
+        workflow_id: "wf-live",
+        action: "capture_failure",
+        event: "failure_captured",
+        stage: "capture",
+        actor: "webhook",
+        source: "webhook",
+      },
+    });
+    expect(JSON.stringify(auditRows[0]?.payload)).not.toContain(webhookSecret);
+
     const failureCount = await tenantScope(applicationPool!, tenantId).run(
       async (client) => {
         const result = await client.query(
