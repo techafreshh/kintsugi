@@ -492,16 +492,18 @@ test("onboarding → capture → replay → approve → verified", async ({ page
   });
 
   await test.step("approve and publish once through /app/approvals", async () => {
-    await page.goto(`${state.baseUrl}/app/approvals/?patch=${patchId}`, {
-      waitUntil: "domcontentloaded",
-    });
+    const reviewLink = page
+      .getByRole("main")
+      .getByRole("link", { name: "Review in approvals", exact: true });
+    await expect(reviewLink).toBeVisible();
+    await reviewLink.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/app/approvals/?\\?patch=${patchId}`),
+    );
     await expect(
       page.getByRole("heading", { name: "Approvals", exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Showing patch", { exact: false })).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Show all patches", exact: true }),
-    ).toBeVisible();
     const queue = page.locator('section[aria-label="Approvals queue"]');
     await expect(queue).toBeVisible();
     const row = queue
@@ -510,6 +512,18 @@ test("onboarding → capture → replay → approve → verified", async ({ page
         has: page.getByRole("heading", { name: patchId, exact: true }),
       });
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-state", "selected");
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(
+      new RegExp(`/app/approvals/?\\?patch=${patchId}`),
+    );
+    await expect(page.getByText("Showing patch", { exact: false })).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-state", "selected");
+    await expect(
+      page.getByRole("link", { name: "Show all patches", exact: true }),
+    ).toBeVisible();
     await expect(
       row.getByText(state.expected.patchStatus, { exact: true }),
     ).toBeVisible();
@@ -619,6 +633,24 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     expect(approvalsMobile.scrollWidth).toBeLessThanOrEqual(
       approvalsMobile.clientWidth,
     );
+
+    await page.goto(
+      `${state.baseUrl}/app/approvals/?patch=missing-${patchId}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(
+      page.getByText("is not in the current queue", { exact: false }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: patchId, exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("link", { name: "Show all patches", exact: true })
+      .click();
+    await expect(page).not.toHaveURL(/[?&]patch=/);
+    await expect(
+      page.getByText("is not in the current queue", { exact: false }),
+    ).toHaveCount(0);
   });
 
   await test.step("follow-up success marks the failure verified", async () => {

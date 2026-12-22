@@ -60,9 +60,12 @@ describe("approvals route and UI contracts", () => {
     expect(page).toContain("Approvals");
     expect(page).toContain("parseSelectedPatchId");
     expect(page).toContain("filterApprovalQueueByPatch");
-    expect(page).toContain("window.location.search");
+    expect(page).toContain("useSearchParams");
+    expect(page).toContain("Suspense");
     expect(page).toContain("Show all patches");
     expect(page).toContain("APPROVALS_PATH");
+    expect(page).not.toContain("window.location.search");
+    expect(page).not.toContain("popstate");
   });
 
   it("reuses approved coss primitives across row, states, summary, and dialog", () => {
@@ -88,6 +91,9 @@ describe("approvals route and UI contracts", () => {
     expect(row).toContain("flex-col gap-2 sm:flex-row");
     expect(row).toContain("w-full sm:w-auto");
     expect(row).toContain("min-w-0");
+    expect(row).toContain("selected?: boolean");
+    expect(row).toContain('data-state={selected ? "selected" : undefined}');
+    expect(row).toContain("@/lib/utils");
 
     const summary = read(`${featureDir}/approval-diff-summary.tsx`);
     expect(summary).toContain("<Badge");

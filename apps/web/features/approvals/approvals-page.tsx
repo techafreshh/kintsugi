@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type React from "react";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -45,13 +47,15 @@ type ApprovalsLoadState =
 
 /**
  * `/app/approvals` client screen: fetches the approvals list once, derives the
- * visible queue, confirms row actions in a Dialog, updates rows in place from
- * mutation responses, and shows row-level conflict/error alerts.
+ * visible queue and `?patch=` selection from the URL, confirms row actions in
+ * a Dialog, updates rows in place from mutation responses, and shows
+ * row-level conflict/error alerts.
  */
-export function ApprovalsPage(): React.ReactElement {
+function ApprovalsScreen(): React.ReactElement {
+  const searchParams = useSearchParams();
+  const selectedPatchId = parseSelectedPatchId(searchParams.toString());
   const [state, setState] = useState<ApprovalsLoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
-  const [selectedPatchId, setSelectedPatchId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<
     Record<string, ApprovalRowFeedback>
   >({});
@@ -71,15 +75,6 @@ export function ApprovalsPage(): React.ReactElement {
     return () => {
       aliveRef.current = false;
     };
-  }, []);
-
-  useEffect(() => {
-    const readSelection = (): void => {
-      setSelectedPatchId(parseSelectedPatchId(window.location.search));
-    };
-    readSelection();
-    window.addEventListener("popstate", readSelection);
-    return () => window.removeEventListener("popstate", readSelection);
   }, []);
 
   useEffect(() => {
@@ -117,9 +112,11 @@ export function ApprovalsPage(): React.ReactElement {
       ),
     [fullVisibleItems, hasSelectedPatch, selectedPatchId],
   );
-  const handleShowAllPatches = useCallback((): void => {
-    setSelectedPatchId(null);
-  }, []);
+  const showMissingSelectedPatch =
+    selectedPatchId !== null &&
+    state.status === "ready" &&
+    !hasSelectedPatch &&
+    visibleItems.length > 0;
 
   const handleRetry = useCallback((): void => {
     setFeedback({});
@@ -232,7 +229,10 @@ export function ApprovalsPage(): React.ReactElement {
       ) : (
         <>
           {hasSelectedPatch && selectedPatchId !== null ? (
-            <p className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            <p
+              role="status"
+              className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+            >
               <span className="min-w-0 break-all">
                 Showing patch{" "}
                 <span className="font-mono text-foreground">
@@ -241,7 +241,25 @@ export function ApprovalsPage(): React.ReactElement {
               </span>
               <Link
                 href={APPROVALS_PATH}
-                onClick={handleShowAllPatches}
+                className={buttonVariants({ variant: "outline", size: "xs" })}
+              >
+                Show all patches
+              </Link>
+            </p>
+          ) : showMissingSelectedPatch ? (
+            <p
+              role="status"
+              className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <span className="min-w-0 break-all">
+                Requested patch{" "}
+                <span className="font-mono text-foreground">
+                  {selectedPatchId}
+                </span>{" "}
+                is not in the current queue. Showing all visible patches.
+              </span>
+              <Link
+                href={APPROVALS_PATH}
                 className={buttonVariants({ variant: "outline", size: "xs" })}
               >
                 Show all patches
@@ -261,6 +279,9 @@ export function ApprovalsPage(): React.ReactElement {
                 }
                 anyPending={pending !== null}
                 feedback={feedback[item.id] ?? null}
+                selected={
+                  hasSelectedPatch && item.id === selectedPatchId
+                }
                 onRequestAction={handleRequestAction}
               />
             ))}
@@ -277,5 +298,17 @@ export function ApprovalsPage(): React.ReactElement {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * `/app/approvals` feature screen wrapped in Suspense because the static
+ * export requires a boundary around `useSearchParams`.
+ */
+export function ApprovalsPage(): React.ReactElement {
+  return (
+    <Suspense fallback={<ApprovalsLoadingState />}>
+      <ApprovalsScreen />
+    </Suspense>
   );
 }
