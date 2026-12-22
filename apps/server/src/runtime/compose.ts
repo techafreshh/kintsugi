@@ -56,6 +56,11 @@ import { createReportsService } from "../reports/index.js";
 import { createOverviewService } from "../overview/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
 import {
+  createSpanLogEmitter,
+  createTelemetry,
+  type Telemetry,
+} from "../tracing/index.js";
+import {
   createVerifyProdEnqueuer,
   createVerifyProdService,
 } from "../verify-prod/index.js";
@@ -69,6 +74,7 @@ export interface ComposedApiDependencies {
   appOptions: CreateAppOptions;
   queue: JobQueue;
   pool: PgPool;
+  telemetry: Telemetry;
 }
 
 function errorMessage(error: unknown): string {
@@ -81,6 +87,11 @@ export function composeApiDependencies(
   const env = options.env ?? process.env;
   const logger = options.logger;
   const config = loadServerConfig(env);
+  const telemetry = createTelemetry({
+    env,
+    serviceName: "api",
+    onSpan: createSpanLogEmitter(logger),
+  });
   const pool = createPool(config.databaseUrl);
   pool.on("error", () => undefined);
   const auth = createAuthService({ repository: createAuthRepository(pool) });
@@ -190,9 +201,12 @@ export function composeApiDependencies(
       demo,
       reports,
       overview,
+      logger,
+      telemetry,
       publicUrl: config.publicUrl,
     },
     queue,
     pool,
+    telemetry,
   };
 }

@@ -49,6 +49,10 @@ import {
 } from "../replay/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
 import {
+  createSpanLogEmitter,
+  createTelemetry,
+} from "../tracing/index.js";
+import {
   createVerifyProdEnqueuer,
   createVerifyProdService,
   loadVerifyProdPollIntervalSeconds,
@@ -59,6 +63,7 @@ import {
   createReplayJobHandler,
   createVerifyProdJobHandler,
 } from "./handlers/index.js";
+import { traceConsumers } from "./tracing.js";
 
 export interface WorkerHandle {
   queue: JobQueue;
@@ -81,6 +86,11 @@ export async function startWorker(
 ): Promise<WorkerHandle> {
   const config = loadServerConfig(env);
   const logger = options.logger ?? createLogger({ service: "worker" });
+  const telemetry = createTelemetry({
+    env,
+    serviceName: "worker",
+    onSpan: createSpanLogEmitter(logger),
+  });
   const settings = options.settings ?? loadQueueSettings(env);
   const queue = createJobQueue({
     databaseUrl: config.databaseUrl,
@@ -172,6 +182,7 @@ export async function startWorker(
         try {
           await queue.stop();
         } finally {
+          await telemetry.flush().catch(() => undefined);
           await appPool.end().catch(() => undefined);
         }
       })();
@@ -180,11 +191,15 @@ export async function startWorker(
   };
   try {
     await queue.start({ attempts: options.startAttempts ?? 10 });
-    for (const consumer of createConsumers(queue.store, {
-      capture: captureHandler,
-      replay: replayHandler,
-      verifyProd: verifyProdHandler,
-    })) {
+    const consumers = traceConsumers(
+      createConsumers(queue.store, {
+        capture: captureHandler,
+        replay: replayHandler,
+        verifyProd: verifyProdHandler,
+      }),
+      telemetry,
+    );
+    for (const consumer of consumers) {
       await queue.boss.work(consumer.queue, consumer.options, consumer.handler);
     }
   } catch (error) {

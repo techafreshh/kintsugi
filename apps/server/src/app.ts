@@ -16,6 +16,7 @@ import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
 import { registerMetrics } from "./api/metrics.js";
 import { registerOverviewRoutes } from "./api/overview.js";
+import { registerTracing } from "./api/tracing.js";
 import { registerPatchRoutes } from "./api/patches.js";
 import { registerReplayRoutes } from "./api/replays.js";
 import { registerReportRoutes } from "./api/reports.js";
@@ -54,6 +55,7 @@ import { loadServerConfig } from "./config.js";
 import type { DemoService } from "./demo/index.js";
 import type { FailureService } from "./failures/index.js";
 import type { InstanceService } from "./instances/service.js";
+import type { Logger } from "./logging/index.js";
 import {
   createMetricsRegistry,
   type MetricsRegistry,
@@ -67,6 +69,11 @@ import {
   createSettingsService,
   type SettingsService,
 } from "./settings/index.js";
+import {
+  createSpanLogEmitter,
+  createTelemetry,
+  type Telemetry,
+} from "./tracing/index.js";
 import type { VerifyProdService } from "./verify-prod/index.js";
 
 export interface CreateAppOptions {
@@ -97,6 +104,8 @@ export interface CreateAppOptions {
   overview?: OverviewService;
   settings?: SettingsService;
   metrics?: MetricsRegistry;
+  logger?: Logger;
+  telemetry?: Telemetry;
   publicUrl?: string | null;
 }
 
@@ -140,6 +149,15 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const overview = options.overview ?? createDefaultOverviewService();
   const settings = options.settings ?? createSettingsService();
   const metrics = options.metrics ?? createMetricsRegistry();
+  const telemetry =
+    options.telemetry ??
+    createTelemetry({
+      env: process.env,
+      serviceName: "api",
+      onSpan: options.logger
+        ? createSpanLogEmitter(options.logger)
+        : undefined,
+    });
   const publicUrl =
     options.publicUrl === undefined
       ? loadServerConfig().publicUrl
@@ -149,6 +167,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
     await next();
     c.header(CONTENT_SECURITY_POLICY_HEADER, API_CONTENT_SECURITY_POLICY);
   });
+  registerTracing(app, telemetry, options.logger);
   registerMetrics(app, metrics);
   app.use("/api/*", createAuthMiddleware(auth));
   registerHealthRoute(app);
