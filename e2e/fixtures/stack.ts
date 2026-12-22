@@ -44,6 +44,7 @@ const REQUIRED_BUILD_FILES = [
   "apps/server/dist/main.js",
   "apps/server/dist/worker/main.js",
   "apps/server/dist/db/migrate-cli.js",
+  "apps/server/dist/demo/seed-cli.js",
   "apps/server/dist/auth/password.js",
   "apps/web/scripts/serve-export.mjs",
   "apps/web/out/index.html",

@@ -151,6 +151,14 @@ export async function createE2eDatabase(
     if (tenantRow === undefined) throw new Error("tenant insert returned no row");
     const tenantId = String(tenantRow.id);
     const userId = await seedOwner(tempPool, tenantId);
+    // Seed the fixed public demo workspace so preview-mode guarded screens
+    // render populated failures, approvals, and instances (issue #377).
+    await runToCompletion({
+      name: "demo seed CLI",
+      args: ["apps/server/dist/demo/seed-cli.js"],
+      env: { DATABASE_URL: urlText },
+      timeoutMs: 60_000,
+    });
 
     let dropPromise: Promise<void> | null = null;
     const drop = (): Promise<void> => {
