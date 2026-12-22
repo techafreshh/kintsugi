@@ -16,6 +16,7 @@ import {
 import { formatTimestamp } from "@/features/failures/format";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import { ApprovalDiffSummary } from "./approval-diff-summary";
+import { ApprovalReview } from "./approval-review";
 import {
   approvalActionCopy,
   approvalFeedbackTitle,
@@ -141,6 +142,7 @@ export function ApprovalRow({
           </Alert>
         ) : null}
         <ApprovalDiffSummary item={item} />
+        <ApprovalReview item={item} />
       </CardPanel>
       <CardFooter className="min-w-0 border-t border-border">
         {actions.length > 0 ? (

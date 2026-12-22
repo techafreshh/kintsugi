@@ -41,6 +41,8 @@ export function ApprovalsLoadingState(): React.ReactElement {
             </div>
             <Skeleton className="h-4 w-56 max-w-full" />
             <Skeleton className="h-3 w-40 max-w-full" />
+            <Skeleton className="h-20 w-full rounded-lg" />
+            <Skeleton className="h-16 w-full rounded-lg" />
             <div className="flex min-w-0 flex-wrap gap-2">
               <Skeleton className="h-8 w-full rounded-lg sm:w-32" />
               <Skeleton className="h-8 w-full rounded-lg sm:w-24" />

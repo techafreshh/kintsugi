@@ -11,13 +11,13 @@ import {
 } from "@/components/ui/card";
 import { emptyValue, formatTimestamp } from "@/features/failures/format";
 import {
-  normalizeStatusKey,
   statusBadgeVariant,
   statusLabel,
 } from "@/features/failures/list/status";
 import { DetailMetaItem } from "./detail-meta";
 import { formatDuration } from "./format";
-import { approvalsPath, FAILURES_BACK_PATH } from "./paths";
+import { FAILURES_BACK_PATH } from "./paths";
+import { approvalReviewLink } from "./review-actions";
 import type { FailureDetail } from "./types";
 
 /** Failure header: identity, status, metadata grid, and approvals action. */
@@ -26,11 +26,7 @@ export function FailureDetailHeader({
 }: {
   detail: FailureDetail;
 }): React.ReactElement {
-  const awaitingApproval =
-    normalizeStatusKey(detail.status) === "awaiting_approval";
-  const latestPatch =
-    detail.patches.length > 0 ? detail.patches[detail.patches.length - 1] : null;
-  const approvalsHref = approvalsPath(latestPatch?.id ?? null);
+  const reviewLink = approvalReviewLink(detail);
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -122,9 +118,9 @@ export function FailureDetailHeader({
         </dl>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-4">
-          {awaitingApproval ? (
+          {reviewLink.available ? (
             <Link
-              href={approvalsHref}
+              href={reviewLink.href}
               className={buttonVariants({ variant: "default", size: "sm" })}
             >
               Review in approvals
@@ -135,7 +131,7 @@ export function FailureDetailHeader({
                 Review in approvals
               </Button>
               <span className="text-xs text-pretty text-muted-foreground">
-                Action is available once the patch is awaiting approval.
+                {reviewLink.reason}
               </span>
             </>
           )}

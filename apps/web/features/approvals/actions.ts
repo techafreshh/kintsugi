@@ -33,6 +33,20 @@ const AWAITING_ACTIONS: readonly ApprovalAction[] = [
 
 const ROLLBACK_ACTIONS: readonly ApprovalAction[] = ["rollback"];
 
+/** Reads the optional `?patch=` selection carried from failure detail. */
+export function parseSelectedPatchId(
+  search: string | null | undefined,
+): string | null {
+  if (typeof search !== "string") return null;
+  const trimmed = search.trim();
+  if (trimmed === "") return null;
+  const raw = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
+  const query = raw.split("#")[0] ?? raw;
+  const value = new URLSearchParams(query).get("patch");
+  const cleaned = value?.trim() ?? "";
+  return cleaned === "" ? null : cleaned;
+}
+
 export function isAwaitingDecision(status: string): boolean {
   return AWAITING_DECISION_STATUSES.has(normalizeStatusKey(status));
 }

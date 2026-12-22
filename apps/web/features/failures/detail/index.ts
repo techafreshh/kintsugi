@@ -22,6 +22,12 @@ export type {
   ReplayStrategyChoice,
 } from "./replay-actions";
 export { parseFailureDetail } from "./parse";
+export {
+  REVIEW_LINK_NO_PATCH_REASON,
+  approvalReviewLink,
+  isApprovalReviewableStatus,
+} from "./review-actions";
+export type { ApprovalReviewLink } from "./review-actions";
 export { parseRecurrence } from "./parse-recurrence";
 export { RecurrenceCard } from "./recurrence-card";
 export {

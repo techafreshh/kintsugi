@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { FAILURES_LIST_PATH } from "@/features/failures/list/paths";
+import { APPROVALS_PATH, parseSelectedPatchId } from "./actions";
 import { ApprovalRow } from "./approval-row";
 import {
   ApprovalsEmptyState,
@@ -24,6 +25,7 @@ import {
   applyApprovalFailure,
   applyApprovalSuccess,
   clearApprovalFeedback,
+  filterApprovalQueueByPatch,
   setApprovalFeedback,
   visibleApprovalQueue,
 } from "./queue";
@@ -49,6 +51,7 @@ type ApprovalsLoadState =
 export function ApprovalsPage(): React.ReactElement {
   const [state, setState] = useState<ApprovalsLoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedPatchId, setSelectedPatchId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<
     Record<string, ApprovalRowFeedback>
   >({});
@@ -71,6 +74,15 @@ export function ApprovalsPage(): React.ReactElement {
   }, []);
 
   useEffect(() => {
+    const readSelection = (): void => {
+      setSelectedPatchId(parseSelectedPatchId(window.location.search));
+    };
+    readSelection();
+    window.addEventListener("popstate", readSelection);
+    return () => window.removeEventListener("popstate", readSelection);
+  }, []);
+
+  useEffect(() => {
     const requestId = requestRef.current + 1;
     requestRef.current = requestId;
     setState({ status: "loading" });
@@ -87,13 +99,27 @@ export function ApprovalsPage(): React.ReactElement {
     };
   }, [reloadKey]);
 
-  const visibleItems = useMemo(
+  const fullVisibleItems = useMemo(
     () =>
       state.status === "ready"
         ? visibleApprovalQueue(state.items)
         : NO_ITEMS,
     [state],
   );
+  const hasSelectedPatch =
+    selectedPatchId !== null &&
+    fullVisibleItems.some((item) => item.id === selectedPatchId);
+  const visibleItems = useMemo(
+    () =>
+      filterApprovalQueueByPatch(
+        fullVisibleItems,
+        hasSelectedPatch ? selectedPatchId : null,
+      ),
+    [fullVisibleItems, hasSelectedPatch, selectedPatchId],
+  );
+  const handleShowAllPatches = useCallback((): void => {
+    setSelectedPatchId(null);
+  }, []);
 
   const handleRetry = useCallback((): void => {
     setFeedback({});
@@ -191,8 +217,9 @@ export function ApprovalsPage(): React.ReactElement {
           ) : null}
         </div>
         <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-          Review patches awaiting a human decision. Confirm publish or rollback,
-          or send the patch back for changes before anything reaches n8n.
+          Review the diagnosis, evidence, side-by-side diff, and replay report
+          for each patch before approving, rolling back, or sending it back for
+          changes.
         </p>
       </header>
 
@@ -203,23 +230,42 @@ export function ApprovalsPage(): React.ReactElement {
       ) : visibleItems.length === 0 ? (
         <ApprovalsEmptyState />
       ) : (
-        <section
-          aria-label="Approvals queue"
-          className="flex min-w-0 flex-col gap-3"
-        >
-          {visibleItems.map((item) => (
-            <ApprovalRow
-              key={item.id}
-              item={item}
-              pendingAction={
-                pending?.patchId === item.id ? pending.action : null
-              }
-              anyPending={pending !== null}
-              feedback={feedback[item.id] ?? null}
-              onRequestAction={handleRequestAction}
-            />
-          ))}
-        </section>
+        <>
+          {hasSelectedPatch && selectedPatchId !== null ? (
+            <p className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <span className="min-w-0 break-all">
+                Showing patch{" "}
+                <span className="font-mono text-foreground">
+                  {selectedPatchId}
+                </span>
+              </span>
+              <Link
+                href={APPROVALS_PATH}
+                onClick={handleShowAllPatches}
+                className={buttonVariants({ variant: "outline", size: "xs" })}
+              >
+                Show all patches
+              </Link>
+            </p>
+          ) : null}
+          <section
+            aria-label="Approvals queue"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            {visibleItems.map((item) => (
+              <ApprovalRow
+                key={item.id}
+                item={item}
+                pendingAction={
+                  pending?.patchId === item.id ? pending.action : null
+                }
+                anyPending={pending !== null}
+                feedback={feedback[item.id] ?? null}
+                onRequestAction={handleRequestAction}
+              />
+            ))}
+          </section>
+        </>
       )}
 
       <ConfirmApprovalDialog

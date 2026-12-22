@@ -112,10 +112,23 @@ function makeContext(
     approvalStatus: "published",
     decidedBy: USER_A,
     decidedAt: NOW,
+    diagnosis: null,
     latestReplay: {
       id: "replay-1",
+      tenantId: TENANT_A,
+      failureId: FAILURE_ID,
+      patchId: PATCH_ID,
       status: "passed",
+      runnerType: "runner",
+      assertions: [],
       outcome: "passed",
+      mockedCalls: 0,
+      violations: 0,
+      logsObjectKey: null,
+      durationMs: 0,
+      startedAt: NOW,
+      completedAt: NOW,
+      result: {},
       createdAt: NOW,
     },
     snapshotArtifactKey: `tenant/${TENANT_A}/snapshot-${PATCH_ID}`,
@@ -692,6 +705,99 @@ describe("approval HTTP routes", () => {
         PATCH_ID,
       ]),
     );
+  });
+
+  it("serializes diagnosis, evidence, and the full replay report across approval routes", async () => {
+    const { app, approvals, ownerHeaders } = harness();
+    const assertion = {
+      name: "failing_node_succeeds",
+      type: "failing_node_succeeds",
+      passed: true,
+      message: "HTTP Request recovered",
+    };
+    const evidence = {
+      kind: "node_error",
+      node: "HTTP Request",
+      path: "nodes.HTTP Request.parameters.url",
+      quote: "HTTP 503 Service Unavailable",
+    };
+    approvals.contexts.set(
+      PATCH_ID,
+      makeContext({
+        diagnosis: {
+          id: "diagnosis-1",
+          tenantId: TENANT_A,
+          failureId: FAILURE_ID,
+          failureClass: "upstream_http",
+          summary: "Upstream returned 503",
+          rootCause: "Upstream endpoint unavailable",
+          confidence: 0.91,
+          ruleHits: ["http_5xx"],
+          evidence: [evidence],
+          model: "rules",
+          mode: "rules",
+          affectedNodes: ["HTTP Request"],
+          recommendedFix: "Add retry with backoff.",
+          complex: false,
+          createdAt: NOW,
+        },
+        latestReplay: {
+          id: "replay-1",
+          tenantId: TENANT_A,
+          failureId: FAILURE_ID,
+          patchId: PATCH_ID,
+          status: "passed",
+          runnerType: "runner",
+          assertions: [assertion],
+          outcome: "passed",
+          mockedCalls: 1,
+          violations: 0,
+          logsObjectKey: `tenant/${TENANT_A}/replay-logs-1`,
+          durationMs: 250,
+          startedAt: NOW,
+          completedAt: NOW,
+          result: {},
+          createdAt: NOW,
+        },
+      }),
+    );
+    const expectedReplay = {
+      id: "replay-1",
+      status: "passed",
+      outcome: "passed",
+      runner_type: "runner",
+      mocked_calls: 1,
+      violations: 0,
+      duration_ms: 250,
+      assertions: [assertion],
+    };
+    const expected = {
+      diagnosis: {
+        id: "diagnosis-1",
+        failure_class: "upstream_http",
+        root_cause: "Upstream endpoint unavailable",
+        rule_hits: ["http_5xx"],
+      },
+      evidence: [evidence],
+      replay: expectedReplay,
+      latest_replay: expectedReplay,
+      replay_report: expectedReplay,
+      assertions: [assertion],
+    };
+
+    const list = await app.request("/api/approvals", { headers: ownerHeaders });
+    expect(list.status).toBe(200);
+    const body = (await list.json()) as Record<string, unknown>;
+    const entry = (body.approvals as Array<Record<string, unknown>>)[0]!;
+    expect(entry).toMatchObject({ risk_level: "low", ...expected });
+    expect((entry.patch as Record<string, unknown>).diagnosis_id).toBe(
+      "diagnosis-1",
+    );
+    const detail = await app.request(`/api/patches/${PATCH_ID}`, {
+      headers: ownerHeaders,
+    });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject(expected);
   });
 
   it("lists the approval queue and resolves patch/approval detail with tenant isolation", async () => {

@@ -1,10 +1,12 @@
 /**
- * Approval/patch context HTTP serialization (issue #101): exposes patch,
- * approval, replay summary, snapshot, publish, rollback, verification, and
- * MTTR fields with snake_case names shared by all approval routes.
+ * Approval/patch context HTTP serialization (issue #101/#417): exposes patch,
+ * diagnosis/evidence, full latest replay report/assertions, approval, snapshot,
+ * publish, rollback, verification, and MTTR fields with snake_case names shared
+ * by all approval routes.
  */
 import type { ApprovalPatchContext } from "../approvals/index.js";
-import { serializePatch } from "./failures.js";
+import { serializeDiagnosis, serializePatch } from "./failures.js";
+import { serializeReplay } from "./replay-view.js";
 
 function mttrSeconds(ms: number | null): number | null {
   return ms === null ? null : Math.round(ms / 1000);
@@ -24,7 +26,7 @@ export function serializeApprovalContext(
     id: context.id,
     tenantId: context.tenantId,
     failureId: context.failureId,
-    diagnosisId: null,
+    diagnosisId: context.diagnosis?.id ?? null,
     status: context.status,
     riskLevel: context.riskLevel,
     snapshotArtifactKey: context.snapshotArtifactKey,
@@ -40,16 +42,20 @@ export function serializeApprovalContext(
     createdAt: context.createdAt,
     updatedAt: context.updatedAt,
   });
-  const replay = context.latestReplay;
-  const replaySummary =
-    replay === null
+  const diagnosis =
+    context.diagnosis === null
       ? null
-      : {
-          id: replay.id,
-          status: replay.status,
-          outcome: replay.outcome,
-          created_at: replay.createdAt,
-        };
+      : serializeDiagnosis(context.diagnosis);
+  const diagnosisEvidence = Array.isArray(diagnosis?.evidence)
+    ? diagnosis.evidence
+    : [];
+  const replay = context.latestReplay;
+  const serializedReplay =
+    replay === null ? null : serializeReplay(replay);
+  const assertions =
+    serializedReplay !== null && Array.isArray(serializedReplay.assertions)
+      ? serializedReplay.assertions
+      : [];
   const replayOutcome =
     replay === null ? null : (replay.outcome ?? replay.status);
   return {
@@ -72,13 +78,17 @@ export function serializeApprovalContext(
     decided_at: context.decidedAt,
     risk_level: context.riskLevel,
     risk: context.riskLevel,
+    diagnosis,
+    evidence: diagnosisEvidence,
     patch: serializedPatch,
     ops: serializedPatch.ops ?? null,
     diff: serializedPatch.diff ?? null,
     changed_nodes: serializedPatch.changed_nodes ?? [],
     affected_nodes: serializedPatch.affected_nodes ?? [],
-    replay: replaySummary,
-    latest_replay: replaySummary,
+    replay: serializedReplay,
+    latest_replay: serializedReplay,
+    replay_report: serializedReplay,
+    assertions,
     replay_outcome: replayOutcome,
     replay_status: replay?.status ?? null,
     snapshot_artifact_key: context.snapshotArtifactKey,

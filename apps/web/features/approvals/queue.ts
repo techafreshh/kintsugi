@@ -69,7 +69,20 @@ function mergeItem(
         : existing.changedNodes,
     replayOutcome: incoming.replayOutcome ?? existing.replayOutcome,
     replayStatus: incoming.replayStatus ?? existing.replayStatus,
+    diagnosis: incoming.diagnosis ?? existing.diagnosis,
+    replay: incoming.replay ?? existing.replay,
   };
+}
+
+/** Narrows the visible queue to one selected patch when it is present. */
+export function filterApprovalQueueByPatch(
+  items: readonly ApprovalQueueItem[],
+  selectedPatchId: string | null,
+): ApprovalQueueItem[] {
+  const target = selectedPatchId?.trim() ?? "";
+  if (target === "") return [...items];
+  const selected = items.filter((item) => item.id === target);
+  return selected.length > 0 ? selected : [...items];
 }
 
 /**

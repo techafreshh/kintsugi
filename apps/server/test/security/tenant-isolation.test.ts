@@ -181,6 +181,7 @@ function approvalContext(
     approvalStatus: "awaiting_approval",
     decidedBy: null,
     decidedAt: null,
+    diagnosis: null,
     latestReplay: null,
     snapshotArtifactKey: null,
     snapshotVersionId: null,
