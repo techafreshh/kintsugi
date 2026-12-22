@@ -8,6 +8,7 @@ import {
   extractLastNodeName,
   FAILURE_STATUSES,
   normalizeErrorClass,
+  normalizeListStatusFilter,
   normalizeStatus,
   resolveErrorClass,
   type FailureDetailData,
@@ -169,6 +170,40 @@ describe("failure lifecycle state machine", () => {
     expect(new Set(FAILURE_STATUSES).size).toBe(FAILURE_STATUSES.length);
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
+  });
+
+  it("maps list filter tokens onto persisted failure status groups", () => {
+    const mapping: Array<[string, string[] | null]> = [
+      ["new", ["new", "received"]],
+      ["received", ["received"]],
+      ["diagnosing", ["diagnosing"]],
+      ["diagnosed", ["diagnosed"]],
+      ["patch_ready", ["patched", "patching"]],
+      ["patched", ["patched"]],
+      ["patching", ["patching"]],
+      ["replaying", ["verifying"]],
+      ["verifying", ["verifying"]],
+      ["replay_failed", ["replay_failed", "failed"]],
+      ["replayFailed", ["replay_failed", "failed"]],
+      ["failed", ["failed"]],
+      ["awaiting-approval", ["awaiting_approval", "flagged"]],
+      ["flagged", ["flagged"]],
+      ["published", ["published", "promoted"]],
+      ["promoted", ["promoted"]],
+      ["verified", ["verified"]],
+      ["rolled_back", ["rolled_back", "reverted"]],
+      ["reverted", ["reverted"]],
+      ["dismissed", ["dismissed", "rejected"]],
+      ["rejected", ["rejected"]],
+      ["replay_passed", null],
+      ["publishing", null],
+      ["bogus", null],
+      ["   ", null],
+    ];
+    for (const [input, expected] of mapping) {
+      expect(normalizeListStatusFilter(input), input).toEqual(expected);
+    }
+    expect(normalizeListStatusFilter(42)).toBeNull();
   });
 
   it("allows every owned edge with its stage", () => {
@@ -390,6 +425,14 @@ describe("failure service use cases", () => {
 
     const emptyStatus = await service.list(TENANT_A, { status: "bogus" });
     expect(emptyStatus).toEqual({ ok: true, failures: [] });
+    expect(await service.list(TENANT_A, { status: "replay_passed" })).toEqual({
+      ok: true,
+      failures: [],
+    });
+    expect(await service.list(TENANT_A, { status: "publishing" })).toEqual({
+      ok: true,
+      failures: [],
+    });
     expect(repository.listCalls).toHaveLength(0);
 
     const emptyInstance = await service.list(TENANT_A, {
@@ -413,7 +456,7 @@ describe("failure service use cases", () => {
     expect(repository.listCalls[0]).toEqual({
       tenantId: TENANT_A,
       filters: {
-        status: "awaiting_approval",
+        statuses: ["awaiting_approval", "flagged"],
         instanceId: "33333333-3333-4333-8333-333333333333",
         workflowId: "wf-1",
         from: "2026-01-01T00:00:00.000Z",
@@ -425,7 +468,7 @@ describe("failure service use cases", () => {
     expect(repository.listCalls[1]).toEqual({
       tenantId: TENANT_A,
       filters: {
-        status: "replay_failed",
+        statuses: ["replay_failed", "failed"],
         instanceId: null,
         workflowId: null,
         from: null,
@@ -437,13 +480,52 @@ describe("failure service use cases", () => {
     expect(repository.listCalls[2]).toEqual({
       tenantId: TENANT_A,
       filters: {
-        status: "replay_failed",
+        statuses: ["replay_failed", "failed"],
         instanceId: null,
         workflowId: null,
         from: null,
         to: null,
       },
     });
+
+    await service.list(TENANT_A, { status: "patch_ready" });
+    expect(repository.listCalls[3]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        statuses: ["patched", "patching"],
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
+
+    await service.list(TENANT_A, { status: "patched" });
+    expect(repository.listCalls[4]?.filters.statuses).toEqual(["patched"]);
+
+    await service.list(TENANT_A, { status: "replaying" });
+    expect(repository.listCalls[5]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        statuses: ["verifying"],
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
+
+    await service.list(TENANT_A, { status: "rejected" });
+    expect(repository.listCalls[6]?.filters.statuses).toEqual(["rejected"]);
+
+    await service.list(TENANT_A, { status: "dismissed" });
+    expect(repository.listCalls[7]?.filters.statuses).toEqual([
+      "dismissed",
+      "rejected",
+    ]);
+
+    await service.list(TENANT_A, { status: "failed" });
+    expect(repository.listCalls[8]?.filters.statuses).toEqual(["failed"]);
   });
 
   it("enriches list and detail entries with deterministic fingerprints", async () => {

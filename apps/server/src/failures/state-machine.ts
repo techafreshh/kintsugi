@@ -6,6 +6,7 @@
  * `replay_failed` is a terminal error status like `failed`: it has no incoming
  * pipeline edges and is dismissable through the `api` stage.
  */
+import { normalizeFailureStatus } from "@kintsugi/shared";
 import type { FailureStage, FailureStatus } from "./types.js";
 
 export const FAILURE_STATUSES: readonly FailureStatus[] = [
@@ -105,6 +106,41 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
   }
   if (key === "published") return "published";
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
+}
+
+const PERSISTED_STATUS_GROUPS: Readonly<
+  Record<string, readonly FailureStatus[]>
+> = {
+  new: ["new", "received"],
+  diagnosing: ["diagnosing"],
+  diagnosed: ["diagnosed"],
+  patch_ready: ["patched", "patching"],
+  replaying: ["verifying"],
+  replay_failed: ["replay_failed", "failed"],
+  awaiting_approval: ["awaiting_approval", "flagged"],
+  published: ["published", "promoted"],
+  verified: ["verified"],
+  rolled_back: ["rolled_back", "reverted"],
+  dismissed: ["dismissed", "rejected"],
+};
+
+/**
+ * Maps a list query status token (PRD pill vocabulary or legacy alias) onto
+ * every persisted failure status it represents. PRD pills match their full
+ * persisted group; raw persisted tokens that differ from the pill keep their
+ * exact-match legacy behavior. Returns null when no persisted status exists.
+ */
+export function normalizeListStatusFilter(
+  value: unknown,
+): FailureStatus[] | null {
+  if (typeof value !== "string") return null;
+  const pill = normalizeFailureStatus(value);
+  if (pill === "") return null;
+  const group = PERSISTED_STATUS_GROUPS[pill];
+  if (group === undefined) return null;
+  const direct = normalizeStatus(value);
+  if (direct !== null && direct !== pill) return [direct];
+  return [...group];
 }
 
 /** Normalizes stage names; the API/user dismissal owner accepts `user` too. */

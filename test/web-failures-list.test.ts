@@ -19,6 +19,10 @@ import {
   collectFailureStatuses,
   countFailuresByStatus,
   DEFINED_FAILURE_STATUSES,
+  FAILURE_FILTER_STATUSES,
+  failureStatusBadgeVariant,
+  failureStatusLabel,
+  normalizeFailureStatusKey,
   normalizeStatusKey,
   REPLAY_FAILED_STATUS,
   statusBadgeVariant,
@@ -55,15 +59,42 @@ function filters(overrides: Partial<FailureFilters> = {}): FailureFilters {
   return { ...EMPTY_FAILURE_FILTERS, ...overrides };
 }
 
+const PRD_STATUS_PILLS = [
+  "new",
+  "diagnosing",
+  "diagnosed",
+  "patch_ready",
+  "replaying",
+  "replay_passed",
+  "replay_failed",
+  "awaiting_approval",
+  "publishing",
+  "published",
+  "verified",
+  "rolled_back",
+  "dismissed",
+] as const;
+
+const LEGACY_STATUS_TOKENS = [
+  "received",
+  "patching",
+  "verifying",
+  "promoted",
+  "failed",
+  "flagged",
+  "reverted",
+];
+
 describe("failure status presentation", () => {
-  it("defines all canonical statuses plus replay_failed", () => {
-    expect(CANONICAL_FAILURE_STATUSES).toContain("verified");
-    expect(CANONICAL_FAILURE_STATUSES).toContain("awaiting_approval");
-    expect(CANONICAL_FAILURE_STATUSES).toContain("dismissed");
-    expect(DEFINED_FAILURE_STATUSES).toEqual(
-      expect.arrayContaining([...CANONICAL_FAILURE_STATUSES, REPLAY_FAILED_STATUS]),
-    );
-    expect(new Set(DEFINED_FAILURE_STATUSES).size).toBe(DEFINED_FAILURE_STATUSES.length);
+  it("defines the exact PRD status pills in requirement order", () => {
+    expect(FAILURE_FILTER_STATUSES).toEqual([...PRD_STATUS_PILLS]);
+    expect(CANONICAL_FAILURE_STATUSES).toEqual([...PRD_STATUS_PILLS]);
+    expect(DEFINED_FAILURE_STATUSES).toEqual([...PRD_STATUS_PILLS]);
+    expect(FAILURE_FILTER_STATUSES).toContain(REPLAY_FAILED_STATUS);
+    expect(new Set(FAILURE_FILTER_STATUSES).size).toBe(FAILURE_FILTER_STATUSES.length);
+    for (const legacy of LEGACY_STATUS_TOKENS) {
+      expect(FAILURE_FILTER_STATUSES, legacy).not.toContain(legacy);
+    }
   });
 
   it("normalizes status aliases and preserves unknown tokens", () => {
@@ -78,6 +109,37 @@ describe("failure status presentation", () => {
     expect(statusLabel(" replay_failed ")).toBe("replay_failed");
   });
 
+  it("maps legacy failure tokens onto PRD pills and preserves unknown tokens", () => {
+    const aliases: Array<[string, string]> = [
+      ["received", "new"],
+      ["patching", "patch_ready"],
+      ["patched", "patch_ready"],
+      ["verifying", "replaying"],
+      ["promoted", "published"],
+      ["failed", "replay_failed"],
+      ["flagged", "awaiting_approval"],
+      ["rejected", "dismissed"],
+      ["reverted", "rolled_back"],
+      ["patchReady", "patch_ready"],
+      ["replayPassed", "replay_passed"],
+      ["patchready", "patch_ready"],
+      ["replayFailed", "replay_failed"],
+      ["awaiting-approval", "awaiting_approval"],
+      ["new", "new"],
+      ["dismissed", "dismissed"],
+    ];
+    for (const [input, expected] of aliases) {
+      expect(normalizeFailureStatusKey(input), input).toBe(expected);
+    }
+    expect(normalizeFailureStatusKey("custom-state")).toBe("custom_state");
+    expect(normalizeFailureStatusKey("   ")).toBe("");
+    expect(failureStatusLabel("patched")).toBe("patch_ready");
+    expect(failureStatusLabel("received")).toBe("new");
+    expect(failureStatusLabel("replay_failed")).toBe("replay_failed");
+    expect(failureStatusLabel("")).toBe("unknown");
+    expect(failureStatusLabel("mystery-state")).toBe("mystery_state");
+  });
+
   it("maps status variants to DESIGN.md semantic colors", () => {
     expect(statusBadgeVariant("verified")).toBe("success");
     expect(statusBadgeVariant("published")).toBe("success");
@@ -86,23 +148,53 @@ describe("failure status presentation", () => {
     expect(statusBadgeVariant("awaiting_approval")).toBe("warning");
     expect(statusBadgeVariant("diagnosing")).toBe("info");
     expect(statusBadgeVariant("dismissed")).toBe("secondary");
+    expect(statusBadgeVariant("patch_ready")).toBe("warning");
+    expect(statusBadgeVariant("replaying")).toBe("info");
+    expect(statusBadgeVariant("publishing")).toBe("info");
+    expect(statusBadgeVariant("replay_passed")).toBe("success");
     expect(statusBadgeVariant("something_else")).toBe("outline");
+    expect(failureStatusBadgeVariant("patched")).toBe("warning");
+    expect(failureStatusBadgeVariant("received")).toBe("info");
+    expect(failureStatusBadgeVariant("verifying")).toBe("info");
+    expect(failureStatusBadgeVariant("failed")).toBe("error");
+    expect(failureStatusBadgeVariant("promoted")).toBe("success");
+    expect(failureStatusBadgeVariant("flagged")).toBe("warning");
+    expect(failureStatusBadgeVariant("reverted")).toBe("secondary");
+    expect(failureStatusBadgeVariant("rejected")).toBe("secondary");
+    expect(failureStatusBadgeVariant("replay_passed")).toBe("success");
+    expect(failureStatusBadgeVariant("publishing")).toBe("info");
+    expect(failureStatusBadgeVariant("something_else")).toBe("outline");
   });
 
-  it("appends observed unknown statuses and counts rows per status", () => {
+  it("collects PRD pills for demo rows and counts normalized statuses", () => {
+    const demoRows = [
+      row({ status: "verified" }),
+      row({ status: "patched" }),
+      row({ status: "diagnosed" }),
+    ];
+    expect(collectFailureStatuses(demoRows)).toEqual([...PRD_STATUS_PILLS]);
+
     const statuses = collectFailureStatuses([
       row({ status: "replay_failed" }),
+      row({ status: "received" }),
+      row({ status: "patched" }),
       row({ status: "mystery_state" }),
     ]);
-    expect(statuses.slice(0, DEFINED_FAILURE_STATUSES.length)).toEqual([
-      ...DEFINED_FAILURE_STATUSES,
+    expect(statuses.slice(0, PRD_STATUS_PILLS.length)).toEqual([
+      ...PRD_STATUS_PILLS,
     ]);
     expect(statuses).toContain("mystery_state");
+    for (const legacy of ["received", "patched"]) {
+      expect(statuses, legacy).not.toContain(legacy);
+    }
     expect(countFailuresByStatus([
       row({ status: "replay_failed" }),
       row({ status: "Replay-Failed" }),
       row({ status: "verified" }),
-    ])).toEqual({ replay_failed: 2, verified: 1 });
+      row({ status: "patched" }),
+      row({ status: "Patching" }),
+      row({ status: "   " }),
+    ])).toEqual({ replay_failed: 2, verified: 1, patch_ready: 2 });
   });
 });
 
@@ -158,6 +250,50 @@ describe("failure list filters", () => {
       to: "",
     });
     expect(buildFailureSearchParams(filters()).toString()).toBe("");
+  });
+
+  it("maps PRD and legacy status tokens onto canonical patch_ready params", () => {
+    expect(parseFailureFilters(new URLSearchParams("status=patched"))).toEqual({
+      ...EMPTY_FAILURE_FILTERS,
+      status: "patch_ready",
+    });
+    expect(parseFailureFilters(new URLSearchParams("status=patch_ready"))).toEqual({
+      ...EMPTY_FAILURE_FILTERS,
+      status: "patch_ready",
+    });
+    expect(parseFailureFilters(new URLSearchParams("status=received")).status).toBe(
+      "new",
+    );
+    expect(parseFailureFilters(new URLSearchParams("status=verifying")).status).toBe(
+      "replaying",
+    );
+    expect(
+      buildFailureSearchParams(filters({ status: "patching" })).toString(),
+    ).toBe("status=patch_ready");
+    expect(
+      buildFailureSearchParams(filters({ status: "patched" })).toString(),
+    ).toBe("status=patch_ready");
+  });
+
+  it("matches patched rows under both patch_ready and legacy patched filters", () => {
+    const rows = [
+      row({ id: "persisted-patched", status: "patched" }),
+      row({ id: "already-ready", status: "patch_ready" }),
+      row({ id: "verified", status: "verified" }),
+      row({ id: "received", status: "received" }),
+    ];
+    expect(
+      filterFailures(rows, filters({ status: "patch_ready" })).map((r) => r.id),
+    ).toEqual(["persisted-patched", "already-ready"]);
+    expect(
+      filterFailures(rows, filters({ status: "patched" })).map((r) => r.id),
+    ).toEqual(["persisted-patched", "already-ready"]);
+    expect(
+      filterFailures(rows, filters({ status: "new" })).map((r) => r.id),
+    ).toEqual(["received"]);
+    expect(
+      filterFailures(rows, filters({ status: "replaying" })),
+    ).toEqual([]);
   });
 
   it("detects active filters only for real values", () => {
@@ -401,6 +537,10 @@ describe("failures list route and UI contracts", () => {
     expect(table).toContain("<Badge");
     expect(table).toContain("failureDetailPath");
     expect(table).toContain("<Link");
+    expect(table).toContain("failureStatusLabel");
+    expect(table).toContain("failureStatusBadgeVariant");
+    expect(read(`${featureDir}/status.ts`)).toContain("@kintsugi/shared");
+    expect(read(`${featureDir}/status.ts`)).toContain("FAILURE_FILTER_STATUSES");
   });
 
   it("targets /app/failures/<id> row links without changing list nav hrefs", () => {

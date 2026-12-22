@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/table";
 import { emptyValue, formatTimestamp } from "../format";
 import { failureDetailPath } from "./paths";
-import { statusBadgeVariant, statusLabel } from "./status";
+import { failureStatusBadgeVariant, failureStatusLabel } from "./status";
 import type { FailureListItem } from "./types";
 
 /**
@@ -119,10 +119,10 @@ export function FailuresTable({
                   <TableCell>
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <Badge
-                        variant={statusBadgeVariant(failure.status)}
+                        variant={failureStatusBadgeVariant(failure.status)}
                         size="sm"
                       >
-                        {statusLabel(failure.status)}
+                        {failureStatusLabel(failure.status)}
                       </Badge>
                       {failure.priorFailureId !== null &&
                       failure.priorFailureId !== undefined ? (

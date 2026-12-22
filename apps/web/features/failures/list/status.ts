@@ -1,53 +1,22 @@
 /**
- * Failure status presentation rules for the list screen. Mirrors the server's
- * canonical statuses plus `replay_failed` (used by the list contract) and maps
- * each status to a DESIGN.md semantic badge variant.
+ * Failure status presentation rules for the list screen. Filter pills use the
+ * shared PRD §7.8 vocabulary; generic status helpers stay raw for patch,
+ * replay, timeline, and approval tokens while failure-specific helpers map
+ * legacy persisted statuses onto PRD labels and DESIGN.md badge variants.
  */
+import {
+  FAILURE_STATUS_PILLS,
+  normalizeFailureStatus,
+} from "@kintsugi/shared";
 import type { FailureListItem } from "./types.js";
 
-export const CANONICAL_FAILURE_STATUSES: readonly string[] = [
-  "received",
-  "new",
-  "diagnosing",
-  "diagnosed",
-  "patching",
-  "patched",
-  "verifying",
-  "verified",
-  "awaiting_approval",
-  "published",
-  "rolled_back",
-  "promoted",
-  "failed",
-  "flagged",
-  "rejected",
-  "reverted",
-  "dismissed",
+export const FAILURE_FILTER_STATUSES: readonly string[] = [
+  ...FAILURE_STATUS_PILLS,
 ];
 
+export const CANONICAL_FAILURE_STATUSES = FAILURE_FILTER_STATUSES;
 export const REPLAY_FAILED_STATUS = "replay_failed";
-
-/** Canonical statuses plus the replay failure token shown by the list UI. */
-export const DEFINED_FAILURE_STATUSES: readonly string[] = [
-  "received",
-  "new",
-  "diagnosing",
-  "diagnosed",
-  "patching",
-  "patched",
-  "verifying",
-  "verified",
-  "awaiting_approval",
-  "published",
-  "rolled_back",
-  "promoted",
-  "failed",
-  REPLAY_FAILED_STATUS,
-  "flagged",
-  "rejected",
-  "reverted",
-  "dismissed",
-];
+export const DEFINED_FAILURE_STATUSES = FAILURE_FILTER_STATUSES;
 
 export type StatusBadgeVariant =
   | "default"
@@ -64,16 +33,24 @@ const INFO_STATUSES = new Set([
   "new",
   "diagnosing",
   "patching",
+  "replaying",
   "verifying",
+  "publishing",
 ]);
 
 const WARNING_STATUSES = new Set([
   "diagnosed",
   "patched",
+  "patch_ready",
   "awaiting_approval",
 ]);
 
-const SUCCESS_STATUSES = new Set(["verified", "promoted", "published"]);
+const SUCCESS_STATUSES = new Set([
+  "verified",
+  "promoted",
+  "published",
+  "replay_passed",
+]);
 
 const ERROR_STATUSES = new Set([
   "failed",
@@ -99,13 +76,24 @@ export function normalizeStatusKey(value: string): string {
   return key;
 }
 
+/** Normalizes failure status tokens onto the shared PRD pill vocabulary. */
+export function normalizeFailureStatusKey(value: string): string {
+  return normalizeFailureStatus(value);
+}
+
 /** Raw status token for display; blank values degrade to `unknown`. */
 export function statusLabel(status: string): string {
   const trimmed = status.trim();
   return trimmed === "" ? "unknown" : trimmed;
 }
 
-/** DESIGN.md semantic badge variant for one failure status. */
+/** PRD failure status label for display; blank values degrade to `unknown`. */
+export function failureStatusLabel(status: string): string {
+  const key = normalizeFailureStatusKey(status);
+  return key === "" ? "unknown" : key;
+}
+
+/** DESIGN.md semantic badge variant for one status token. */
 export function statusBadgeVariant(status: string): StatusBadgeVariant {
   const key = normalizeStatusKey(status);
   if (SUCCESS_STATUSES.has(key)) return "success";
@@ -116,17 +104,22 @@ export function statusBadgeVariant(status: string): StatusBadgeVariant {
   return "outline";
 }
 
+/** DESIGN.md semantic badge variant for one failure status. */
+export function failureStatusBadgeVariant(status: string): StatusBadgeVariant {
+  return statusBadgeVariant(normalizeFailureStatusKey(status));
+}
+
 /**
- * All filter-pill statuses: defined statuses first, then any additional
- * unknown status present on the loaded rows so it stays filterable.
+ * All filter-pill statuses: PRD pills first, then any additional unknown
+ * status present on the loaded rows so it stays filterable.
  */
 export function collectFailureStatuses(
   rows: readonly Pick<FailureListItem, "status">[],
 ): string[] {
-  const statuses = [...DEFINED_FAILURE_STATUSES];
+  const statuses = [...FAILURE_FILTER_STATUSES];
   const seen = new Set(statuses);
   for (const row of rows) {
-    const key = normalizeStatusKey(row.status);
+    const key = normalizeFailureStatusKey(row.status);
     if (key !== "" && !seen.has(key)) {
       seen.add(key);
       statuses.push(key);
@@ -135,13 +128,13 @@ export function collectFailureStatuses(
   return statuses;
 }
 
-/** Counts rows per normalized status for pill tooltips/counts. */
+/** Counts rows per normalized PRD status for pill tooltips/counts. */
 export function countFailuresByStatus(
   rows: readonly Pick<FailureListItem, "status">[],
 ): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const row of rows) {
-    const key = normalizeStatusKey(row.status);
+    const key = normalizeFailureStatusKey(row.status);
     if (key === "") continue;
     counts[key] = (counts[key] ?? 0) + 1;
   }

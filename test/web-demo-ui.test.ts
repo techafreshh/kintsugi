@@ -269,8 +269,8 @@ describe("demo route and feature contracts", () => {
     expect(table).toContain('type="button"');
     expect(table).toContain("aria-pressed");
     expect(table).toContain('aria-controls="demo-detail-preview"');
-    expect(table).toContain("statusBadgeVariant");
-    expect(table).toContain("statusLabel");
+    expect(table).toContain("failureStatusBadgeVariant");
+    expect(table).toContain("failureStatusLabel");
     expect(table).toContain("formatTimestamp");
     expect(table).toContain("hidden md:table-cell");
     expect(table).toContain("hidden lg:table-cell");
@@ -286,6 +286,8 @@ describe("demo route and feature contracts", () => {
     expect(preview).toContain("ReplayCard");
     expect(preview).toContain("Failure preview");
     expect(preview).toContain("min-w-0");
+    expect(preview).toContain("failureStatusBadgeVariant");
+    expect(preview).toContain("failureStatusLabel");
     expect(preview).not.toContain("FailureDetailHeader");
   });
 
