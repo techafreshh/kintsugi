@@ -19,6 +19,9 @@ const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
 const serverPackageJson = JSON.parse(
   readFileSync("apps/server/package.json", "utf8"),
 ) as { dependencies?: Record<string, string> };
+const webPackageJson = JSON.parse(
+  readFileSync("apps/web/package.json", "utf8"),
+) as { dependencies?: Record<string, string> };
 
 /**
  * Split the top-level `services:` mapping into per-service blocks. Service
@@ -192,6 +195,11 @@ describe("server and web Dockerfiles", () => {
   });
 
   it("web image builds the export and serves it with serve-export.mjs as non-root", () => {
+    expect(webPackageJson.dependencies?.["@kintsugi/shared"]).toBe("0.1.0");
+    const sharedBuildIndex = webDockerfile.indexOf("npm run build -w @kintsugi/shared");
+    const webBuildIndex = webDockerfile.indexOf("npm run build -w @kintsugi/web");
+    expect(sharedBuildIndex).toBeGreaterThan(-1);
+    expect(webBuildIndex).toBeGreaterThan(sharedBuildIndex);
     expect(webDockerfile).toContain("npm run build -w @kintsugi/web");
     expect(webDockerfile).toContain("apps/web/out");
     expect(webDockerfile).toContain("apps/web/scripts");

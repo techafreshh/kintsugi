@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   API_CONTENT_SECURITY_POLICY,
+  buildErrorWorkflow as buildSharedErrorWorkflow,
   CONTENT_SECURITY_POLICY_HEADER,
 } from "@kintsugi/shared";
 import { createApp } from "../apps/server/src/app.js";
@@ -851,11 +852,9 @@ describe("GET /api/instances/:id/error-workflow", () => {
     expect(await disconnected.json()).toEqual({ error: "not_found" });
   });
 
-  it("matches the web Error Workflow builder shape exactly", () => {
-    const hookUrl = `https://kintsugi.example/hooks/${WEBHOOK_TOKEN}`;
-    expect(buildServerErrorWorkflow(hookUrl, WEBHOOK_SECRET)).toEqual(
-      buildWebErrorWorkflow(hookUrl, WEBHOOK_SECRET),
-    );
+  it("re-exports one shared Error Workflow builder from server and web adapters", () => {
+    expect(buildServerErrorWorkflow).toBe(buildSharedErrorWorkflow);
+    expect(buildWebErrorWorkflow).toBe(buildSharedErrorWorkflow);
   });
 
   it("returns 404 JSON for unknown, malformed, cross-tenant, and disconnected instances", async () => {

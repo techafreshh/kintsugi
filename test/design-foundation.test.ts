@@ -53,6 +53,7 @@ describe("v2 workspace shape", () => {
     expect(rootPkg.scripts?.build).toContain("@kintsugi/shared");
     expect(rootPkg.scripts?.["start:api"]).toContain("apps/server/dist/main.js");
     expect(rootPkg.scripts?.["dev:web"]).toContain("@kintsugi/web");
+    expect(rootPkg.scripts?.["dev:web"]).toContain("npm run build -w @kintsugi/shared");
     expect(rootPkg.scripts?.migrate).toContain("apps/server/dist/db/migrate-cli.js");
     expect(rootPkg.scripts?.dev).toContain("dev:web");
     expect(rootPkg.scripts?.["start:web"]).toContain("@kintsugi/web");
@@ -68,11 +69,11 @@ describe("v2 workspace shape", () => {
       .filter((name) => name.endsWith(".ts"))
       .sort()
       .map((name) => `packages/core/src/${name}`);
-    for (const file of [
-      "packages/shared/src/health.ts",
-      "packages/shared/src/session.ts",
-      ...coreSources,
-    ]) {
+    const sharedSources = readdirSync("packages/shared/src")
+      .filter((name) => name.endsWith(".ts"))
+      .sort()
+      .map((name) => `packages/shared/src/${name}`);
+    for (const file of [...sharedSources, ...coreSources]) {
       const text = read(file);
       expect(text, file).not.toMatch(/from ["']node:/);
       expect(text, file).not.toMatch(/from ["'](hono|next|react|pg|@base-ui)/);

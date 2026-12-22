@@ -21,7 +21,7 @@
     "worker": "node apps/server/dist/worker/main.js",
     "start:web": "npm run start -w @kintsugi/web",
     "dev": "npm run dev:web",
-    "dev:web": "npm run dev -w @kintsugi/web",
+    "dev:web": "npm run build -w @kintsugi/shared && npm run dev -w @kintsugi/web",
     "migrate": "node apps/server/dist/db/migrate-cli.js",
     "demo:seed": "node apps/server/dist/demo/seed-cli.js",
     "seed:demo": "node apps/server/dist/demo/seed-cli.js",
