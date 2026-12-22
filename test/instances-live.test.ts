@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../apps/server/src/app.js";
 import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
+import { createAuditService } from "../apps/server/src/audit/index.js";
 import { createAuthService } from "../apps/server/src/auth/service.js";
 import { createWebhookCaptureService } from "../apps/server/src/capture/index.js";
 import {
@@ -16,6 +17,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "../apps/server/src/auth/session.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
 import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
 import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
 import { createInstanceRepository } from "../apps/server/src/db/instance-repository.js";
@@ -168,6 +170,7 @@ describeLive("instances against live Postgres", () => {
   let stub: N8nStub | undefined;
   let tenantAId = "";
   let tenantBId = "";
+  let userIdA = "";
   let artifactsRoot = "";
   let tokenA = "";
   let tokenB = "";
@@ -238,7 +241,7 @@ describeLive("instances against live Postgres", () => {
     tenantBId = tenantB.id;
     tokenA = generateSessionToken();
     tokenB = generateSessionToken();
-    await insertUserAndSession(tenantAId, "owner", tokenA);
+    userIdA = await insertUserAndSession(tenantAId, "owner", tokenA);
     await insertUserAndSession(tenantBId, "member", tokenB);
 
     artifactsRoot = mkdtempSync(join(tmpdir(), "kintsugi-instances-live-"));
@@ -258,7 +261,10 @@ describeLive("instances against live Postgres", () => {
         },
       },
     });
-    app = createApp({ auth, instances, capture, publicUrl: null });
+    const audit = createAuditService({
+      repository: createAuditRepository(applicationPool),
+    });
+    app = createApp({ auth, instances, capture, audit, publicUrl: null });
   }, 30_000);
 
   afterAll(async () => {
@@ -502,5 +508,120 @@ describeLive("instances against live Postgres", () => {
       body: JSON.stringify({ execution_id: "live-instance-exec-3" }),
     });
     expect(revokedHook.status).toBe(404);
+
+    const auditResponse = await app.request("/api/audit", {
+      headers: cookie(tokenA),
+    });
+    expect(auditResponse.status).toBe(200);
+    const auditBody = (await auditResponse.json()) as {
+      events: Array<Record<string, unknown>>;
+    };
+    const instanceAudits = auditBody.events.filter(
+      (event) =>
+        event.action === "instance_created" ||
+        event.action === "instance_key_rotated" ||
+        event.action === "instance_disconnected",
+    );
+    expect(instanceAudits).toHaveLength(3);
+    expect(instanceAudits.map((event) => event.action)).toEqual([
+      "instance_disconnected",
+      "instance_key_rotated",
+      "instance_created",
+    ]);
+    for (const event of instanceAudits) {
+      expect(event.target).toBe(instanceId);
+      expect(event.actor).toBe(userIdA);
+    }
+    const createdAudit = instanceAudits.find(
+      (event) => event.action === "instance_created",
+    );
+    expect(createdAudit?.payload).toMatchObject({
+      instance_id: instanceId,
+      tenant_id: tenantAId,
+      label: "Live n8n",
+      base_url: n8nStub.baseUrl,
+      status: "active",
+      deployment_type: "self_hosted",
+      health_status: "healthy",
+      scopes: ["workflow:read", "workflow:write"],
+      action: "create",
+      event: "instance_created",
+      stage: "instance",
+      actor: userIdA,
+    });
+    const rotatedAudit = instanceAudits.find(
+      (event) => event.action === "instance_key_rotated",
+    );
+    expect(rotatedAudit?.payload).toMatchObject({
+      instance_id: instanceId,
+      tenant_id: tenantAId,
+      label: "Live n8n",
+      base_url: n8nStub.baseUrl,
+      status: "active",
+      rotated: true,
+      webhook_secret_rotated: true,
+      action: "rotate_key",
+      event: "instance_key_rotated",
+      stage: "instance",
+      actor: userIdA,
+    });
+    const allAuditPayloads = JSON.stringify(
+      instanceAudits.map((event) => event.payload),
+    );
+    const secrets = [
+      API_KEY,
+      NEW_API_KEY,
+      webhookSecret,
+      newSecret,
+      encrypted,
+      rotatedEncrypted,
+      String(stored?.api_key_encrypted ?? ""),
+      String(stored?.webhook_token_hash ?? ""),
+      String(stored?.webhook_secret_hash ?? ""),
+    ].filter((value) => value !== "");
+    expect(secrets.length).toBeGreaterThanOrEqual(8);
+    for (const secret of secrets) {
+      expect(allAuditPayloads).not.toContain(secret);
+    }
+    for (const field of [
+      "api_key_encrypted",
+      "webhook_token_hash",
+      "webhook_secret_hash",
+      "encryption_key_id",
+    ]) {
+      expect(allAuditPayloads).not.toContain(field);
+    }
+    const disconnectedAudit = instanceAudits.find(
+      (event) => event.action === "instance_disconnected",
+    );
+    expect(disconnectedAudit?.payload).toMatchObject({
+      instance_id: instanceId,
+      tenant_id: tenantAId,
+      label: "Live n8n",
+      base_url: n8nStub.baseUrl,
+      from: "active",
+      to: "disconnected",
+      status: "disconnected",
+      action: "disconnect",
+      event: "instance_disconnected",
+      stage: "instance",
+      actor: userIdA,
+    });
+
+    const verifyResponse = await app.request("/api/audit/verify", {
+      headers: cookie(tokenA),
+    });
+    expect(verifyResponse.status).toBe(200);
+    expect(await verifyResponse.json()).toEqual({ valid: true });
+
+    const tenantBAudit = await app.request("/api/audit", {
+      headers: cookie(tokenB),
+    });
+    expect(tenantBAudit.status).toBe(200);
+    expect(await tenantBAudit.json()).toEqual({
+      ok: true,
+      events: [],
+      audit_events: [],
+    });
   });
 });

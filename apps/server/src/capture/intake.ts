@@ -7,6 +7,7 @@
 import { buildArtifactKey } from "../artifacts/keys.js";
 import type {
   CaptureArtifactWriter,
+  CaptureClaimAudit,
   CaptureEnqueuer,
   CaptureJob,
   CaptureRepository,
@@ -24,6 +25,12 @@ export interface CaptureIntakeDeps {
   linkRecurrence?: CaptureRecurrenceLinker;
 }
 
+export interface CaptureIntakeAudit {
+  actor?: string | null;
+  action: string;
+  payload: Record<string, unknown>;
+}
+
 export interface CaptureIntakeInput {
   tenantId: string;
   instanceId: string;
@@ -33,6 +40,7 @@ export interface CaptureIntakeInput {
   workflowId: string | null;
   errorMessage: string | null;
   generateId: () => string;
+  audit?: CaptureIntakeAudit;
 }
 
 export interface CaptureIntakeResult {
@@ -48,6 +56,20 @@ export async function intakeCapture(
   const { repository, artifacts, enqueue } = deps;
   const failureId = input.generateId();
   const artifactKey = buildArtifactKey(input.tenantId, failureId);
+  const audit: CaptureClaimAudit | undefined =
+    input.audit === undefined
+      ? undefined
+      : {
+          actor: input.audit.actor ?? null,
+          action: input.audit.action,
+          payload: {
+            ...input.audit.payload,
+            failure_id: failureId,
+            instance_id: input.instanceId,
+            execution_id: input.executionId,
+            workflow_id: input.workflowId,
+          },
+        };
   const claim = await repository.claim({
     failureId,
     tenantId: input.tenantId,
@@ -57,6 +79,7 @@ export async function intakeCapture(
     payload: input.payload,
     workflowId: input.workflowId,
     errorMessage: input.errorMessage,
+    ...(audit === undefined ? {} : { audit }),
   });
   if (!claim.created) {
     return { failureId: claim.failureId, created: false };

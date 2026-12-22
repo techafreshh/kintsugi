@@ -63,12 +63,16 @@ export interface RotateKeyRecord {
 export interface InstanceRepository {
   listByTenant(tenantId: string): Promise<InstanceRecord[]>;
   findById(tenantId: string, id: string): Promise<InstanceRecord | null>;
-  create(input: InstanceRecord): Promise<InstanceRecord>;
-  updateRotatedKey(input: RotateKeyRecord): Promise<InstanceRecord | null>;
+  create(input: InstanceRecord, actor?: string | null): Promise<InstanceRecord>;
+  updateRotatedKey(
+    input: RotateKeyRecord,
+    actor?: string | null,
+  ): Promise<InstanceRecord | null>;
   disconnect(
     tenantId: string,
     id: string,
     at: Date,
+    actor?: string | null,
   ): Promise<InstanceRecord | null>;
   findActiveByWebhookTokenHash(tokenHash: string): Promise<InstanceRecord | null>;
 }
@@ -101,15 +105,23 @@ export type HookAuthResult =
   | { status: "unauthorized" };
 
 export interface InstanceService {
-  create(input: CreateInstanceInput): Promise<CreateInstanceResult>;
+  create(
+    input: CreateInstanceInput,
+    actor?: string | null,
+  ): Promise<CreateInstanceResult>;
   list(tenantId: string): Promise<InstanceRecord[]>;
   get(tenantId: string, id: string): Promise<InstanceRecord | null>;
   rotateKey(
     tenantId: string,
     id: string,
     input?: RotateKeyInput,
+    actor?: string | null,
   ): Promise<RotateKeyResult | null>;
-  disconnect(tenantId: string, id: string): Promise<InstanceRecord | null>;
+  disconnect(
+    tenantId: string,
+    id: string,
+    actor?: string | null,
+  ): Promise<InstanceRecord | null>;
   authenticateHook(input: {
     token: string;
     secret: string | null;
@@ -163,7 +175,10 @@ export function createInstanceService(
   }
 
   return {
-    async create(input: CreateInstanceInput): Promise<CreateInstanceResult> {
+    async create(
+      input: CreateInstanceInput,
+      actor?: string | null,
+    ): Promise<CreateInstanceResult> {
       const id = generateId();
       const createdAt = now();
       const apiKeyEncrypted = encryptApiKey(input.apiKey, {
@@ -196,7 +211,7 @@ export function createInstanceService(
         createdAt,
         updatedAt: checkedAt,
       };
-      const persisted = await repository.create(record);
+      const persisted = await repository.create(record, actor);
       return { instance: persisted, webhookToken, webhookSecret };
     },
 
@@ -213,6 +228,7 @@ export function createInstanceService(
       tenantId: string,
       id: string,
       input: RotateKeyInput = {},
+      actor?: string | null,
     ): Promise<RotateKeyResult | null> {
       if (!isInstanceId(id)) return null;
       const existing = await repository.findById(tenantId, id);
@@ -237,14 +253,17 @@ export function createInstanceService(
         instanceId: existing.id,
       });
       const webhookSecret = generateSecret();
-      const updated = await repository.updateRotatedKey({
-        tenantId,
-        id: existing.id,
-        apiKeyEncrypted,
-        encryptionKeyId: encryption.keyId,
-        webhookSecretHash: hashWebhookSecret(webhookSecret),
-        updatedAt: now(),
-      });
+      const updated = await repository.updateRotatedKey(
+        {
+          tenantId,
+          id: existing.id,
+          apiKeyEncrypted,
+          encryptionKeyId: encryption.keyId,
+          webhookSecretHash: hashWebhookSecret(webhookSecret),
+          updatedAt: now(),
+        },
+        actor,
+      );
       if (updated === null) return null;
       return { instance: updated, webhookSecret };
     },
@@ -252,9 +271,10 @@ export function createInstanceService(
     async disconnect(
       tenantId: string,
       id: string,
+      actor?: string | null,
     ): Promise<InstanceRecord | null> {
       if (!isInstanceId(id)) return null;
-      return repository.disconnect(tenantId, id, now());
+      return repository.disconnect(tenantId, id, now(), actor);
     },
 
     async authenticateHook(input: {

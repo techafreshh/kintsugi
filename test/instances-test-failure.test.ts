@@ -206,6 +206,21 @@ describe("createTestFailureService", () => {
       execution: { id: `kintsugi-test-${EXEC_ID}`, status: "error" },
       workflow: { id: TEST_FAILURE_WORKFLOW_ID },
     });
+    expect(claim.audit).toEqual({
+      actor: "api",
+      action: "test_failure_created",
+      payload: {
+        failure_id: FAILURE_ID,
+        instance_id: INSTANCE_ID,
+        execution_id: `kintsugi-test-${EXEC_ID}`,
+        workflow_id: TEST_FAILURE_WORKFLOW_ID,
+        synthetic: true,
+        action: "create_test_failure",
+        event: "test_failure_created",
+        stage: "capture",
+        actor: "api",
+      },
+    });
 
     expect(artifacts.stored).toHaveLength(1);
     expect(artifacts.stored[0]).toMatchObject({
@@ -232,6 +247,26 @@ describe("createTestFailureService", () => {
         workflowId: TEST_FAILURE_WORKFLOW_ID,
       },
     ]);
+  });
+
+  it("forwards an explicit actor into the claim audit metadata", async () => {
+    const { service, repository } = makeDomain();
+    const result = await service.create(TENANT_A, INSTANCE_ID, USER_A);
+    expect(result).toEqual({
+      status: "ok",
+      failureId: FAILURE_ID,
+      created: true,
+    });
+    expect(repository.claims[0]?.audit).toMatchObject({
+      actor: USER_A,
+      action: "test_failure_created",
+      payload: {
+        failure_id: FAILURE_ID,
+        instance_id: INSTANCE_ID,
+        actor: USER_A,
+        event: "test_failure_created",
+      },
+    });
   });
 
   it("uses a fresh execution id for every request", async () => {
@@ -481,6 +516,21 @@ describe("POST /api/instances/:id/test-failure", () => {
       tenantId: TENANT_A,
       instanceId: INSTANCE_ID,
       executionId: `kintsugi-test-${EXEC_ID}`,
+      audit: {
+        actor: USER_A,
+        action: "test_failure_created",
+        payload: {
+          failure_id: FAILURE_ID,
+          instance_id: INSTANCE_ID,
+          execution_id: `kintsugi-test-${EXEC_ID}`,
+          workflow_id: TEST_FAILURE_WORKFLOW_ID,
+          synthetic: true,
+          action: "create_test_failure",
+          event: "test_failure_created",
+          stage: "capture",
+          actor: USER_A,
+        },
+      },
     });
     expect(artifacts.stored).toHaveLength(1);
     expect(JSON.parse(artifacts.stored[0].data)).toMatchObject({

@@ -10,6 +10,7 @@ import type {
 } from "../instances/service.js";
 import type { DeploymentType } from "../instances/health.js";
 import { isInstanceId } from "../instances/service.js";
+import { appendAuditEvent } from "./audit-repository.js";
 import type { TenantPool, TenantQueryResult } from "./tenant-context.js";
 import {
   listTenants,
@@ -58,6 +59,11 @@ function parseScopes(value: unknown): string[] {
 
 function parseDeploymentType(value: unknown): DeploymentType | null {
   return value === "cloud" || value === "self_hosted" ? value : null;
+}
+
+function normalizeActor(actor: string | null | undefined): string {
+  const trimmed = typeof actor === "string" ? actor.trim() : "";
+  return trimmed === "" ? "api" : trimmed;
 }
 
 function mapInstance(row: Record<string, unknown>): InstanceRecord {
@@ -115,7 +121,11 @@ export function createInstanceRepository(
       });
     },
 
-    async create(input: InstanceRecord): Promise<InstanceRecord> {
+    async create(
+      input: InstanceRecord,
+      actor?: string | null,
+    ): Promise<InstanceRecord> {
+      const auditActor = normalizeActor(actor);
       return tenantScope(pool, input.tenantId).run(async (client) => {
         const result = await client.query(
           `INSERT INTO instances (
@@ -153,14 +163,37 @@ export function createInstanceRepository(
         if (row === undefined) {
           throw new Error("createInstance returned no row");
         }
-        return mapInstance(row);
+        const record = mapInstance(row);
+        await appendAuditEvent(client, {
+          tenantId: record.tenantId,
+          actor: auditActor,
+          action: "instance_created",
+          target: record.id,
+          payload: {
+            instance_id: record.id,
+            tenant_id: record.tenantId,
+            label: record.label,
+            base_url: record.baseUrl,
+            status: record.status,
+            deployment_type: record.deploymentType,
+            health_status: record.healthStatus,
+            scopes: record.scopes,
+            action: "create",
+            event: "instance_created",
+            stage: "instance",
+            actor: auditActor,
+          },
+        });
+        return record;
       });
     },
 
     async updateRotatedKey(
       input: RotateKeyRecord,
+      actor?: string | null,
     ): Promise<InstanceRecord | null> {
       if (!isInstanceId(input.id)) return null;
+      const auditActor = normalizeActor(actor);
       return tenantScope(pool, input.tenantId).run(async (client) => {
         const result = await client.query(
           `UPDATE instances
@@ -179,7 +212,28 @@ export function createInstanceRepository(
           ],
         );
         const row = result.rows[0];
-        return row === undefined ? null : mapInstance(row);
+        if (row === undefined) return null;
+        const record = mapInstance(row);
+        await appendAuditEvent(client, {
+          tenantId: record.tenantId,
+          actor: auditActor,
+          action: "instance_key_rotated",
+          target: record.id,
+          payload: {
+            instance_id: record.id,
+            tenant_id: record.tenantId,
+            label: record.label,
+            base_url: record.baseUrl,
+            status: record.status,
+            rotated: true,
+            webhook_secret_rotated: true,
+            action: "rotate_key",
+            event: "instance_key_rotated",
+            stage: "instance",
+            actor: auditActor,
+          },
+        });
+        return record;
       });
     },
 
@@ -187,9 +241,21 @@ export function createInstanceRepository(
       tenantId: string,
       id: string,
       at: Date,
+      actor?: string | null,
     ): Promise<InstanceRecord | null> {
       if (!isInstanceId(id)) return null;
+      const auditActor = normalizeActor(actor);
       return tenantScope(pool, tenantId).run(async (client) => {
+        const locked = await client.query(
+          `SELECT status
+           FROM instances
+           WHERE id = $1
+           FOR UPDATE`,
+          [id],
+        );
+        const existing = locked.rows[0];
+        if (existing === undefined) return null;
+        const from = String(existing.status ?? "");
         const result = await client.query(
           `UPDATE instances
            SET status = 'disconnected',
@@ -202,7 +268,28 @@ export function createInstanceRepository(
           [id, at],
         );
         const row = result.rows[0];
-        return row === undefined ? null : mapInstance(row);
+        if (row === undefined) return null;
+        const record = mapInstance(row);
+        await appendAuditEvent(client, {
+          tenantId: record.tenantId,
+          actor: auditActor,
+          action: "instance_disconnected",
+          target: record.id,
+          payload: {
+            instance_id: record.id,
+            tenant_id: record.tenantId,
+            label: record.label,
+            base_url: record.baseUrl,
+            from,
+            to: "disconnected",
+            status: record.status,
+            action: "disconnect",
+            event: "instance_disconnected",
+            stage: "instance",
+            actor: auditActor,
+          },
+        });
+        return record;
       });
     },
 

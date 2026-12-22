@@ -18,6 +18,7 @@ export {
   type CaptureArtifactWriter,
   type CaptureBodyRead,
   type CaptureClaim,
+  type CaptureClaimAudit,
   type CaptureClaimInput,
   type CaptureEnqueuer,
   type CaptureHookAuthResult,
@@ -31,7 +32,10 @@ export {
   type WebhookCaptureService,
 } from "./webhook.js";
 export { createCaptureEnqueuer } from "./enqueue.js";
-export type { CaptureRecurrenceLinker } from "./intake.js";
+export type {
+  CaptureIntakeAudit,
+  CaptureRecurrenceLinker,
+} from "./intake.js";
 export {
   createHookRateLimiter,
   type HookRateLimitDecision,
