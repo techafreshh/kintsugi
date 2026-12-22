@@ -327,7 +327,8 @@ describe("API entrypoint signal draining", () => {
       ...cleanEnv(),
       PORT: String(port),
       KINTSUGI_ARTIFACTS_DIR: artifactsDir,
-      DATABASE_URL: "postgres://kintsugi:kintsugi@127.0.0.1:1/kintsugi",
+      // Deliberately passwordless and unreachable; the API does not need the DB to start.
+      DATABASE_URL: "postgres://kintsugi@127.0.0.1:1/kintsugi",
     });
     try {
       await waitForHealthy(spawned, port);
