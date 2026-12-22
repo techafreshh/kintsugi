@@ -1,8 +1,9 @@
 /**
  * Self-serve account registration domain (issue #341): tenant + owner
- * bootstrap, owner-managed user creation, slug/email normalization, password
- * hashing, and session issuance. Framework- and pg-free: persistence goes
- * through the injected `RegistrationRepository`.
+ * bootstrap, owner-managed user creation (actor forwarded for the
+ * `user_created` audit event), slug/email normalization, password hashing,
+ * and session issuance. Framework- and pg-free: persistence goes through the
+ * injected `RegistrationRepository`.
  */
 import { randomBytes } from "node:crypto";
 import { DEMO_TENANT_SLUG } from "../demo/ids.js";
@@ -67,6 +68,7 @@ export interface CreateUserInput {
   password: string;
   name?: string | null;
   role?: string | null;
+  actor?: string | null;
 }
 
 export interface CreatedUser {
@@ -100,6 +102,7 @@ export interface NewTenantUser {
   name: string;
   role: Role;
   passwordHash: string;
+  actor?: string | null;
 }
 
 export type CreateTenantOwnerOutcome =
@@ -300,6 +303,7 @@ export function createRegistrationService(
       name,
       role,
       passwordHash,
+      actor: input.actor ?? null,
     });
     if (created.status === "duplicate_email") {
       return { status: "duplicate_email" };

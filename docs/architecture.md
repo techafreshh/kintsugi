@@ -138,7 +138,10 @@ Node I/O.
   execution id; a new failure claim appends one secret-free `failure_captured`
   audit event only after the failure row, artifact write, and capture job
   enqueue succeed, so compensated claims, duplicates, and rejected requests
-  write none.
+  write none. Owner-managed `POST /api/users` creation appends one secret-free
+  `user_created` audit event in the same tenant transaction with the
+  authenticated owner user id as `actor` and the new user id as `target`;
+  duplicate, invalid, unauthorized, and forbidden requests write none.
 - **Audit integrity:** `audit_events` is append-only with canonical sorted-key
   hashing and `prev_hash` chaining under a per-tenant advisory lock;
   `GET /api/audit/verify` recomputes the chain.

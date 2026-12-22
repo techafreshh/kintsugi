@@ -204,6 +204,7 @@ export function registerAccountRoutes(
     const outcome = await registration.createUser({
       tenantId: auth.tenantId,
       ...parsed,
+      actor: auth.userId,
     });
     if (outcome.status === "invalid_input") {
       return c.json({ error: "invalid_request" }, 400);

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../apps/server/src/app.js";
+import { createAuditService } from "../apps/server/src/audit/index.js";
 import { hashPassword, parseScryptHash, verifyPassword } from "../apps/server/src/auth/password.js";
 import { createLoginRateLimiter } from "../apps/server/src/auth/rate-limit.js";
 import { createRegistrationService } from "../apps/server/src/auth/registration.js";
@@ -13,6 +14,7 @@ import {
 } from "../apps/server/src/auth/session.js";
 import { createAuthService } from "../apps/server/src/auth/service.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
 import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
 import {
   loadMigrations,
@@ -181,6 +183,9 @@ describeLive("auth against live Postgres", () => {
     app = createApp({
       auth,
       registration,
+      audit: createAuditService({
+        repository: createAuditRepository(applicationPool),
+      }),
       loginRateLimiter: createLoginRateLimiter({
         maxIpAttempts: 1000,
         maxAccountFailures: 1000,
@@ -700,7 +705,11 @@ describeLive("auth against live Postgres", () => {
       }),
     );
     expect(register.status).toBe(201);
-    const tenant = (await register.json()) as { tenant_id: string };
+    const tenant = (await register.json()) as {
+      tenant_id: string;
+      user_id: string;
+    };
+    const ownerUserId = tenant.user_id;
     const ownerToken = extractCookieValue(register.headers.get("set-cookie"));
 
     const created = await app.request("/api/users", {
@@ -796,6 +805,44 @@ describeLive("auth against live Postgres", () => {
     });
     expect(forbidden.status).toBe(403);
     expect(await forbidden.json()).toEqual({ error: "forbidden" });
+
+    const auditResponse = await app.request("/api/audit", {
+      headers: cookie(ownerToken),
+    });
+    expect(auditResponse.status).toBe(200);
+    const auditBody = (await auditResponse.json()) as {
+      events: Array<Record<string, unknown>>;
+    };
+    const userAudits = auditBody.events.filter(
+      (event) => event.action === "user_created",
+    );
+    expect(userAudits).toHaveLength(1);
+    expect(userAudits[0]?.target).toBe(createdBody.id);
+    expect(userAudits[0]?.actor).toBe(ownerUserId);
+    expect(userAudits[0]?.payload).toEqual({
+      user_id: createdBody.id,
+      tenant_id: tenant.tenant_id,
+      email: memberEmail,
+      name: "Team Member",
+      role: "member",
+      action: "create",
+      event: "user_created",
+      stage: "user",
+      actor: ownerUserId,
+    });
+    const serializedAudit = JSON.stringify(auditBody.events);
+    expect(serializedAudit).not.toContain(MEMBER_PASSWORD);
+    expect(serializedAudit).not.toContain(REGISTER_PASSWORD);
+    expect(serializedAudit).not.toContain("password_hash");
+    expect(serializedAudit).not.toContain(
+      String(memberRows[0]?.password_hash),
+    );
+
+    const verifyResponse = await app.request("/api/audit/verify", {
+      headers: cookie(ownerToken),
+    });
+    expect(verifyResponse.status).toBe(200);
+    expect(await verifyResponse.json()).toEqual({ valid: true });
   });
 
   it("enforces owner/member roles at the database boundary", async () => {
