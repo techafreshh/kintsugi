@@ -323,12 +323,14 @@ describe("registration repository mapping", () => {
 
   function provisioningPool(options: { failSessionInsert?: boolean } = {}) {
     const queries: string[] = [];
+    const paramsLog: unknown[][] = [];
     const pool: RegistrationDbPool = {
       async connect() {
         return {
-          async query(text: string) {
+          async query(text: string, params?: unknown[]) {
             const normalized = text.trim().replace(/\s+/g, " ");
             queries.push(normalized);
+            paramsLog.push(params ?? []);
             if (normalized.includes("kintsugi_create_tenant")) {
               return {
                 rows: [
@@ -374,11 +376,11 @@ describe("registration repository mapping", () => {
         return { rows: [] };
       },
     };
-    return { pool, queries };
+    return { pool, queries, paramsLog };
   }
 
   it("inserts the initial session inside the tenant/owner transaction before commit", async () => {
-    const { pool, queries } = provisioningPool();
+    const { pool, queries, paramsLog } = provisioningPool();
     const repository = createRegistrationRepository(pool);
     const outcome = await repository.createTenantWithOwner(tenantOwnerInput());
 
@@ -397,15 +399,19 @@ describe("registration repository mapping", () => {
         role: "owner",
       },
     });
+    const auditIndex = queries.findIndex((query) =>
+      query.startsWith("INSERT INTO audit_events"),
+    );
     const indexes = [
       queries.findIndex((query) => query.startsWith("BEGIN")),
       queries.findIndex((query) => query.startsWith("INSERT INTO users")),
       queries.findIndex((query) => query.startsWith("INSERT INTO sessions")),
-      queries.findIndex((query) => query.startsWith("INSERT INTO audit_events")),
+      auditIndex,
       queries.findIndex((query) => query === "COMMIT"),
     ];
     expect(indexes.every((index) => index >= 0)).toBe(true);
     expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+    expect(paramsLog[auditIndex]).toContain("workspace_registered");
     expect(queries.some((query) => query === "ROLLBACK")).toBe(false);
   });
 
@@ -511,5 +517,27 @@ describe("registration user creation", () => {
       password: PASSWORD,
     });
     expect(duplicate).toEqual({ status: "duplicate_email" });
+  });
+});
+
+describe("registration module map contract", () => {
+  it("documents the in-transaction workspace_registered audit event in AGENTS.md", () => {
+    const row = readFileSync("AGENTS.md", "utf8")
+      .split("\n")
+      .find((line) => line.startsWith("| `apps/server/src/db/` |"));
+    expect(row, "apps/server/src/db module map row").toBeDefined();
+
+    const match = /`registration-repository\.ts` \(([^)]*)\)/.exec(row ?? "");
+    expect(match, "registration-repository.ts module map entry").not.toBeNull();
+    const description = match?.[1] ?? "";
+    for (const phrase of [
+      "kintsugi_create_tenant",
+      "workspace_registered",
+      "audit event",
+      "before commit",
+      "tenant-scoped user creation",
+    ]) {
+      expect(description).toContain(phrase);
+    }
   });
 });
