@@ -17,6 +17,7 @@ RUN npm ci
 COPY . .
 RUN npm run build -w @kintsugi/shared \
  && npm run build -w @kintsugi/core \
+ && npm run build -w @kintsugi/runner \
  && npm run build -w @kintsugi/server
 
 FROM node:22.23.4-slim AS runtime
@@ -31,6 +32,7 @@ COPY runner/package.json runner/
 RUN npm ci --omit=dev --workspace @kintsugi/server
 COPY --from=builder /app/packages/shared/dist packages/shared/dist
 COPY --from=builder /app/packages/core/dist packages/core/dist
+COPY --from=builder /app/runner/dist runner/dist
 COPY --from=builder /app/apps/server/dist apps/server/dist
 COPY apps/server/migrations apps/server/migrations
 RUN mkdir -p /data/artifacts && chown -R node:node /data/artifacts

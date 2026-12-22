@@ -12,6 +12,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceAliases = new Map([
   ["@kintsugi/core", resolve(repoRoot, "packages/core/src/index.ts")],
   ["@kintsugi/shared", resolve(repoRoot, "packages/shared/src/index.ts")],
+  ["@kintsugi/runner", resolve(repoRoot, "runner/src/index.ts")],
 ]);
 
 function relativeSourceUrl(specifier, parentUrl) {

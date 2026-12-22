@@ -32,6 +32,7 @@ RUN npm ci --omit=dev --workspace @kintsugi/server --include-workspace-root
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/core/dist ./packages/core/dist
+COPY --from=builder /app/runner/dist ./runner/dist
 COPY --from=builder /app/apps/server/dist ./apps/server/dist
 COPY apps/server/migrations ./apps/server/migrations
 RUN chmod +x dist/src/cli.js dist/src/mockupstream/app.js \

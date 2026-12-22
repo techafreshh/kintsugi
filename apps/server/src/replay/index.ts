@@ -111,6 +111,10 @@ export {
   type RunnerStrategyClient,
   type RunnerStrategyOptions,
 } from "./runner-strategy.js";
+export {
+  createLocalRunnerClient,
+  type LocalRunnerClientOptions,
+} from "./local-runner-client.js";
 export { createReplayEnqueuer } from "./enqueue.js";
 export {
   checkTestRunPreflight,

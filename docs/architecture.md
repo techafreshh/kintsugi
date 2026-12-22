@@ -104,7 +104,7 @@ sent-back patch stays terminal.
 | Worker | [apps/server/src/worker/main.ts](../apps/server/src/worker/main.ts), `worker/handlers/` | Consume durable queues and run pipeline stages |
 | Web app | [apps/web/app/layout.tsx](../apps/web/app/layout.tsx), `apps/web/features/` | Static-exported UI screens; no data fetching in layouts |
 | Shared contracts | `packages/shared/`, `packages/core/` | Pure health/CSP/session/route contracts and sanitize/redact/diff/patch/tier logic |
-| Replay runner | [runner/src/main.ts](../runner/src/main.ts), `runner/` | Standalone customer-side signed-token job server and one-click CLI |
+| Replay runner | [runner/src/main.ts](../runner/src/main.ts), [runner/src/index.ts](../runner/src/index.ts), `runner/` | Standalone customer-side signed-token job server and one-click CLI; the worker imports the package barrel for its embedded loopback-only local backend when `KINTSUGI_RUNNER_URL` is blank |
 | Eval harness | `eval/`, [eval/README.md](../eval/README.md) | Golden dataset v1, WorkflowBench metrics, no live services |
 | E2E harness | [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts), `e2e/fixtures/` | Playwright vertical slice over temp Postgres, fake n8n, fake runner |
 | Deployment | [docker-compose.yml](../docker-compose.yml), `apps/server/Dockerfile`, `apps/web/Dockerfile`, `docs/adr/` | Container builds, compose profiles, backups, uptime, logs |
@@ -138,11 +138,14 @@ Node I/O.
   hashing and `prev_hash` chaining under a per-tenant advisory lock;
   `GET /api/audit/verify` recomputes the chain.
 - **Runner isolation:** Kintsugi-hosted server code never mounts a container
-  runtime socket. The customer-side `runner/` verifies short-TTL HS256 signed
-  job tokens, runs an ephemeral network-isolated n8n container when Docker is
-  available (loopback-only local fallback otherwise), routes outbound HTTP
-  through the cassette mock proxy, and records unmatched URLs as `599`
-  violations instead of live egress.
+  runtime socket. With `KINTSUGI_RUNNER_URL` blank the worker uses the
+  embedded deterministic local runner backend directly through
+  `@kintsugi/runner` (loopback cassette proxy only; the Docker backend module
+  stays lazy and unloaded). The customer-side `runner/` verifies short-TTL
+  HS256 signed job tokens, runs an ephemeral network-isolated n8n container
+  when Docker is available (loopback-only local fallback otherwise), routes
+  outbound HTTP through the cassette mock proxy, and records unmatched URLs as
+  `599` violations instead of live egress.
 
 ## Legacy v1 path
 

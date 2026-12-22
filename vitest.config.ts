@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 
 const sharedEntry = fileURLToPath(new URL("./packages/shared/src/index.ts", import.meta.url));
 const coreEntry = fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url));
+const runnerEntry = fileURLToPath(new URL("./runner/src/index.ts", import.meta.url));
 
 export default defineConfig({
   resolve: {
@@ -10,6 +11,7 @@ export default defineConfig({
     alias: [
       { find: /^@kintsugi\/shared$/, replacement: sharedEntry },
       { find: /^@kintsugi\/core$/, replacement: coreEntry },
+      { find: /^@kintsugi\/runner$/, replacement: runnerEntry },
       {
         find: /^@\/(.*)$/,
         replacement: fileURLToPath(new URL("./apps/web/$1", import.meta.url)),
