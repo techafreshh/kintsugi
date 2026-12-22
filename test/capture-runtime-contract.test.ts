@@ -1,11 +1,16 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startFakeN8n } from "../apps/server/test/reliability/support/fake-n8n.js";
+import {
+  buildReceiverEnv,
+  freePort,
+  killIfRunning,
+  sleep,
+  spawnReceiver,
+  waitForHealthy,
+} from "./support/spawned-runtime.js";
 
 /**
  * Issue #343 black-box contract: the shipped unified receiver entrypoint issues
@@ -13,101 +18,6 @@ import { startFakeN8n } from "../apps/server/test/reliability/support/fake-n8n.j
  * created:false), exposes the synthetic test-failure route, and runs the
  * capture/redaction/timeline pipeline through its embedded worker.
  */
-
-const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const LOADER_URL = pathToFileURL(resolve(REPO_ROOT, "eval/loader.mjs")).href;
-const RECEIVER_ENTRY = resolve(REPO_ROOT, "src/receiver/app.ts");
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, rejectPort) => {
-    const server = createServer();
-    server.once("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (address === null || typeof address === "string") {
-        server.close();
-        rejectPort(new Error("no tcp address"));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => (error ? rejectPort(error) : resolvePort(port)));
-    });
-  });
-}
-
-interface SpawnedReceiver {
-  child: ChildProcess;
-  logs(): string;
-  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-}
-
-function spawnReceiver(env: NodeJS.ProcessEnv): SpawnedReceiver {
-  const child = spawn(
-    process.execPath,
-    [
-      "--experimental-transform-types",
-      "--no-warnings",
-      "--import",
-      LOADER_URL,
-      RECEIVER_ENTRY,
-    ],
-    { cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const chunks: string[] = [];
-  const push = (chunk: Buffer | string): void => {
-    chunks.push(chunk.toString());
-  };
-  child.stdout?.on("data", push);
-  child.stderr?.on("data", push);
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolveExit, rejectExit) => {
-      child.once("close", (code, signal) => resolveExit({ code, signal }));
-      child.once("error", rejectExit);
-    },
-  );
-  exited.catch(() => undefined);
-  return { child, logs: () => chunks.join(""), exited };
-}
-
-async function waitForHealthy(
-  spawned: SpawnedReceiver,
-  port: number,
-  timeoutMs = 45_000,
-): Promise<void> {
-  const url = `http://127.0.0.1:${port}/healthz`;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (spawned.child.exitCode !== null || spawned.child.signalCode !== null) {
-      throw new Error(`receiver exited before becoming ready:\n${spawned.logs()}`);
-    }
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (response.status === 200 && (await response.text()) === '{"ok":true}') return;
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(100);
-  }
-  throw new Error(`timed out waiting for ${url}:\n${spawned.logs()}`);
-}
-
-async function killIfRunning(spawned: SpawnedReceiver): Promise<void> {
-  if (spawned.child.exitCode === null && spawned.child.signalCode === null) {
-    spawned.child.kill("SIGTERM");
-    const exited = await Promise.race([
-      spawned.exited.then(() => true),
-      sleep(5000).then(() => false),
-    ]);
-    if (!exited && spawned.child.exitCode === null && spawned.child.signalCode === null) {
-      spawned.child.kill("SIGKILL");
-      await spawned.exited.catch(() => undefined);
-    }
-  }
-}
 
 async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
@@ -152,45 +62,20 @@ describe("signed capture intake and synthetic test failure on the unified runtim
     const webRoot = mkdtempSync(join(tmpdir(), "kintsugi-capture-contract-web-"));
     const apiKey = ["capture-runtime", "-n8n-", "api-key"].join("");
     const fakeN8n = await startFakeN8n({ apiKey });
-    const spawned = spawnReceiver({
-      ...process.env,
-      PORT: String(port),
-      KINTSUGI_PORT: "",
-      KINTSUGI_DB_PATH: ":memory:",
-      KINTSUGI_EMBEDDED_POSTGRES: "1",
-      KINTSUGI_PG_DATA_DIR: "",
-      KINTSUGI_SEED_DEMO: "0",
-      KINTSUGI_HOOK_MAX_BYTES: "1024",
-      KINTSUGI_HOOK_RATE_LIMIT: "100",
-      KINTSUGI_HOOK_RATE_WINDOW_MS: "60000",
-      DATABASE_URL: "",
-      POSTGRES_HOST: "127.0.0.1",
-      POSTGRES_PORT: String(pgPort),
-      POSTGRES_USER: "kintsugi",
-      POSTGRES_PASSWORD: "",
-      POSTGRES_DB: "kintsugi",
-      KINTSUGI_ARTIFACTS_DIR: artifactsDir,
-      KINTSUGI_WEB_ROOT: webRoot,
-      KINTSUGI_ENCRYPTION_KEY: "",
-      KINTSUGI_ENCRYPTION_KEY_ID: "",
-      KINTSUGI_MOCK_LLM: "",
-      KINTSUGI_MOCK_LLM_SCENARIO: "",
-      MOCK_LLM_SCENARIO: "",
-      MOCK_LLM_RESPONSE: "",
-      LLM_PROVIDER: "",
-      OPENROUTER_API_KEY: "",
-      OPENROUTER_BASE_URL: "",
-      DEEPSEEK_API_KEY: "",
-      DEEPSEEK_BASE_URL: "",
-      TINYFISH_API_KEY: "",
-      TINYFISH_API_BASE_URL: "",
-      N8N_BASE_URL: "",
-      N8N_API_KEY: "",
-      KINTSUGI_RUNNER_URL: "",
-      KINTSUGI_RUNNER_TOKEN_SECRET: "",
-      DASHBOARD_TOKEN: "",
-      KINTSUGI_PUBLIC_URL: "",
-    });
+    const spawned = spawnReceiver(
+      buildReceiverEnv({
+        port,
+        pgPort,
+        artifactsDir,
+        webRoot,
+        overrides: {
+          KINTSUGI_SEED_DEMO: "0",
+          KINTSUGI_HOOK_MAX_BYTES: "1024",
+          KINTSUGI_HOOK_RATE_LIMIT: "100",
+          KINTSUGI_HOOK_RATE_WINDOW_MS: "60000",
+        },
+      }),
+    );
     const base = `http://127.0.0.1:${port}`;
     try {
       await waitForHealthy(spawned, port);

@@ -4,11 +4,11 @@ import {
   createServer as createHttpServer,
   type IncomingHttpHeaders,
 } from "node:http";
-import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { freePort } from "./support/spawned-runtime.js";
 import {
   API_CONTENT_SECURITY_POLICY,
   CONTENT_SECURITY_POLICY_HEADER,
@@ -67,21 +67,6 @@ afterEach(async () => {
     await fakeApis.pop()?.close();
   }
 });
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createNetServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close(() => reject(new Error("no tcp address")));
-        return;
-      }
-      probe.close(() => resolve(address.port));
-    });
-  });
-}
 
 function waitForListen(child: ChildProcess, needle: string): Promise<void> {
   return new Promise((resolve, reject) => {

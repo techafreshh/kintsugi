@@ -1,10 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../apps/server/src/app.js";
@@ -35,6 +32,14 @@ import { createFailuresRepository } from "../apps/server/src/db/repositories/fai
 import { findTenantBySlug } from "../apps/server/src/db/tenant.js";
 import { createFailureService } from "../apps/server/src/failures/index.js";
 import type { InstanceService } from "../apps/server/src/instances/service.js";
+import {
+  API_ENTRY,
+  freePort,
+  killIfRunning,
+  spawnRuntimeEntry,
+  stopWithSignal,
+  waitForHealthy,
+} from "./support/spawned-runtime.js";
 
 /**
  * Live demo seeder/API contract (issue #109): idempotent real Postgres upserts
@@ -61,138 +66,6 @@ const describeLive = liveDatabaseAvailable ? describe : describe.skip;
 
 const artifactsRoot = mkdtempSync(join(tmpdir(), "kintsugi-demo-live-"));
 const TOKEN_DEMO = "demo-live-session-token";
-const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const LOADER_URL = pathToFileURL(resolve(REPO_ROOT, "eval/loader.mjs")).href;
-const API_ENTRY = resolve(REPO_ROOT, "apps/server/src/main.ts");
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, rejectPort) => {
-    const server = createServer();
-    server.once("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (address === null || typeof address === "string") {
-        server.close();
-        rejectPort(new Error("no tcp address"));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => (error ? rejectPort(error) : resolvePort(port)));
-    });
-  });
-}
-
-interface SpawnedApi {
-  child: ChildProcess;
-  logs(): string;
-  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-}
-
-function spawnApi(env: NodeJS.ProcessEnv): SpawnedApi {
-  const child = spawn(
-    process.execPath,
-    [
-      "--experimental-transform-types",
-      "--no-warnings",
-      "--import",
-      LOADER_URL,
-      API_ENTRY,
-    ],
-    { cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const chunks: string[] = [];
-  const push = (chunk: Buffer | string): void => {
-    chunks.push(chunk.toString());
-  };
-  child.stdout?.on("data", push);
-  child.stderr?.on("data", push);
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolveExit, rejectExit) => {
-      child.once("close", (code, signal) => resolveExit({ code, signal }));
-      child.once("error", rejectExit);
-    },
-  );
-  exited.catch(() => undefined);
-  return { child, logs: () => chunks.join(""), exited };
-}
-
-async function waitForHealthy(
-  spawned: SpawnedApi,
-  port: number,
-  timeoutMs = 15_000,
-): Promise<void> {
-  const url = `http://127.0.0.1:${port}/healthz`;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (spawned.child.exitCode !== null || spawned.child.signalCode !== null) {
-      throw new Error(`api exited before becoming ready:\n${spawned.logs()}`);
-    }
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (response.status === 200 && (await response.text()) === '{"ok":true}') {
-        return;
-      }
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(50);
-  }
-  throw new Error(`timed out waiting for ${url}:\n${spawned.logs()}`);
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  message: string,
-): Promise<T> {
-  return new Promise<T>((resolveResult, rejectResult) => {
-    const timer = setTimeout(() => rejectResult(new Error(message)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolveResult(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        rejectResult(error);
-      },
-    );
-  });
-}
-
-async function stopWithSignal(
-  spawned: SpawnedApi,
-  signal: NodeJS.Signals,
-  budgetMs: number,
-): Promise<{ code: number | null; signal: NodeJS.Signals | null; logs: string }> {
-  spawned.child.kill(signal);
-  try {
-    const exit = await withTimeout(
-      spawned.exited,
-      budgetMs,
-      `api did not exit within ${budgetMs}ms`,
-    );
-    return { ...exit, logs: spawned.logs() };
-  } catch (error) {
-    if (spawned.child.exitCode === null && spawned.child.signalCode === null) {
-      spawned.child.kill("SIGKILL");
-      await spawned.exited.catch(() => undefined);
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`${message}\n${spawned.logs()}`);
-  }
-}
-
-async function killIfRunning(spawned: SpawnedApi): Promise<void> {
-  if (spawned.child.exitCode === null && spawned.child.signalCode === null) {
-    spawned.child.kill("SIGKILL");
-    await spawned.exited.catch(() => undefined);
-  }
-}
 
 afterAll(() => {
   rmSync(artifactsRoot, { recursive: true, force: true });
@@ -457,7 +330,7 @@ describeLive("demo seeder and public API against live Postgres", () => {
 
     const port = await freePort();
     const apiArtifactsDir = mkdtempSync(join(tmpdir(), "kintsugi-demo-live-api-"));
-    const spawned = spawnApi({
+    const spawned = spawnRuntimeEntry(API_ENTRY, {
       ...process.env,
       PORT: String(port),
       DATABASE_URL: testUrlText,
@@ -485,7 +358,7 @@ describeLive("demo seeder and public API against live Postgres", () => {
     });
     const base = `http://127.0.0.1:${port}`;
     try {
-      await waitForHealthy(spawned, port);
+      await waitForHealthy(spawned, port, 15_000);
 
       const overviewResponse = await fetch(`${base}/api/demo`);
       expect(overviewResponse.status).toBe(200);

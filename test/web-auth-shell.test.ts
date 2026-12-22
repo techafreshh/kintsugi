@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
+import { freePort } from "./support/spawned-runtime.js";
 import {
   SESSION_COOKIE_NAME,
   SESSION_HINT_COOKIE_NAME,
@@ -76,21 +76,6 @@ function makeExportFixture(): string {
   );
   writeFileSync(join(dir, "healthz"), '{"ok":true}');
   return dir;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close(() => reject(new Error("no tcp address")));
-        return;
-      }
-      probe.close(() => resolve(address.port));
-    });
-  });
 }
 
 function waitForListen(child: ChildProcess, needle: string): Promise<void> {
