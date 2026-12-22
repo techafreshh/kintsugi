@@ -329,6 +329,8 @@ describe("approval review static contracts", () => {
     expect(review).not.toContain("riskBadgeVariant");
     const row = read(`${approvalsDir}/approval-row.tsx`);
     expect(row).toContain("<ApprovalReview");
+    expect(row).toContain("selected?: boolean");
+    expect(row).toContain('data-state={selected ? "selected" : undefined}');
     const parse = read(`${approvalsDir}/parse.ts`);
     expect(parse).toContain("parseDiagnosis");
     expect(parse).toContain("parseReplay");
@@ -336,11 +338,16 @@ describe("approval review static contracts", () => {
     expect(parse).toContain("parsePatchOp");
     expect(parse).not.toContain("function parseDiff(");
     const page = read(`${approvalsDir}/approvals-page.tsx`);
+    expect(page).toContain("useSearchParams");
+    expect(page).toContain("Suspense");
+    expect(page).toContain("<ApprovalsLoadingState />");
     expect(page).toContain("parseSelectedPatchId");
     expect(page).toContain("filterApprovalQueueByPatch");
-    expect(page).toContain("window.location.search");
     expect(page).toContain("Show all patches");
     expect(page).toContain("APPROVALS_PATH");
+    expect(page).toContain("is not in the current queue");
+    expect(page).not.toContain("window.location.search");
+    expect(page).not.toContain("popstate");
   });
 
   it("extracts shared failure detail parsers, diff body, and review link", () => {
@@ -382,5 +389,14 @@ describe("approval review static contracts", () => {
     expect(agents).toContain("review-actions.ts");
     expect(agents).toContain("patch-diff.tsx");
     expect(agents).toContain("parse-diagnosis.ts");
+  });
+
+  it("records the issue #428 deep-link selection contracts", () => {
+    const ledger = read("docs/UI_LIBRARY.md");
+    expect(ledger).toContain("issue #428");
+    expect(ledger).toContain("selected-row");
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("useSearchParams");
+    expect(agents).toContain("missing-patch notices");
   });
 });

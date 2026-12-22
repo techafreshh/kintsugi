@@ -107,6 +107,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `DemoPublicShell` header so `/demo` carries the exact Sign in, Demo,
     Benchmark, Docs public nav; no new installs, registry components, or token
     changes.
+  - issue #428: reused the existing `card`, `badge`, `button`, and `Link`
+    patterns for approvals `?patch=` deep-link selection, matched and
+    missing-patch notices, and the selected-row border/accent state via
+    existing tokens and `cn()`; no new installs, registry components, or token
+    changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

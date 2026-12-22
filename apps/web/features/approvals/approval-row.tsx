@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { formatTimestamp } from "@/features/failures/format";
 import { failureDetailPath } from "@/features/failures/list/paths";
+import { cn } from "@/lib/utils";
 import { ApprovalDiffSummary } from "./approval-diff-summary";
 import { ApprovalReview } from "./approval-review";
 import {
@@ -42,6 +43,8 @@ export interface ApprovalRowProps {
   /** Disables every row action while any mutation is in flight. */
   anyPending: boolean;
   feedback: ApprovalRowFeedback | null;
+  /** Highlights the row targeted by the `?patch=` deep link. */
+  selected?: boolean;
   onRequestAction: (item: ApprovalQueueItem, action: ApprovalAction) => void;
 }
 
@@ -68,13 +71,18 @@ export function ApprovalRow({
   pendingAction,
   anyPending,
   feedback,
+  selected = false,
   onRequestAction,
 }: ApprovalRowProps): React.ReactElement {
   const actions = availableActionsForStatus(item.status);
   const replay = approvalReplaySummary(item);
 
   return (
-    <Card className="min-w-0" aria-busy={pendingAction !== null ? true : undefined}>
+    <Card
+      className={cn("min-w-0", selected && "border-primary/60 bg-accent/20")}
+      data-state={selected ? "selected" : undefined}
+      aria-busy={pendingAction !== null ? true : undefined}
+    >
       <CardHeader className="gap-2 border-b border-border">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge
