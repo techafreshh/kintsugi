@@ -39,10 +39,18 @@ export {
   type HookRateLimiterOptions,
 } from "./rate-limit.js";
 export {
+  buildTestFailureExecution,
   buildTestFailurePayload,
-  createTestFailureService,
+  buildTestFailureWorkflow,
+  resolveSyntheticTestFailure,
+  TEST_FAILURE_EXECUTION_PREFIX,
+  TEST_FAILURE_MARKER_KEY,
   TEST_FAILURE_MESSAGE,
   TEST_FAILURE_WORKFLOW_ID,
+  type SyntheticTestFailure,
+} from "./test-failure-payload.js";
+export {
+  createTestFailureService,
   type TestFailureInstance,
   type TestFailureInstanceResolver,
   type TestFailureInstanceSource,

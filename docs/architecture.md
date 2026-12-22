@@ -49,11 +49,13 @@ module ownership.
 
 How it works: an n8n Error Trigger posts a failed execution to the signed hook
 or an operator onboards an instance and sends a test failure. The API claims an
-idempotent failure row and enqueues a durable `capture` job. The worker fetches
-execution and workflow data through the tenant's decrypted n8n credentials,
-redacts and sanitizes everything, stores deterministic artifacts, diagnoses
-with deterministic rules first (LLM port only when rules are inconclusive),
-plans a minimal allowlisted patch, and runs the replay strategy. The capture
+idempotent failure row and enqueues a durable `capture` job. For real hook
+failures the worker fetches execution and workflow data through the tenant's
+decrypted n8n credentials; synthetic test failures are captured offline from
+their embedded marked workflow and failed execution fixture with no n8n fetch.
+Capture redacts and sanitizes everything, stores deterministic artifacts,
+diagnoses with deterministic rules first (LLM port only when rules are
+inconclusive), plans a minimal allowlisted patch, and runs the replay strategy. The capture
 job chains into patch planning, so a non-refused conclusive diagnosis advances
 through `patching` to `patched`, while a refused diagnosis remains `diagnosed`
 with `patch_refusal_reason` and no patch row. A passing replay unlocks

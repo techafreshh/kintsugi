@@ -13,6 +13,7 @@ import type {
 import {
   buildTestFailurePayload,
   createTestFailureService,
+  TEST_FAILURE_MARKER_KEY,
   TEST_FAILURE_MESSAGE,
   TEST_FAILURE_WORKFLOW_ID,
   type CaptureArtifactInput,
@@ -134,12 +135,13 @@ function makeDomain(instance: TestFailureInstance | null = {
 }
 
 describe("buildTestFailurePayload", () => {
-  it("builds an Error Trigger payload carrying the unique execution id", () => {
+  it("builds a marked Error Trigger payload with an embedded workflow and failed HTTP 429 execution", () => {
     const payload = buildTestFailurePayload(
       "kintsugi-test-abc",
       new Date("2026-04-01T10:00:00.000Z"),
     );
     expect(payload).toMatchObject({
+      [TEST_FAILURE_MARKER_KEY]: true,
       execution_id: "kintsugi-test-abc",
       workflow_id: TEST_FAILURE_WORKFLOW_ID,
       error_message: TEST_FAILURE_MESSAGE,
@@ -147,9 +149,34 @@ describe("buildTestFailurePayload", () => {
         id: "kintsugi-test-abc",
         workflowId: TEST_FAILURE_WORKFLOW_ID,
         error: { message: TEST_FAILURE_MESSAGE },
+        status: "error",
+        mode: "trigger",
+        finished: true,
+        startedAt: "2026-04-01T10:00:00.000Z",
         stoppedAt: "2026-04-01T10:00:00.000Z",
       },
+      workflow: {
+        id: TEST_FAILURE_WORKFLOW_ID,
+        nodes: [
+          { name: "Kintsugi Test Trigger", type: "n8n-nodes-base.manualTrigger" },
+          { name: "HTTP Request", type: "n8n-nodes-base.httpRequest" },
+        ],
+      },
       triggered_at: "2026-04-01T10:00:00.000Z",
+    });
+    const execution = payload.execution as Record<string, unknown>;
+    const resultData = (execution.data as Record<string, unknown>)
+      .resultData as Record<string, unknown>;
+    const runData = resultData.runData as Record<string, unknown[]>;
+    const httpEntry = runData["HTTP Request"]?.[0] as Record<string, unknown>;
+    expect(httpEntry.error).toEqual({
+      message: "Request failed with status code 429",
+    });
+    const httpMain = (httpEntry.data as Record<string, unknown>).main as unknown[][];
+    expect((httpMain[0]?.[0] as Record<string, unknown>).json).toEqual({
+      statusCode: 429,
+      error: "Too Many Requests",
+      message: "Rate limit exceeded",
     });
   });
 });
@@ -172,9 +199,13 @@ describe("createTestFailureService", () => {
       workflowId: TEST_FAILURE_WORKFLOW_ID,
       errorMessage: TEST_FAILURE_MESSAGE,
     });
-    expect((claim.payload as Record<string, unknown>).execution_id).toBe(
-      `kintsugi-test-${EXEC_ID}`,
-    );
+    expect(claim.payload).toMatchObject({
+      [TEST_FAILURE_MARKER_KEY]: true,
+      execution_id: `kintsugi-test-${EXEC_ID}`,
+      workflow_id: TEST_FAILURE_WORKFLOW_ID,
+      execution: { id: `kintsugi-test-${EXEC_ID}`, status: "error" },
+      workflow: { id: TEST_FAILURE_WORKFLOW_ID },
+    });
 
     expect(artifacts.stored).toHaveLength(1);
     expect(artifacts.stored[0]).toMatchObject({
@@ -183,8 +214,11 @@ describe("createTestFailureService", () => {
       contentType: "application/json",
     });
     expect(JSON.parse(artifacts.stored[0].data)).toMatchObject({
+      [TEST_FAILURE_MARKER_KEY]: true,
       execution_id: `kintsugi-test-${EXEC_ID}`,
       error_message: TEST_FAILURE_MESSAGE,
+      workflow: { id: TEST_FAILURE_WORKFLOW_ID },
+      execution: { id: `kintsugi-test-${EXEC_ID}`, status: "error" },
     });
 
     expect(enqueuer.jobs).toEqual([
@@ -449,6 +483,11 @@ describe("POST /api/instances/:id/test-failure", () => {
       executionId: `kintsugi-test-${EXEC_ID}`,
     });
     expect(artifacts.stored).toHaveLength(1);
+    expect(JSON.parse(artifacts.stored[0].data)).toMatchObject({
+      [TEST_FAILURE_MARKER_KEY]: true,
+      workflow: { id: TEST_FAILURE_WORKFLOW_ID },
+      execution: { status: "error" },
+    });
     expect(enqueuer.jobs).toHaveLength(1);
   });
 
