@@ -155,7 +155,7 @@ export interface FailureDetailData extends FailureRecord {
 }
 
 export interface FailureListFilters {
-  status: string | null;
+  statuses: readonly FailureStatus[] | null;
   instanceId: string | null;
   workflowId: string | null;
   from: string | null;

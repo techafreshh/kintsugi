@@ -36,6 +36,8 @@ const FAILURE_TENANT_B = "77777777-7777-4777-8777-777777777777";
 const FAILURE_REPLAY_FAILED = "12121212-1212-4121-8121-121212121212";
 const FAILURE_PATCHED = "13131313-1313-4131-8131-131313131313";
 const FAILURE_VERIFYING = "14141414-1414-4144-8144-141414141414";
+const FAILURE_REJECTED = "15151515-1515-4151-8151-151515151515";
+const FAILURE_FAILED = "16161616-1616-4161-8161-161616161616";
 const DIAGNOSIS_ID = "88888888-8888-4888-8888-888888888888";
 const PATCH_ID = "99999999-9999-4999-8999-999999999999";
 const REPLAY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -114,7 +116,11 @@ class MemoryFailureRepository implements FailureRepository {
   async list(tenantId: string, filters: FailureListFilters): Promise<FailureListRow[]> {
     return [...this.records.values()]
       .filter((record) => record.tenantId === tenantId)
-      .filter((record) => filters.status === null || record.status === filters.status)
+      .filter(
+        (record) =>
+          filters.statuses === null ||
+          filters.statuses.some((status) => status === record.status),
+      )
       .filter(
         (record) => filters.instanceId === null || record.instanceId === filters.instanceId,
       )
@@ -400,6 +406,42 @@ describe("failure list routes", () => {
     });
     expect(invalidInstance.status).toBe(200);
     expect(await invalidInstance.json()).toEqual({ failures: [] });
+  });
+
+  it("matches collapsed PRD status filters across persisted statuses", async () => {
+    const { app, repository, headersA } = makeHarness();
+    repository.add(
+      failureRecord({ id: FAILURE_DISMISSED, status: "dismissed" }),
+    );
+    repository.add(
+      failureRecord({ id: FAILURE_REJECTED, status: "rejected" }),
+    );
+    repository.add(
+      failureRecord({ id: FAILURE_REPLAY_FAILED, status: "replay_failed" }),
+    );
+    repository.add(failureRecord({ id: FAILURE_FAILED, status: "failed" }));
+
+    const idsFor = async (status: string): Promise<string[]> => {
+      const response = await app.request(`/api/failures?status=${status}`, {
+        headers: headersA,
+      });
+      expect(response.status, status).toBe(200);
+      const body = (await response.json()) as {
+        failures: Array<Record<string, unknown>>;
+      };
+      return body.failures.map((failure) => String(failure.id));
+    };
+
+    expect(await idsFor("dismissed")).toEqual([
+      FAILURE_DISMISSED,
+      FAILURE_REJECTED,
+    ]);
+    expect(await idsFor("rejected")).toEqual([FAILURE_REJECTED]);
+    expect(await idsFor("replay_failed")).toEqual([
+      FAILURE_REPLAY_FAILED,
+      FAILURE_FAILED,
+    ]);
+    expect(await idsFor("failed")).toEqual([FAILURE_FAILED]);
   });
 });
 

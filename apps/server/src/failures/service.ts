@@ -22,6 +22,7 @@ import {
   type FailureMutationOutcome,
   type FailureRepository,
   type FailureService,
+  type FailureStatus,
   type StatusTransitionResult,
 } from "./types.js";
 
@@ -102,12 +103,12 @@ type ListQueryNormalization =
 function normalizeListQuery(
   query: Record<string, string | undefined>,
 ): ListQueryNormalization {
-  let status: string | null = null;
+  let statuses: FailureStatus[] | null = null;
   const rawStatus = firstQueryValue(query, ["status"]);
   if (rawStatus !== null) {
     const normalized = normalizeListStatusFilter(rawStatus);
     if (normalized === null) return { ok: true, empty: true };
-    status = normalized;
+    statuses = normalized;
   }
 
   let instanceId: string | null = null;
@@ -135,7 +136,7 @@ function normalizeListQuery(
   return {
     ok: true,
     empty: false,
-    filters: { status, instanceId, workflowId, from, to },
+    filters: { statuses, instanceId, workflowId, from, to },
   };
 }
 

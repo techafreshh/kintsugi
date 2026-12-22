@@ -108,30 +108,39 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
 }
 
-const PERSISTED_LIST_STATUS: Readonly<Record<string, FailureStatus>> = {
-  new: "new",
-  diagnosing: "diagnosing",
-  diagnosed: "diagnosed",
-  patch_ready: "patched",
-  replaying: "verifying",
-  replay_failed: "replay_failed",
-  awaiting_approval: "awaiting_approval",
-  published: "published",
-  verified: "verified",
-  rolled_back: "rolled_back",
-  dismissed: "dismissed",
+const PERSISTED_STATUS_GROUPS: Readonly<
+  Record<string, readonly FailureStatus[]>
+> = {
+  new: ["new", "received"],
+  diagnosing: ["diagnosing"],
+  diagnosed: ["diagnosed"],
+  patch_ready: ["patched", "patching"],
+  replaying: ["verifying"],
+  replay_failed: ["replay_failed", "failed"],
+  awaiting_approval: ["awaiting_approval", "flagged"],
+  published: ["published", "promoted"],
+  verified: ["verified"],
+  rolled_back: ["rolled_back", "reverted"],
+  dismissed: ["dismissed", "rejected"],
 };
 
 /**
  * Maps a list query status token (PRD pill vocabulary or legacy alias) onto
- * the persisted failure status used by repository filters; returns null when
- * no persisted failure status exists for the token.
+ * every persisted failure status it represents. PRD pills match their full
+ * persisted group; raw persisted tokens that differ from the pill keep their
+ * exact-match legacy behavior. Returns null when no persisted status exists.
  */
-export function normalizeListStatusFilter(value: unknown): FailureStatus | null {
+export function normalizeListStatusFilter(
+  value: unknown,
+): FailureStatus[] | null {
   if (typeof value !== "string") return null;
-  const key = normalizeFailureStatus(value);
-  if (key === "") return null;
-  return PERSISTED_LIST_STATUS[key] ?? null;
+  const pill = normalizeFailureStatus(value);
+  if (pill === "") return null;
+  const group = PERSISTED_STATUS_GROUPS[pill];
+  if (group === undefined) return null;
+  const direct = normalizeStatus(value);
+  if (direct !== null && direct !== pill) return [direct];
+  return [...group];
 }
 
 /** Normalizes stage names; the API/user dismissal owner accepts `user` too. */

@@ -254,7 +254,9 @@ function buildListWhere(filters: FailureListFilters): {
     params.push(value);
     clauses.push(template.replace("?", `$${params.length}`));
   };
-  if (filters.status !== null) add("f.status = ?", filters.status);
+  if (filters.statuses !== null) {
+    add("f.status = ANY(?::text[])", filters.statuses);
+  }
   if (filters.instanceId !== null) {
     if (!isFailureId(filters.instanceId)) return null;
     add("f.instance_id = ?::uuid", filters.instanceId);
