@@ -303,6 +303,22 @@ describeLive("approval/publish/verify against live Postgres", () => {
       ],
     });
     expect(initial?.status).toBe("patch_ready");
+    const initialVerify = await verify.findContext(tenantA, PATCH_A);
+    expect(initialVerify).toMatchObject({
+      id: PATCH_A,
+      failureId: FAILURE_A,
+      status: "patch_ready",
+      failureStatus: "patched",
+    });
+    const initialByFailure = await verify.findLatestForFailure(
+      tenantA,
+      FAILURE_A,
+    );
+    expect(initialByFailure).toMatchObject({
+      id: PATCH_A,
+      failureId: FAILURE_A,
+      status: "patch_ready",
+    });
     const queueA = await approvals.listQueue(tenantA);
     expect(queueA[0]?.diagnosis?.failureClass).toBe("rate_limit");
     expect(queueA[0]?.latestReplay?.assertions).toEqual([REPLAY_ASSERTION]);
@@ -334,6 +350,19 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(recorded.context.snapshotVersionId).toBe("v1");
     expect(recorded.context.approvalId).not.toBeNull();
     expect(recorded.context.approvalStatus).toBe("pending");
+    expect(verify.findContextByApprovalId).toBeDefined();
+    if (verify.findContextByApprovalId === undefined) return;
+    if (recorded.context.approvalId === null) return;
+    const initialByApproval = await verify.findContextByApprovalId(
+      tenantA,
+      recorded.context.approvalId,
+    );
+    expect(initialByApproval).toMatchObject({
+      id: PATCH_A,
+      failureId: FAILURE_A,
+      status: "patch_ready",
+      failureStatus: "patched",
+    });
     const approvalAfterSnapshot = await tenantScope(applicationPool!, tenantA).run(
       async (client) => {
         const result = await client.query(
@@ -437,6 +466,23 @@ describeLive("approval/publish/verify against live Postgres", () => {
     expect(verified.context.verifiedExecutionId).toBe("exec-new");
     expect(verified.context.mttrMs).toBe(4_320_000);
     expect(verified.context.verifiedAt).toBe(VERIFIED_AT);
+    const verifiedVerifyContext = await verify.findContext(tenantA, PATCH_A);
+    expect(verifiedVerifyContext).toMatchObject({
+      id: PATCH_A,
+      failureId: FAILURE_A,
+      status: "verified",
+      failureStatus: "verified",
+      verifiedExecutionId: "exec-new",
+    });
+    const verifiedByFailure = await verify.findLatestForFailure(
+      tenantA,
+      FAILURE_A,
+    );
+    expect(verifiedByFailure).toMatchObject({
+      id: PATCH_A,
+      failureId: FAILURE_A,
+      status: "verified",
+    });
 
     const verifiedContext = await approvals.findPatchContext(tenantA, PATCH_A);
     expect(verifiedContext?.status).toBe("verified");

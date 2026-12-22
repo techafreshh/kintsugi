@@ -1,7 +1,9 @@
 /**
  * Shared patch/approval/verification context SQL and row mapping (issue
- * #101): one tenant-scoped projection joining patches, failures, the latest
- * approval row, and the latest replay summary. Repositories own writes.
+ * #101): one tenant-scoped scalar projection joining patches, failures, and
+ * the latest approval row, with a review-only extension for latest diagnosis
+ * and replay JSON. Verification reads use the narrow projection so polling
+ * never materializes diagnosis/replay JSON. Repositories own writes.
  */
 import type { ApprovalPatchContext } from "../approvals/types.js";
 import type { FailureDiagnosis } from "../failures/types.js";
@@ -12,8 +14,8 @@ import { mapReplayRow } from "./replay-mappers.js";
 
 type UnknownRecord = Record<string, unknown>;
 
-export const PATCH_CONTEXT_SELECT = `
-SELECT p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
+const PATCH_CONTEXT_COLUMNS = `
+       p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
        p.patch, p.risk_level,
        p.snapshot_artifact_key, p.snapshot_version_id,
        p.published_version_id, p.published_at, p.rolled_back_at,
@@ -25,9 +27,9 @@ SELECT p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
        f.payload_object_key, f.execution_object_key, f.workflow_object_key,
        f.created_at AS failure_created_at,
        a.id AS approval_id, a.status AS approval_status,
-       a.decided_by AS approval_decided_by, a.decided_at AS approval_decided_at,
-       dg.diagnosis_row AS diagnosis_row,
-       rp.replay_row AS replay_row
+       a.decided_by AS approval_decided_by, a.decided_at AS approval_decided_at`;
+
+const PATCH_CONTEXT_FROM = `
   FROM patches p
   LEFT JOIN failures f ON f.id = p.failure_id
   LEFT JOIN LATERAL (
@@ -39,7 +41,15 @@ SELECT p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
      ORDER BY CASE WHEN patch_id = p.id THEN 0 ELSE 1 END,
               created_at DESC, id DESC
      LIMIT 1
-  ) a ON true
+  ) a ON true`;
+
+export const VERIFY_CONTEXT_SELECT = `
+SELECT${PATCH_CONTEXT_COLUMNS}${PATCH_CONTEXT_FROM}`;
+
+export const PATCH_CONTEXT_SELECT = `
+SELECT${PATCH_CONTEXT_COLUMNS},
+       dg.diagnosis_row AS diagnosis_row,
+       rp.replay_row AS replay_row${PATCH_CONTEXT_FROM}
   LEFT JOIN LATERAL (
     SELECT to_jsonb(d) AS diagnosis_row
       FROM diagnoses d
