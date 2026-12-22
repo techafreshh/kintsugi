@@ -84,7 +84,10 @@ const ROUTE_READINESS: Record<string, RouteReadiness> = {
   },
   "/reports": { headings: ["Reports", "Top recurring workflows"] },
   "/app/reports": { headings: ["Reports", "Top recurring workflows"] },
-  "/settings": { headings: ["Settings", "Workspace"] },
+  "/settings": {
+    headings: ["Settings", "Workspace"],
+    text: ["Human approval is the only write gate."],
+  },
 };
 
 export interface GuardedRouteCapture {

@@ -103,7 +103,7 @@ export function SettingsPage(): React.ReactElement {
         </h1>
         <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
           Workspace identity, instance token policy, notification channels,
-          effective server limits, and the deterministic repair tiers for this
+          effective server limits, and the approval-only repair policy for this
           deployment.
         </p>
       </header>
