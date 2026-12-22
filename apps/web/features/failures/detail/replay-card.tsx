@@ -28,6 +28,7 @@ import {
   isTerminalReplayOutcome,
   outcomeBadgeVariant,
   outcomeLabel,
+  replayCountLabel,
   showReplayStatusBadge,
 } from "./format";
 import type { FailureDetailReplay } from "./types";
@@ -53,7 +54,7 @@ export function ReplayCard({
             Replay report
           </CardTitle>
           <Badge variant="outline" size="sm" className="font-mono tabular-nums">
-            {replays.length} replays
+            {replayCountLabel(replays.length)}
           </Badge>
         </div>
         <CardDescription className="text-pretty">

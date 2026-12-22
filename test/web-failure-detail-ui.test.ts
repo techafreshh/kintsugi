@@ -145,6 +145,8 @@ describe("failure detail route and UI contracts", () => {
     expect(replay).toContain("No replay has been recorded");
     expect(replay).toContain("showReplayStatusBadge");
     expect(replay).toContain("isTerminalReplayOutcome");
+    expect(replay).toContain("replayCountLabel");
+    expect(replay).not.toContain("replays.length} replays");
     expect(replay).toContain("Assertions stay pending");
     expect(replay).toContain('variant="secondary"');
     expect(replay).toContain("pending");

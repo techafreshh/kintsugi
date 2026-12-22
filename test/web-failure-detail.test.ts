@@ -11,6 +11,7 @@ import {
   isTerminalReplayOutcome,
   outcomeBadgeVariant,
   outcomeLabel,
+  replayCountLabel,
   riskBadgeVariant,
   riskLabel,
   showReplayStatusBadge,
@@ -563,6 +564,9 @@ describe("detail presentation format helpers", () => {
     expect(assertionBadgeVariant(false)).toBe("error");
     expect(assertionResultLabel(true)).toBe("passed");
     expect(assertionResultLabel(false)).toBe("failed");
+    expect(replayCountLabel(0)).toBe("0 replays");
+    expect(replayCountLabel(1)).toBe("1 replay");
+    expect(replayCountLabel(2)).toBe("2 replays");
     expect(isTerminalReplayOutcome("passed")).toBe(true);
     expect(isTerminalReplayOutcome("failed")).toBe(true);
     expect(isTerminalReplayOutcome("error")).toBe(true);
