@@ -74,6 +74,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     primitives for the failure detail replay queue control (`runner`/`test-run`
     strategy picker, queue action, and success/error feedback); no new
     installs, registry components, or token changes.
+  - issue #351: reused the existing `card`, `badge`, `button`, `alert`, and
+    `skeleton` primitives for the authenticated `/settings` workspace
+    configuration screen (workspace identity/sign out, instances and tokens,
+    notification channels, read-only server limits, repair policy); no new
+    installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

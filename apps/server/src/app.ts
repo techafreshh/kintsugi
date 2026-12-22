@@ -18,6 +18,7 @@ import { registerMetrics } from "./api/metrics.js";
 import { registerPatchRoutes } from "./api/patches.js";
 import { registerReplayRoutes } from "./api/replays.js";
 import { registerReportRoutes } from "./api/reports.js";
+import { registerSettingsRoutes } from "./api/settings.js";
 import { registerVerifyProdRoutes } from "./api/verify-prod.js";
 import type { AppEnv } from "./api/types.js";
 import {
@@ -85,6 +86,10 @@ import {
 } from "./replay/index.js";
 import { createReportsService, type ReportsService } from "./reports/index.js";
 import {
+  createSettingsService,
+  type SettingsService,
+} from "./settings/index.js";
+import {
   loadEncryptionConfig,
   type EncryptionConfig,
 } from "./security/crypto.js";
@@ -120,6 +125,7 @@ export interface CreateAppOptions {
   audit?: AuditService;
   demo?: DemoService;
   reports?: ReportsService;
+  settings?: SettingsService;
   metrics?: MetricsRegistry;
   publicUrl?: string | null;
 }
@@ -336,6 +342,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const audit = options.audit ?? createDefaultAuditService();
   const demo = options.demo ?? createDefaultDemoService(failures);
   const reports = options.reports ?? createDefaultReportsService();
+  const settings = options.settings ?? createSettingsService();
   const metrics = options.metrics ?? createMetricsRegistry();
   const publicUrl =
     options.publicUrl === undefined
@@ -368,6 +375,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerAuditRoutes(app, audit);
   registerDemoRoutes(app, demo);
   registerReportRoutes(app, reports);
+  registerSettingsRoutes(app, settings);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((_err, c) => {
