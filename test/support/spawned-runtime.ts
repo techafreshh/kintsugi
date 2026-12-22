@@ -1,10 +1,14 @@
 /**
  * Shared source-entry runtime harness for root black-box suites: spawns the
- * receiver/API TypeScript entrypoints through `eval/loader.mjs`, builds the
- * embedded-Postgres receiver boot env, polls `/healthz`, and supervises
- * graceful or forced shutdown.
+ * receiver/API TypeScript entrypoints through `eval/loader.mjs` (optionally
+ * piping stdin), builds the embedded-Postgres receiver boot env, polls
+ * `/healthz`, and supervises graceful or forced shutdown.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import {
+  spawn,
+  type ChildProcess,
+  type StdioOptions,
+} from "node:child_process";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -65,10 +69,21 @@ export interface SpawnedRuntime {
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
+export interface SpawnRuntimeEntryOptions {
+  /** Pipe child stdin so callers can drive stdin-protocol entries. */
+  stdin?: boolean;
+}
+
 export function spawnRuntimeEntry(
   entry: string,
   env: NodeJS.ProcessEnv,
+  options: SpawnRuntimeEntryOptions = {},
 ): SpawnedRuntime {
+  const stdio: StdioOptions = [
+    options.stdin === true ? "pipe" : "ignore",
+    "pipe",
+    "pipe",
+  ];
   const child = spawn(
     process.execPath,
     [
@@ -78,7 +93,7 @@ export function spawnRuntimeEntry(
       LOADER_URL,
       entry,
     ],
-    { cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
+    { cwd: REPO_ROOT, env, stdio },
   );
   const chunks: string[] = [];
   const push = (chunk: Buffer | string): void => {
