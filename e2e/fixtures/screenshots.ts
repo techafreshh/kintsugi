@@ -12,6 +12,8 @@ export const SCREENSHOT_FILES = {
   failureDetailMobile: "failure-detail-mobile-390x844.png",
   approvalsDesktop: "approvals-desktop-1280x720.png",
   approvalsMobile: "approvals-mobile-390x844.png",
+  settingsDesktop: "settings-desktop-1280x720.png",
+  settingsMobile: "settings-mobile-390x844.png",
 } as const;
 
 export type ScreenshotKey = keyof typeof SCREENSHOT_FILES;

@@ -758,6 +758,81 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     );
   });
 
+  await test.step("settings screen", async () => {
+    const settingsResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url() === `${state.baseUrl}/api/settings` &&
+        response.request().method() === "GET",
+    );
+    await page.goto(`${state.baseUrl}/settings/`, {
+      waitUntil: "domcontentloaded",
+    });
+    const settingsResponse = await settingsResponsePromise;
+    expect(settingsResponse.status(), "GET /api/settings").toBe(200);
+    const settingsBody = (await settingsResponse.json()) as {
+      ok: boolean;
+      workspace: { tenant_id: string; user_id: string; role: string };
+      notifications: { audit_log_enabled: boolean; channels: unknown[] };
+    };
+    expect(settingsBody.ok).toBe(true);
+    expect(settingsBody.workspace).toEqual({
+      tenant_id: state.login.tenantId,
+      user_id: state.login.userId,
+      role: "owner",
+    });
+    expect(settingsBody.notifications).toEqual({
+      audit_log_enabled: true,
+      channels: [],
+    });
+
+    await expect(
+      page.getByRole("heading", { name: "Settings", exact: true }),
+    ).toBeVisible();
+    for (const heading of [
+      "Workspace",
+      "Instances and tokens",
+      "Notification channels",
+      "Server limits",
+      "Repair policy",
+    ]) {
+      await expect(
+        page.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      page
+        .getByRole("navigation", { name: "Primary", exact: true })
+        .getByRole("link", { name: "Settings", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("button", { name: "Sign out", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.locator("main").getByText(state.login.tenantId, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Configuration options will be available here"),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("will be available here"),
+    ).toHaveCount(0);
+
+    await captureViewportScreenshot(page, {
+      path: screenshotPath(state.screenshotDir, "settingsDesktop"),
+      width: 1280,
+      height: 720,
+    });
+    const settingsMobile = await captureViewportScreenshot(page, {
+      path: screenshotPath(state.screenshotDir, "settingsMobile"),
+      width: 390,
+      height: 844,
+      assertNoHorizontalOverflow: true,
+    });
+    expect(settingsMobile.scrollWidth).toBeLessThanOrEqual(
+      settingsMobile.clientWidth,
+    );
+  });
+
   await test.step("screenshots and loopback-only network audit", async () => {
     for (const key of Object.keys(SCREENSHOT_FILES) as Array<
       keyof typeof SCREENSHOT_FILES
