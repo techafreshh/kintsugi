@@ -155,6 +155,26 @@ describe("signed capture intake and synthetic test failure on the unified runtim
         pad: "x".repeat(2048),
       });
       expect(Buffer.byteLength(oversizeBody)).toBeGreaterThan(1024);
+
+      const unauthOversize = await fetch(hookUrl, {
+        method: "POST",
+        headers: { ...hookHeaders, "x-kintsugi-secret": "wrong-secret" },
+        body: oversizeBody,
+      });
+      expect(unauthOversize.status).toBe(401);
+      expect(await unauthOversize.json()).toEqual({ error: "unauthorized" });
+
+      const unknownOversize = await fetch(
+        `${base}/hooks/whk_unknown_oversize_token`,
+        {
+          method: "POST",
+          headers: hookHeaders,
+          body: oversizeBody,
+        },
+      );
+      expect(unknownOversize.status).toBe(404);
+      expect(await unknownOversize.json()).toEqual({ error: "not_found" });
+
       const oversize = await fetch(hookUrl, {
         method: "POST",
         headers: hookHeaders,
