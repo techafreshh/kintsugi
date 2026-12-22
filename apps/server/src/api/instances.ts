@@ -109,18 +109,94 @@ export interface InstanceRouteOptions {
   publicUrl?: string | null;
 }
 
-function queryCredential(
+const TOKEN_HEADER_ALIASES = [
+  "x-kintsugi-webhook-token",
+  "x-kintsugi-token",
+] as const;
+const SECRET_HEADER_ALIASES = [
+  "x-kintsugi-webhook-secret",
+  "x-kintsugi-secret",
+] as const;
+const TOKEN_BODY_ALIASES = [
+  "token",
+  "webhook_token",
+  "webhookToken",
+] as const;
+const SECRET_BODY_ALIASES = [
+  "secret",
+  "webhook_secret",
+  "webhookSecret",
+] as const;
+
+function trimmedNonEmpty(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+function headerCredential(
   c: Context<AppEnv>,
-  keys: readonly string[],
+  names: readonly string[],
 ): string | null {
-  for (const key of keys) {
-    const value = c.req.query(key);
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (trimmed !== "") return trimmed;
-    }
+  for (const name of names) {
+    const value = trimmedNonEmpty(c.req.header(name));
+    if (value !== null) return value;
   }
   return null;
+}
+
+function bodyCredential(
+  body: Record<string, unknown> | null,
+  keys: readonly string[],
+): string | null {
+  if (body === null) return null;
+  for (const key of keys) {
+    const value = trimmedNonEmpty(body[key]);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+async function respondWithErrorWorkflow(
+  c: Context<AppEnv>,
+  instances: InstanceService,
+  options: InstanceRouteOptions,
+  allowBody: boolean,
+): Promise<Response> {
+  const auth = requireAuth(c);
+  if (auth === null) return c.json({ error: "unauthorized" }, 401);
+  const id = c.req.param("id");
+  if (id === undefined || !isInstanceId(id)) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const record = await instances.get(auth.tenantId, id);
+  if (record === null || record.status !== "active") {
+    return c.json({ error: "not_found" }, 404);
+  }
+  let body: Record<string, unknown> | null = null;
+  if (allowBody) {
+    const parsed = await readJsonObjectBody(c);
+    if (!parsed.ok) return c.json({ error: "invalid_request" }, 400);
+    body = parsed.value;
+  }
+  const token =
+    headerCredential(c, TOKEN_HEADER_ALIASES) ??
+    bodyCredential(body, TOKEN_BODY_ALIASES) ??
+    ERROR_WORKFLOW_TOKEN_PLACEHOLDER;
+  const secret =
+    headerCredential(c, SECRET_HEADER_ALIASES) ??
+    bodyCredential(body, SECRET_BODY_ALIASES) ??
+    ERROR_WORKFLOW_SECRET_PLACEHOLDER;
+  const hookUrl = buildHookUrl({
+    publicUrl: options.publicUrl ?? null,
+    requestUrl: c.req.url,
+    token,
+  });
+  c.header(
+    "Content-Disposition",
+    `attachment; filename="${ERROR_WORKFLOW_FILENAME}"`,
+  );
+  return c.json(buildErrorWorkflow(hookUrl, secret), 200);
 }
 
 export function registerInstanceRoutes(
@@ -194,32 +270,13 @@ export function registerInstanceRoutes(
     return c.json(serializeInstance(record), 200);
   });
 
-  app.get("/api/instances/:id/error-workflow", async (c) => {
-    const auth = requireAuth(c);
-    if (auth === null) return c.json({ error: "unauthorized" }, 401);
-    const id = c.req.param("id");
-    if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
-    const record = await instances.get(auth.tenantId, id);
-    if (record === null || record.status !== "active") {
-      return c.json({ error: "not_found" }, 404);
-    }
-    const token =
-      queryCredential(c, ["token", "webhook_token"]) ??
-      ERROR_WORKFLOW_TOKEN_PLACEHOLDER;
-    const secret =
-      queryCredential(c, ["secret", "webhook_secret"]) ??
-      ERROR_WORKFLOW_SECRET_PLACEHOLDER;
-    const hookUrl = buildHookUrl({
-      publicUrl: options.publicUrl ?? null,
-      requestUrl: c.req.url,
-      token,
-    });
-    c.header(
-      "Content-Disposition",
-      `attachment; filename="${ERROR_WORKFLOW_FILENAME}"`,
-    );
-    return c.json(buildErrorWorkflow(hookUrl, secret), 200);
-  });
+  app.get("/api/instances/:id/error-workflow", (c) =>
+    respondWithErrorWorkflow(c, instances, options, false),
+  );
+
+  app.post("/api/instances/:id/error-workflow", (c) =>
+    respondWithErrorWorkflow(c, instances, options, true),
+  );
 
   app.post("/api/instances/:id/rotate-key", async (c) => {
     const auth = requireAuth(c);

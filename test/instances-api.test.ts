@@ -245,6 +245,10 @@ describe("instance route auth guard", () => {
         method: "GET",
         path: `/api/instances/${INSTANCE_ID}/error-workflow`,
       },
+      {
+        method: "POST",
+        path: `/api/instances/${INSTANCE_ID}/error-workflow`,
+      },
       { method: "POST", path: `/api/instances/${INSTANCE_ID}/rotate-key` },
       { method: "DELETE", path: `/api/instances/${INSTANCE_ID}` },
     ];
@@ -562,6 +566,13 @@ describe("GET /api/instances/:id/error-workflow", () => {
     ).parameters;
   }
 
+  function httpParameters(workflow: WorkflowView): Record<string, unknown> {
+    const http = workflow.nodes.find(
+      (node) => node.type === "n8n-nodes-base.httpRequest",
+    );
+    return http?.parameters ?? {};
+  }
+
   it("returns the importable workflow with placeholders and attachment disposition", async () => {
     const { app, instances } = makeRouteApp();
     instances.records.set(TENANT_A, [makeRecord()]);
@@ -604,49 +615,240 @@ describe("GET /api/instances/:id/error-workflow", () => {
     });
   });
 
-  it("substitutes optional query credentials and honors publicUrl over the request origin", async () => {
+  it("ignores query-string credentials and returns placeholder defaults", async () => {
     const { app, instances } = makeRouteApp(
       undefined,
       "https://kintsugi.example/",
     );
     instances.records.set(TENANT_A, [makeRecord()]);
-    const aliases = await app.request(
-      `http://internal.example:8080/api/instances/${INSTANCE_ID}/error-workflow` +
-        `?webhook_token=${WEBHOOK_TOKEN}&webhook_secret=${WEBHOOK_SECRET}`,
-      { headers: cookie(TOKEN_A) },
+    const queries = [
+      `token=${WEBHOOK_TOKEN}&secret=${WEBHOOK_SECRET}`,
+      `webhook_token=${WEBHOOK_TOKEN}&webhook_secret=${NEW_WEBHOOK_SECRET}`,
+    ];
+    for (const query of queries) {
+      const res = await app.request(
+        `http://internal.example:8080/api/instances/${INSTANCE_ID}/error-workflow` +
+          `?${query}`,
+        { headers: cookie(TOKEN_A) },
+      );
+      expect(res.status).toBe(200);
+      const raw = await res.text();
+      expect(raw).not.toContain(WEBHOOK_TOKEN);
+      expect(raw).not.toContain(WEBHOOK_SECRET);
+      expect(raw).not.toContain(NEW_WEBHOOK_SECRET);
+      const workflow = JSON.parse(raw) as WorkflowView;
+      expect(httpParameters(workflow).url).toBe(
+        `https://kintsugi.example/hooks/${ERROR_WORKFLOW_TOKEN_PLACEHOLDER}`,
+      );
+      expect(headerParameters(workflow)).toContainEqual({
+        name: "x-kintsugi-secret",
+        value: ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+      });
+    }
+  });
+
+  it("substitutes header credentials on GET and honors publicUrl", async () => {
+    const { app, instances } = makeRouteApp(
+      undefined,
+      "https://kintsugi.example/",
     );
-    expect(aliases.status).toBe(200);
-    const aliasWorkflow = (await aliases.json()) as WorkflowView;
-    const aliasHttp = aliasWorkflow.nodes.find(
-      (node) => node.type === "n8n-nodes-base.httpRequest",
+    instances.records.set(TENANT_A, [makeRecord()]);
+    const cases: Array<{
+      headers: Record<string, string>;
+      token: string;
+      secret: string;
+    }> = [
+      {
+        headers: {
+          "x-kintsugi-webhook-token": WEBHOOK_TOKEN,
+          "x-kintsugi-webhook-secret": WEBHOOK_SECRET,
+        },
+        token: WEBHOOK_TOKEN,
+        secret: WEBHOOK_SECRET,
+      },
+      {
+        headers: {
+          "x-kintsugi-token": `  ${WEBHOOK_TOKEN}  `,
+          "x-kintsugi-secret": NEW_WEBHOOK_SECRET,
+        },
+        token: WEBHOOK_TOKEN,
+        secret: NEW_WEBHOOK_SECRET,
+      },
+    ];
+    for (const entry of cases) {
+      const res = await app.request(
+        `http://internal.example:8080/api/instances/${INSTANCE_ID}/error-workflow`,
+        { headers: { ...cookie(TOKEN_A), ...entry.headers } },
+      );
+      expect(res.status).toBe(200);
+      const workflow = (await res.json()) as WorkflowView;
+      expect(httpParameters(workflow).url).toBe(
+        `https://kintsugi.example/hooks/${entry.token}`,
+      );
+      expect(headerParameters(workflow)).toContainEqual({
+        name: "x-kintsugi-secret",
+        value: entry.secret,
+      });
+    }
+
+    const blank = await app.request(
+      `http://internal.example:8080/api/instances/${INSTANCE_ID}/error-workflow`,
+      {
+        headers: {
+          ...cookie(TOKEN_A),
+          "x-kintsugi-token": "   ",
+          "x-kintsugi-secret": " ",
+        },
+      },
     );
-    expect(aliasHttp?.parameters.url).toBe(
+    const blankWorkflow = (await blank.json()) as WorkflowView;
+    expect(httpParameters(blankWorkflow).url).toBe(
+      `https://kintsugi.example/hooks/${ERROR_WORKFLOW_TOKEN_PLACEHOLDER}`,
+    );
+    expect(headerParameters(blankWorkflow)).toContainEqual({
+      name: "x-kintsugi-secret",
+      value: ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+    });
+  });
+
+  it("substitutes POST body credentials with header precedence", async () => {
+    const { app, instances } = makeRouteApp(undefined, "https://kintsugi.example/");
+    instances.records.set(TENANT_A, [makeRecord()]);
+    const path = `/api/instances/${INSTANCE_ID}/error-workflow`;
+    const cases: Array<{
+      body: Record<string, unknown>;
+      token: string;
+      secret: string;
+    }> = [
+      {
+        body: { token: WEBHOOK_TOKEN, secret: WEBHOOK_SECRET },
+        token: WEBHOOK_TOKEN,
+        secret: WEBHOOK_SECRET,
+      },
+      {
+        body: {
+          webhook_token: ` ${WEBHOOK_TOKEN} `,
+          webhook_secret: NEW_WEBHOOK_SECRET,
+        },
+        token: WEBHOOK_TOKEN,
+        secret: NEW_WEBHOOK_SECRET,
+      },
+      {
+        body: { webhookToken: WEBHOOK_TOKEN, webhookSecret: WEBHOOK_SECRET },
+        token: WEBHOOK_TOKEN,
+        secret: WEBHOOK_SECRET,
+      },
+    ];
+    for (const entry of cases) {
+      const res = await postJson(app, path, entry.body, cookie(TOKEN_A));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-disposition")).toBe(
+        `attachment; filename="${ERROR_WORKFLOW_FILENAME}"`,
+      );
+      const workflow = (await res.json()) as WorkflowView;
+      expect(httpParameters(workflow).url).toBe(
+        `https://kintsugi.example/hooks/${entry.token}`,
+      );
+      expect(headerParameters(workflow)).toContainEqual({
+        name: "x-kintsugi-secret",
+        value: entry.secret,
+      });
+    }
+
+    const precedence = await postJson(
+      app,
+      path,
+      { token: "body-token", secret: "body-secret" },
+      {
+        ...cookie(TOKEN_A),
+        "x-kintsugi-webhook-token": WEBHOOK_TOKEN,
+        "x-kintsugi-webhook-secret": NEW_WEBHOOK_SECRET,
+      },
+    );
+    const precedenceWorkflow = (await precedence.json()) as WorkflowView;
+    expect(httpParameters(precedenceWorkflow).url).toBe(
       `https://kintsugi.example/hooks/${WEBHOOK_TOKEN}`,
     );
-    expect(headerParameters(aliasWorkflow)).toContainEqual({
-      name: "x-kintsugi-secret",
-      value: WEBHOOK_SECRET,
-    });
-
-    const direct = makeRouteApp();
-    direct.instances.records.set(TENANT_A, [makeRecord()]);
-    const shortKeys = await direct.app.request(
-      `http://direct.example:8443/api/instances/${INSTANCE_ID}/error-workflow` +
-        `?token=${WEBHOOK_TOKEN}&secret=${NEW_WEBHOOK_SECRET}`,
-      { headers: cookie(TOKEN_A) },
-    );
-    expect(shortKeys.status).toBe(200);
-    const shortWorkflow = (await shortKeys.json()) as WorkflowView;
-    const shortHttp = shortWorkflow.nodes.find(
-      (node) => node.type === "n8n-nodes-base.httpRequest",
-    );
-    expect(shortHttp?.parameters.url).toBe(
-      `http://direct.example:8443/hooks/${WEBHOOK_TOKEN}`,
-    );
-    expect(headerParameters(shortWorkflow)).toContainEqual({
+    expect(headerParameters(precedenceWorkflow)).toContainEqual({
       name: "x-kintsugi-secret",
       value: NEW_WEBHOOK_SECRET,
     });
+
+    const blank = await app.request(path, {
+      method: "POST",
+      headers: cookie(TOKEN_A),
+    });
+    expect(blank.status).toBe(200);
+    const blankWorkflow = (await blank.json()) as WorkflowView;
+    expect(httpParameters(blankWorkflow).url).toBe(
+      `https://kintsugi.example/hooks/${ERROR_WORKFLOW_TOKEN_PLACEHOLDER}`,
+    );
+    expect(headerParameters(blankWorkflow)).toContainEqual({
+      name: "x-kintsugi-secret",
+      value: ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+    });
+
+    const nonStrings = await postJson(
+      app,
+      path,
+      { token: 42, secret: ["x"], webhookToken: "  " },
+      cookie(TOKEN_A),
+    );
+    expect(nonStrings.status).toBe(200);
+    const nonStringWorkflow = (await nonStrings.json()) as WorkflowView;
+    expect(httpParameters(nonStringWorkflow).url).toBe(
+      `https://kintsugi.example/hooks/${ERROR_WORKFLOW_TOKEN_PLACEHOLDER}`,
+    );
+    expect(headerParameters(nonStringWorkflow)).toContainEqual({
+      name: "x-kintsugi-secret",
+      value: ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+    });
+  });
+
+  it("rejects malformed POST bodies after resolving the instance", async () => {
+    const { app, instances } = makeRouteApp();
+    instances.records.set(TENANT_A, [makeRecord()]);
+    const path = `/api/instances/${INSTANCE_ID}/error-workflow`;
+    for (const body of ["{broken", "[]", '"text"', "null"]) {
+      const res = await app.request(path, {
+        method: "POST",
+        headers: {
+          ...cookie(TOKEN_A),
+          "content-type": "application/json",
+        },
+        body,
+      });
+      expect(res.status, body).toBe(400);
+      expect(await res.json()).toEqual({ error: "invalid_request" });
+    }
+
+    const unknown = await app.request(
+      `/api/instances/${OTHER_INSTANCE_ID}/error-workflow`,
+      {
+        method: "POST",
+        headers: {
+          ...cookie(TOKEN_A),
+          "content-type": "application/json",
+        },
+        body: "{broken",
+      },
+    );
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "not_found" });
+
+    instances.records.set(TENANT_A, [
+      makeRecord({ status: "disconnected" }),
+    ]);
+    const disconnected = await app.request(path, {
+      method: "POST",
+      headers: {
+        ...cookie(TOKEN_A),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ token: WEBHOOK_TOKEN, secret: WEBHOOK_SECRET }),
+    });
+    expect(disconnected.status).toBe(404);
+    expect(await disconnected.json()).toEqual({ error: "not_found" });
   });
 
   it("matches the web Error Workflow builder shape exactly", () => {

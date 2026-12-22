@@ -718,10 +718,41 @@ describe("unified receiver runtime", () => {
         url: `${base}/hooks/REPLACE_WITH_WEBHOOK_TOKEN`,
       });
 
-      const substitutedWorkflow = await fetch(
+      const queriedWorkflow = await fetch(
         `${base}/api/instances/${created.id}/error-workflow` +
           `?token=${created.webhook_token}&secret=${created.webhook_secret}`,
         { headers: { cookie: sessionCookie } },
+      );
+      expect(queriedWorkflow.status).toBe(200);
+      const queriedRaw = await queriedWorkflow.text();
+      expect(queriedRaw).not.toContain(created.webhook_token);
+      expect(queriedRaw).not.toContain(created.webhook_secret);
+      const queried = JSON.parse(queriedRaw) as {
+        nodes: Array<{ type: string; parameters: Record<string, unknown> }>;
+      };
+      const queriedHttp = queried.nodes.find(
+        (node) => node.type === "n8n-nodes-base.httpRequest",
+      );
+      expect(queriedHttp?.parameters).toMatchObject({
+        url: `${base}/hooks/REPLACE_WITH_WEBHOOK_TOKEN`,
+      });
+      const queriedHeaders = queriedHttp?.parameters.headerParameters as {
+        parameters: Array<{ name: string; value: string }>;
+      };
+      expect(queriedHeaders.parameters).toContainEqual({
+        name: "x-kintsugi-secret",
+        value: "REPLACE_WITH_WEBHOOK_SECRET",
+      });
+
+      const substitutedWorkflow = await fetch(
+        `${base}/api/instances/${created.id}/error-workflow`,
+        {
+          headers: {
+            cookie: sessionCookie,
+            "x-kintsugi-webhook-token": created.webhook_token,
+            "x-kintsugi-webhook-secret": created.webhook_secret,
+          },
+        },
       );
       expect(substitutedWorkflow.status).toBe(200);
       const substituted = (await substitutedWorkflow.json()) as {
