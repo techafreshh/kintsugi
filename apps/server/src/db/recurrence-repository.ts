@@ -10,6 +10,7 @@ import {
   buildRecurrenceAuditPayload,
   buildUnlinkAuditPayload,
   decideRecurrence,
+  fingerprintForFailure,
   type RecurrenceDecision,
   type RecurrenceFailure,
   type RollbackProposal,
@@ -20,11 +21,10 @@ import {
   loadRecurrenceCandidates,
   loadRecurrenceCurrent,
   persistRecurrenceState,
+  RECURRENCE_SCAN_LIMIT,
 } from "./recurrence-store.js";
 import type { TenantClient, TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
-
-const MAX_RECONCILED_FAILURES = 200;
 
 export type RecurrenceAuditAction =
   | "failure_linked"
@@ -124,6 +124,9 @@ async function applyRecurrenceForFailure(
   const candidates = await loadRecurrenceCandidates(client, {
     id: loaded.failure.id,
     workflowId: loaded.failure.workflowId,
+    createdAt: loaded.failure.createdAt,
+    fingerprint: fingerprintForFailure(loaded.failure),
+    priorFailureId: loaded.priorFailureId,
   });
   const decision = decideRecurrence({
     current: loaded.failure,
@@ -287,7 +290,7 @@ export async function prepareFailureRecurrence(
       pushSorted(queue, entry);
     }
     let processed = 0;
-    while (queue.length > 0 && processed < MAX_RECONCILED_FAILURES) {
+    while (queue.length > 0 && processed < RECURRENCE_SCAN_LIMIT) {
       const next = queue.shift();
       if (next === undefined || visited.has(next.id)) continue;
       visited.add(next.id);

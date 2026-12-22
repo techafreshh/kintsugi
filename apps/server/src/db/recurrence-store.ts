@@ -4,6 +4,7 @@
  * recurrence linker. All SQL lives here; no domain decisions or HTTP shaping.
  */
 import {
+  compareTimestamps,
   fingerprintForFailure,
   type RecurrenceCandidate,
   type RecurrenceFailure,
@@ -16,6 +17,17 @@ import type { TenantClient } from "./tenant-context.js";
 export interface StoredRecurrenceCandidate extends RecurrenceCandidate {
   hasDiagnosis: boolean;
 }
+
+export interface RecurrenceCandidateQuery {
+  id: string;
+  workflowId: string | null;
+  createdAt: string;
+  fingerprint: string;
+  priorFailureId: string | null;
+}
+
+/** Shared bound for candidate scans, later-match lookups, and reconciliation (issue #432). */
+export const RECURRENCE_SCAN_LIMIT = 200;
 
 export interface LoadedRecurrenceCurrent {
   failure: RecurrenceFailure;
@@ -50,6 +62,20 @@ const CANDIDATE_DIAGNOSIS_JOIN = `LEFT JOIN LATERAL (
     ORDER BY created_at DESC, id DESC
     LIMIT 1
   ) d ON true`;
+
+const LATER_COLUMNS = `f.id, f.status, f.workflow_id, f.payload, f.error_message,
+  f.timeline, f.created_at, f.fingerprint AS stored_fingerprint,
+  f.prior_failure_id, d.failure_class AS latest_diagnosis_class`;
+
+// JS compares timestamps at millisecond precision (Date.parse), so SQL
+// windows mirror that while staying index-range friendly.
+const EARLIER_THAN_CURRENT = `(f.created_at < $2::timestamptz
+  OR (f.created_at >= $2::timestamptz
+      AND f.created_at < $2::timestamptz + interval '1 millisecond'
+      AND f.id < $1::uuid))`;
+
+const LATER_THAN_CURRENT = `(f.created_at >= $2::timestamptz + interval '1 millisecond'
+  OR (f.created_at >= $2::timestamptz AND f.id > $1::uuid))`;
 
 function nullableString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -120,7 +146,7 @@ function parseTimeline(value: unknown): TimelineNode[] | null {
   return nodes;
 }
 
-function mapFailureRow(row: Record<string, unknown>): RecurrenceFailure {
+export function mapRecurrenceFailureRow(row: Record<string, unknown>): RecurrenceFailure {
   return {
     id: String(row.id),
     status: String(row.status ?? "new"),
@@ -131,6 +157,19 @@ function mapFailureRow(row: Record<string, unknown>): RecurrenceFailure {
     timeline: parseTimeline(row.timeline),
     createdAt: toIso(row.created_at),
   };
+}
+
+function appendUniqueRows(
+  rows: Array<Record<string, unknown>>,
+  seen: Set<string>,
+  batch: Array<Record<string, unknown>>,
+): void {
+  for (const row of batch) {
+    const id = String(row.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    rows.push(row);
+  }
 }
 
 function mapPatch(row: Record<string, unknown>): RecurrencePatch {
@@ -165,7 +204,7 @@ export async function loadRecurrenceCurrent(
     [failureId],
   );
   const diagnosisRow = diagnosis.rows[0];
-  const failure = mapFailureRow({
+  const failure = mapRecurrenceFailureRow({
     ...row,
     latest_diagnosis_class:
       diagnosisRow === undefined ? null : diagnosisRow.failure_class,
@@ -180,27 +219,79 @@ export async function loadRecurrenceCurrent(
   };
 }
 
+function trimCandidateWindow(
+  candidates: StoredRecurrenceCandidate[],
+  limit: number,
+  priorFailureId: string | null,
+): StoredRecurrenceCandidate[] {
+  if (candidates.length <= limit) return candidates;
+  const newestFirst = [...candidates].sort((left, right) =>
+    compareTimestamps(right, left),
+  );
+  const kept = newestFirst.filter((c) => c.id === priorFailureId);
+  for (const candidate of newestFirst) {
+    if (kept.length >= limit) break;
+    if (candidate.id !== priorFailureId) kept.push(candidate);
+  }
+  return kept;
+}
+
 export async function loadRecurrenceCandidates(
   client: TenantClient,
-  current: { id: string; workflowId: string | null },
+  current: RecurrenceCandidateQuery,
 ): Promise<StoredRecurrenceCandidate[]> {
-  // A matching fingerprint must share the trimmed workflow id component, so
-  // this narrows the scan to relevant history before hashing candidates.
-  const result = await client.query(
+  const workflow = (current.workflowId ?? "").trim();
+  const limit = RECURRENCE_SCAN_LIMIT;
+  const rows: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+
+  const matches = await client.query(
     `SELECT ${CANDIDATE_COLUMNS}
      FROM failures f
      ${CANDIDATE_DIAGNOSIS_JOIN}
-     WHERE f.id <> $1
-       AND COALESCE(btrim(f.workflow_id), '') = $2
-     ORDER BY f.created_at ASC, f.id ASC`,
-    [current.id, (current.workflowId ?? "").trim()],
+     WHERE f.fingerprint = $3
+       AND ${EARLIER_THAN_CURRENT}
+     ORDER BY f.created_at DESC, f.id DESC
+     LIMIT $4`,
+    [current.id, current.createdAt, current.fingerprint, limit],
   );
-  const candidates: StoredRecurrenceCandidate[] = result.rows.map((row) => ({
-    ...mapFailureRow(row),
+  appendUniqueRows(rows, seen, matches.rows);
+
+  if (rows.length < limit) {
+    const legacy = await client.query(
+      `SELECT ${CANDIDATE_COLUMNS}
+       FROM failures f
+       ${CANDIDATE_DIAGNOSIS_JOIN}
+       WHERE f.fingerprint IS NULL
+         AND btrim(coalesce(f.workflow_id, '')) = $3
+         AND ${EARLIER_THAN_CURRENT}
+       ORDER BY f.created_at DESC, f.id DESC
+       LIMIT $4`,
+      [current.id, current.createdAt, workflow, limit - rows.length],
+    );
+    appendUniqueRows(rows, seen, legacy.rows);
+  }
+
+  if (current.priorFailureId !== null && !seen.has(current.priorFailureId)) {
+    const prior = await client.query(
+      `SELECT ${CANDIDATE_COLUMNS}
+       FROM failures f
+       ${CANDIDATE_DIAGNOSIS_JOIN}
+       WHERE f.id = $1
+         AND btrim(coalesce(f.workflow_id, '')) = $2`,
+      [current.priorFailureId, workflow],
+    );
+    appendUniqueRows(rows, seen, prior.rows);
+  }
+
+  if (rows.length === 0) return [];
+  let candidates: StoredRecurrenceCandidate[] = rows.map((row) => ({
+    ...mapRecurrenceFailureRow(row),
     patches: [],
     hasDiagnosis: Boolean(row.has_diagnosis),
   }));
-  if (candidates.length === 0) return candidates;
+  candidates = trimCandidateWindow(candidates, limit, current.priorFailureId);
+  candidates.sort(compareTimestamps);
 
   const patchesResult = await client.query(
     `SELECT id, failure_id, status, created_at
@@ -232,34 +323,42 @@ export async function loadLaterRecurrenceMatches(
   client: TenantClient,
   current: { id: string; createdAt: string; workflowId: string | null },
   fingerprint: string,
-  limit = 200,
+  limit = RECURRENCE_SCAN_LIMIT,
 ): Promise<Array<{ id: string; createdAt: string }>> {
-  const result = await client.query(
-    `SELECT f.id, f.status, f.workflow_id, f.payload, f.error_message,
-            f.timeline, f.created_at, f.fingerprint AS stored_fingerprint,
-            f.prior_failure_id, d.failure_class AS latest_diagnosis_class
+  const workflow = (current.workflowId ?? "").trim();
+  const rows: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+
+  const linked = await client.query(
+    `SELECT ${LATER_COLUMNS}
      FROM failures f
      ${CANDIDATE_DIAGNOSIS_JOIN}
-     WHERE (f.created_at > $2::timestamptz
-            OR (f.created_at = $2::timestamptz AND f.id > $1::uuid))
-       AND (
-         f.prior_failure_id = $1::uuid
-         OR f.fingerprint = $4
-         OR COALESCE(btrim(f.workflow_id), '') = $5
-       )
+     WHERE ${LATER_THAN_CURRENT}
+       AND (f.prior_failure_id = $1::uuid OR f.fingerprint = $3)
      ORDER BY f.created_at ASC, f.id ASC
-     LIMIT $3`,
-    [
-      current.id,
-      current.createdAt,
-      limit,
-      fingerprint,
-      (current.workflowId ?? "").trim(),
-    ],
+     LIMIT $4`,
+    [current.id, current.createdAt, fingerprint, limit],
   );
+  appendUniqueRows(rows, seen, linked.rows);
+
+  if (rows.length < limit) {
+    const legacy = await client.query(
+      `SELECT ${LATER_COLUMNS}
+       FROM failures f
+       ${CANDIDATE_DIAGNOSIS_JOIN}
+       WHERE ${LATER_THAN_CURRENT}
+         AND f.fingerprint IS NULL
+         AND btrim(coalesce(f.workflow_id, '')) = $3
+       ORDER BY f.created_at ASC, f.id ASC
+       LIMIT $4`,
+      [current.id, current.createdAt, workflow, limit - rows.length],
+    );
+    appendUniqueRows(rows, seen, legacy.rows);
+  }
+
   const matches: Array<{ id: string; createdAt: string }> = [];
-  for (const row of result.rows) {
-    const failure = mapFailureRow(row);
+  for (const row of rows) {
+    const failure = mapRecurrenceFailureRow(row);
     const stored = nullableString(row.stored_fingerprint);
     const prior = nullableString(row.prior_failure_id);
     if (
@@ -270,6 +369,7 @@ export async function loadLaterRecurrenceMatches(
       matches.push({ id: failure.id, createdAt: failure.createdAt });
     }
   }
+  matches.sort(compareTimestamps);
   return matches;
 }
 

@@ -9,6 +9,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { backfillAuditChain } from "./audit-backfill.js";
+import { backfillFailureFingerprints } from "./recurrence-backfill.js";
 
 export interface MigrationFile {
   name: string;
@@ -72,6 +73,10 @@ const POST_MIGRATION_STEPS: Record<
   // Chains pre-0014 approval/audit rows inside the same migration transaction.
   "0014_audit_chain.sql": async (client) => {
     await backfillAuditChain(client);
+  },
+  // Fingerprints legacy failure rows inside the 0020 migration transaction.
+  "0020_recurrence_scan_indexes.sql": async (client) => {
+    await backfillFailureFingerprints(client);
   },
 };
 
