@@ -25,6 +25,7 @@ export interface SeedDemoWorkspaceOptions {
   databaseUrl: string;
   logger?: Logger;
   connectionTimeoutMillis?: number;
+  signal?: AbortSignal;
 }
 
 export interface RuntimeDatabasePreparation {
@@ -66,7 +67,9 @@ async function seedDemoOnPool(
 export async function seedDemoWorkspace(
   options: SeedDemoWorkspaceOptions,
 ): Promise<DemoSeedSummary> {
-  const { databaseUrl, logger, connectionTimeoutMillis = 2000 } = options;
+  const { databaseUrl, logger, connectionTimeoutMillis = 2000, signal } = options;
+  const abortedError = (): Error => new Error("kintsugi demo workspace seed aborted");
+  if (signal?.aborted) throw abortedError();
   const pool = createAdminPool(databaseUrl, {
     connectionTimeoutMillis,
     max: 1,
@@ -76,10 +79,33 @@ export async function seedDemoWorkspace(
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  let aborted = false;
+  let onAbort: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    if (signal === undefined) return;
+    onAbort = () => {
+      aborted = true;
+      reject(abortedError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  // A late abort after the seed won the race must not surface as unhandled.
+  void abortPromise.catch(() => undefined);
   try {
-    return await seedDemoOnPool(pool, logger);
+    const seeding = seedDemoOnPool(pool, logger);
+    return await (signal === undefined
+      ? seeding
+      : Promise.race([seeding, abortPromise]));
   } finally {
-    await pool.end().catch(() => undefined);
+    if (signal !== undefined && onAbort !== undefined) {
+      signal.removeEventListener("abort", onAbort);
+    }
+    if (aborted) {
+      // The active query may be blocked; do not await an unbounded pool end.
+      void pool.end().catch(() => undefined);
+    } else {
+      await pool.end().catch(() => undefined);
+    }
   }
 }
 
