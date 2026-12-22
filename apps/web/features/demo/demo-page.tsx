@@ -2,10 +2,10 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PublicShell } from "@/components/public-shell";
 import { DemoBanner } from "./demo-banner";
 import { DemoDetailPreview } from "./demo-detail-preview";
 import { DemoFailuresTable } from "./demo-failures-table";
-import { DemoPublicShell } from "./demo-public-shell";
 import {
   DemoDetailLoadingState,
   DemoEmptyState,
@@ -130,7 +130,7 @@ export function DemoPage(): React.ReactElement {
       : NO_FAILURES;
 
   return (
-    <DemoPublicShell>
+    <PublicShell>
       <div className="flex min-w-0 flex-col gap-4">
         <DemoBanner />
         {overviewState.status === "loading" ? (
@@ -174,6 +174,6 @@ export function DemoPage(): React.ReactElement {
           </div>
         )}
       </div>
-    </DemoPublicShell>
+    </PublicShell>
   );
 }

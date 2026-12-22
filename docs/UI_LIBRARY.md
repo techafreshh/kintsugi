@@ -102,6 +102,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - issue #421: reused the existing `card` and `badge` primitives for the
     `/settings` approval-only repair policy reference (human approval as the
     only write gate); no new installs, registry components, or token changes.
+  - issue #422: reused the existing shared `PublicShell`/`PublicNav` chrome
+    and coss primitives for the public `/demo` screen, removing the private
+    `DemoPublicShell` header so `/demo` carries the exact Sign in, Demo,
+    Benchmark, Docs public nav; no new installs, registry components, or token
+    changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
