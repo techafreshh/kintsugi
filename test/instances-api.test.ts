@@ -18,6 +18,7 @@ import {
 } from "../apps/web/features/instances/error-workflow.js";
 import {
   createWebhookCaptureService,
+  type CaptureInput,
   type CaptureClaim,
   type CaptureClaimInput,
   type CaptureJob,
@@ -191,12 +192,14 @@ class FakeCaptureService implements WebhookCaptureService {
     created: true,
   };
 
-  async capture(input: {
-    token: string;
-    secret: string | null;
-    rawBody: string;
-  }): Promise<WebhookCaptureResult> {
-    this.inputs.push(input);
+  async capture(input: CaptureInput): Promise<WebhookCaptureResult> {
+    let rawBody = input.rawBody ?? "";
+    if (input.readBody !== undefined) {
+      const body = await input.readBody();
+      if (!body.ok) return { status: "payload_too_large" };
+      rawBody = body.text;
+    }
+    this.inputs.push({ token: input.token, secret: input.secret, rawBody });
     return this.result;
   }
 }

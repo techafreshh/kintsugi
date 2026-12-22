@@ -1,16 +1,19 @@
 /**
- * Error-hook capture use case (issue #90): authenticates a per-instance hook,
- * enforces payload size and rate limits, parses the Error Trigger payload,
- * claims an idempotent failure row on `(instance_id, execution_id)`, writes
- * the raw payload artifact, and enqueues one capture job. Framework- and
- * SQL-free: persistence, artifacts, and enqueue arrive through ports.
+ * Error-hook capture use case (issue #90): authenticates a per-instance hook
+ * before acquiring the request body, enforces payload size and rate limits,
+ * parses the Error Trigger payload, claims an idempotent failure row on
+ * `(instance_id, execution_id)`, writes the raw payload artifact, and enqueues
+ * one capture job. Framework- and SQL-free: persistence, artifacts, and
+ * enqueue arrive through ports.
  */
 import { randomUUID } from "node:crypto";
+import { hashWebhookToken } from "../security/crypto.js";
 import {
   loadHookCaptureSettings,
   type HookCaptureSettings,
 } from "./config.js";
 import { intakeCapture } from "./intake.js";
+import { createHookRateLimiter } from "./rate-limit.js";
 
 export interface CaptureHookInstance {
   id: string;
@@ -27,10 +30,16 @@ export type CaptureHookAuthenticator = (input: {
   secret: string | null;
 }) => Promise<CaptureHookAuthResult>;
 
+export type CaptureBodyRead =
+  | { ok: true; text: string }
+  | { ok: false; status: "payload_too_large" };
+
 export interface CaptureInput {
   token: string;
   secret: string | null;
-  rawBody: string;
+  rawBody?: string;
+  readBody?: () => Promise<CaptureBodyRead>;
+  clientIp?: string | null;
 }
 
 export interface CaptureClaimInput {
@@ -210,9 +219,12 @@ function extractErrorMessage(payload: UnknownRecord): string | null {
   return null;
 }
 
-interface RateLimitDecision {
-  allowed: boolean;
-  retryAfterSeconds: number;
+function failureBucketKey(input: CaptureInput): string {
+  const ip = input.clientIp?.trim();
+  if (ip !== undefined && ip !== "" && ip !== "unknown") {
+    return `ip:${ip}`;
+  }
+  return `token:${hashWebhookToken(input.token)}`;
 }
 
 export function createWebhookCaptureService(
@@ -222,30 +234,8 @@ export function createWebhookCaptureService(
     options.settings ?? loadHookCaptureSettings(options.env ?? process.env);
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? (() => randomUUID());
-  const windows = new Map<string, { start: number; count: number }>();
+  const rateLimiter = createHookRateLimiter({ settings, now });
   const { authenticateHook, repository, artifacts, enqueue } = options;
-
-  function consumeRateLimit(key: string): RateLimitDecision {
-    const current = now();
-    let window = windows.get(key);
-    if (
-      window === undefined ||
-      current - window.start >= settings.rateWindowMs ||
-      current < window.start
-    ) {
-      window = { start: current, count: 0 };
-      windows.set(key, window);
-    }
-    if (window.count >= settings.rateLimit) {
-      const remaining = window.start + settings.rateWindowMs - current;
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil(remaining / 1000)),
-      };
-    }
-    window.count += 1;
-    return { allowed: true, retryAfterSeconds: 0 };
-  }
 
   return {
     maxPayloadBytes: settings.maxPayloadBytes,
@@ -255,13 +245,28 @@ export function createWebhookCaptureService(
         token: input.token,
         secret: input.secret,
       });
-      if (auth.status !== "ok") return { status: auth.status };
+      if (auth.status !== "ok") {
+        const failure = rateLimiter.consumeFailure(failureBucketKey(input));
+        if (!failure.allowed) {
+          return {
+            status: "rate_limited",
+            retryAfterSeconds: failure.retryAfterSeconds,
+          };
+        }
+        return { status: auth.status };
+      }
       const instance = auth.instance;
 
-      if (Buffer.byteLength(input.rawBody, "utf8") > settings.maxPayloadBytes) {
+      const body: CaptureBodyRead =
+        input.readBody !== undefined
+          ? await input.readBody()
+          : { ok: true, text: input.rawBody ?? "" };
+      if (!body.ok) return { status: "payload_too_large" };
+      const rawBody = body.text;
+      if (Buffer.byteLength(rawBody, "utf8") > settings.maxPayloadBytes) {
         return { status: "payload_too_large" };
       }
-      const rate = consumeRateLimit(instance.id);
+      const rate = rateLimiter.consumeInstance(instance.id);
       if (!rate.allowed) {
         return {
           status: "rate_limited",
@@ -271,7 +276,7 @@ export function createWebhookCaptureService(
 
       let parsed: unknown;
       try {
-        parsed = JSON.parse(input.rawBody);
+        parsed = JSON.parse(rawBody);
       } catch {
         return { status: "invalid_request" };
       }
@@ -287,7 +292,7 @@ export function createWebhookCaptureService(
           tenantId: instance.tenantId,
           instanceId: instance.id,
           executionId,
-          rawBody: input.rawBody,
+          rawBody,
           payload: parsed,
           workflowId,
           errorMessage,

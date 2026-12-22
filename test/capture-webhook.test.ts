@@ -553,6 +553,265 @@ describe("webhook capture route", () => {
     expect(artifacts.files.size).toBe(1);
     expect(enqueuer.jobs).toHaveLength(1);
   });
+
+  it("authenticates before reading or capping oversized and declared-oversize bodies", async () => {
+    const settings: HookCaptureSettings = {
+      maxPayloadBytes: 64,
+      rateLimit: 100,
+      rateWindowMs: 60_000,
+    };
+    const { app, repository, artifacts, enqueuer } = makeHarness({ settings });
+    const oversized = JSON.stringify({
+      execution_id: "exec-unauth-large",
+      pad: "x".repeat(200),
+    });
+    expect(Buffer.byteLength(oversized)).toBeGreaterThan(
+      settings.maxPayloadBytes,
+    );
+
+    const wrong = await postHook(app, `/hooks/${TOKEN}`, oversized, {
+      "x-kintsugi-secret": "wrong-secret",
+    });
+    expect(wrong.status).toBe(401);
+    expectJsonHeaders(wrong);
+    expect(await wrong.json()).toEqual({ error: "unauthorized" });
+
+    const missing = await postHook(app, `/hooks/${TOKEN}`, oversized);
+    expect(missing.status).toBe(401);
+    expect(await missing.json()).toEqual({ error: "unauthorized" });
+
+    const unknown = await postHook(app, "/hooks/whk_unknown", oversized, {
+      "x-kintsugi-secret": SECRET,
+    });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "not_found" });
+
+    const declared = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      JSON.stringify({ execution_id: "exec-declared" }),
+      {
+        "x-kintsugi-secret": "wrong-secret",
+        "content-length": "999999",
+      },
+    );
+    expect(declared.status).toBe(401);
+    expect(await declared.json()).toEqual({ error: "unauthorized" });
+
+    const authenticatedDeclared = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      JSON.stringify({ execution_id: "exec-declared-ok" }),
+      {
+        "x-kintsugi-secret": SECRET,
+        "content-length": "999999",
+      },
+    );
+    expect(authenticatedDeclared.status).toBe(413);
+    expect(await authenticatedDeclared.json()).toEqual({
+      error: "payload_too_large",
+    });
+
+    const authenticatedOversize = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      oversized,
+      { "x-kintsugi-secret": SECRET },
+    );
+    expect(authenticatedOversize.status).toBe(413);
+    expectJsonHeaders(authenticatedOversize);
+    expect(await authenticatedOversize.json()).toEqual({
+      error: "payload_too_large",
+    });
+
+    expect(repository.claims).toHaveLength(0);
+    expect(artifacts.files.size).toBe(0);
+    expect(enqueuer.jobs).toHaveLength(0);
+  });
+
+  it("does not pull the request stream when authentication fails", async () => {
+    const { app, repository } = makeHarness();
+    const rawBody = JSON.stringify({ execution_id: "exec-stream" });
+    const encoder = new TextEncoder();
+
+    async function postStream(secret: string | null): Promise<{
+      status: number;
+      pulls: number;
+      body: unknown;
+    }> {
+      let pulls = 0;
+      let sent = false;
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulls += 1;
+            if (!sent) {
+              sent = true;
+              controller.enqueue(encoder.encode(rawBody));
+            } else {
+              controller.close();
+            }
+          },
+        },
+        // Avoid the Request constructor's eager first pull so the counter
+        // measures consumption by the route rather than transport buffering.
+        { highWaterMark: 0 },
+      );
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+      };
+      if (secret !== null) headers["x-kintsugi-secret"] = secret;
+      const request = new Request(`http://localhost/hooks/${TOKEN}`, {
+        method: "POST",
+        headers,
+        body: stream,
+        duplex: "half",
+      } as RequestInit & { duplex: "half" });
+      const res = await app.request(request);
+      return { status: res.status, pulls, body: await res.json() };
+    }
+
+    const unauthorized = await postStream("wrong-secret");
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body).toEqual({ error: "unauthorized" });
+    expect(unauthorized.pulls).toBe(0);
+
+    const ok = await postStream(SECRET);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({
+      ok: true,
+      failure_id: "failure-1",
+      created: true,
+    });
+    expect(ok.pulls).toBeGreaterThan(0);
+    expect(repository.claims).toHaveLength(1);
+  });
+
+  it("throttles failed authentication separately from the authenticated instance budget", async () => {
+    let clock = 1_000_000;
+    const settings: HookCaptureSettings = {
+      maxPayloadBytes: DEFAULT_MAX_PAYLOAD_BYTES,
+      rateLimit: 2,
+      rateWindowMs: 60_000,
+    };
+    const { app, repository } = makeHarness({ settings, now: () => clock });
+    const body = (id: string) => JSON.stringify({ execution_id: id });
+
+    for (const id of ["exec-forged-1", "exec-forged-2"]) {
+      const res = await postHook(app, `/hooks/${TOKEN}`, body(id), {
+        "x-kintsugi-secret": "wrong-secret",
+      });
+      expect(res.status).toBe(401);
+    }
+    const forgedLimited = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      body("exec-forged-3"),
+      { "x-kintsugi-secret": "wrong-secret" },
+    );
+    expect(forgedLimited.status).toBe(429);
+    expect(forgedLimited.headers.get("Retry-After")).toBe("60");
+    expect(await forgedLimited.json()).toEqual({ error: "rate_limited" });
+
+    for (const id of ["exec-unknown-1", "exec-unknown-2"]) {
+      const res = await postHook(app, "/hooks/whk_unknown", body(id), {
+        "x-kintsugi-secret": SECRET,
+      });
+      expect(res.status).toBe(404);
+    }
+    const unknownLimited = await postHook(
+      app,
+      "/hooks/whk_unknown",
+      body("exec-unknown-3"),
+      { "x-kintsugi-secret": SECRET },
+    );
+    expect(unknownLimited.status).toBe(429);
+    expect(unknownLimited.headers.get("Retry-After")).toBe("60");
+    expect(await unknownLimited.json()).toEqual({ error: "rate_limited" });
+
+    for (const id of ["exec-ok-1", "exec-ok-2"]) {
+      const res = await postHook(app, `/hooks/${TOKEN}`, body(id), {
+        "x-kintsugi-secret": SECRET,
+      });
+      expect(res.status).toBe(200);
+    }
+    const instanceLimited = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      body("exec-ok-3"),
+      { "x-kintsugi-secret": SECRET },
+    );
+    expect(instanceLimited.status).toBe(429);
+    expect(instanceLimited.headers.get("Retry-After")).toBe("60");
+    expect(await instanceLimited.json()).toEqual({ error: "rate_limited" });
+    expect(repository.claims).toHaveLength(2);
+
+    clock += 60_000;
+    const forgedAfterWindow = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      body("exec-forged-4"),
+      { "x-kintsugi-secret": "wrong-secret" },
+    );
+    expect(forgedAfterWindow.status).toBe(401);
+    const okAfterWindow = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      body("exec-ok-4"),
+      { "x-kintsugi-secret": SECRET },
+    );
+    expect(okAfterWindow.status).toBe(200);
+    expect(repository.claims).toHaveLength(3);
+  });
+
+  it("shares one failed-auth bucket per client IP across rotated unknown tokens", async () => {
+    const settings: HookCaptureSettings = {
+      maxPayloadBytes: DEFAULT_MAX_PAYLOAD_BYTES,
+      rateLimit: 2,
+      rateWindowMs: 60_000,
+    };
+    const { service, repository } = makeHarness({ settings });
+    const body = JSON.stringify({ execution_id: "exec-ip" });
+
+    const first = await service.capture({
+      token: "whk_rotated_1",
+      secret: SECRET,
+      clientIp: "203.0.113.7",
+      rawBody: body,
+    });
+    expect(first).toEqual({ status: "not_found" });
+    const second = await service.capture({
+      token: "whk_rotated_2",
+      secret: SECRET,
+      clientIp: "203.0.113.7",
+      rawBody: body,
+    });
+    expect(second).toEqual({ status: "not_found" });
+    const third = await service.capture({
+      token: "whk_rotated_3",
+      secret: SECRET,
+      clientIp: "203.0.113.7",
+      rawBody: body,
+    });
+    expect(third).toEqual({ status: "rate_limited", retryAfterSeconds: 60 });
+
+    const otherIp = await service.capture({
+      token: "whk_rotated_4",
+      secret: SECRET,
+      clientIp: "203.0.113.8",
+      rawBody: body,
+    });
+    expect(otherIp).toEqual({ status: "not_found" });
+
+    const authenticated = await service.capture({
+      token: TOKEN,
+      secret: SECRET,
+      clientIp: "203.0.113.7",
+      rawBody: JSON.stringify({ execution_id: "exec-ip-auth" }),
+    });
+    expect(authenticated.status).toBe("ok");
+    expect(repository.claims).toHaveLength(1);
+  });
 });
 
 describe("capture enqueuer adapter", () => {

@@ -16,6 +16,7 @@ export {
   extractWorkflowId,
   type CaptureArtifactInput,
   type CaptureArtifactWriter,
+  type CaptureBodyRead,
   type CaptureClaim,
   type CaptureClaimInput,
   type CaptureEnqueuer,
@@ -30,6 +31,12 @@ export {
   type WebhookCaptureService,
 } from "./webhook.js";
 export { createCaptureEnqueuer } from "./enqueue.js";
+export {
+  createHookRateLimiter,
+  type HookRateLimitDecision,
+  type HookRateLimiter,
+  type HookRateLimiterOptions,
+} from "./rate-limit.js";
 export {
   buildTestFailurePayload,
   createTestFailureService,

@@ -154,7 +154,7 @@ function validHookBody(executionId: string): string {
   });
 }
 
-async function makeHarness() {
+async function makeHarness(options: { rateLimit?: number } = {}) {
   const instancesRepo = new MemoryInstanceRepository();
   const instances = createInstanceService({
     repository: instancesRepo,
@@ -193,7 +193,7 @@ async function makeHarness() {
     artifacts,
     enqueue: enqueuer,
     settings: loadHookCaptureSettings({
-      KINTSUGI_HOOK_RATE_LIMIT: "2",
+      KINTSUGI_HOOK_RATE_LIMIT: String(options.rateLimit ?? 2),
       KINTSUGI_HOOK_RATE_WINDOW_MS: "60000",
       KINTSUGI_HOOK_MAX_BYTES: "4096",
     }),
@@ -239,7 +239,9 @@ function expectJsonResponse(res: Response): void {
 
 describe("webhook credential abuse", () => {
   it("rejects a forged x-kintsugi-secret with 401 JSON and no side effects", async () => {
-    const { postHook, repository, artifacts, enqueuer } = await makeHarness();
+    const { postHook, repository, artifacts, enqueuer } = await makeHarness({
+      rateLimit: 100,
+    });
     const body = validHookBody("exec-forged");
 
     const forged = await postHook(WEBHOOK_TOKEN, body, {
@@ -249,13 +251,30 @@ describe("webhook credential abuse", () => {
     expectJsonResponse(forged);
     expect(await forged.json()).toEqual({ error: "unauthorized" });
 
+    const oversized = JSON.stringify({
+      execution_id: "exec-oversized-forged",
+      pad: "x".repeat(5000),
+    });
+    expect(Buffer.byteLength(oversized)).toBeGreaterThan(4096);
+    const oversizedForged = await postHook(WEBHOOK_TOKEN, oversized, {
+      "x-kintsugi-secret": FORGED_SECRET,
+    });
+    expect(oversizedForged.status).toBe(401);
+    expect(await oversizedForged.json()).toEqual({ error: "unauthorized" });
+
+    const oversizedMissing = await postHook(WEBHOOK_TOKEN, oversized);
+    expect(oversizedMissing.status).toBe(401);
+    expect(await oversizedMissing.json()).toEqual({ error: "unauthorized" });
+
     expect(repository.claims).toHaveLength(0);
     expect(artifacts.files.size).toBe(0);
     expect(enqueuer.jobs).toHaveLength(0);
   });
 
   it("rejects missing secrets and legacy header spellings with 401 JSON", async () => {
-    const { postHook, repository, artifacts, enqueuer } = await makeHarness();
+    const { postHook, repository, artifacts, enqueuer } = await makeHarness({
+      rateLimit: 100,
+    });
     const body = validHookBody("exec-legacy");
     const attempts: Array<Record<string, string>> = [
       {},
@@ -277,7 +296,9 @@ describe("webhook credential abuse", () => {
   });
 
   it("returns 404 JSON for an unknown webhook token without side effects", async () => {
-    const { postHook, repository, artifacts, enqueuer } = await makeHarness();
+    const { postHook, repository, artifacts, enqueuer } = await makeHarness({
+      rateLimit: 100,
+    });
     const res = await postHook(
       "whk_unknown_security_token",
       validHookBody("exec-unknown"),
@@ -286,6 +307,20 @@ describe("webhook credential abuse", () => {
     expect(res.status).toBe(404);
     expectJsonResponse(res);
     expect(await res.json()).toEqual({ error: "not_found" });
+
+    const oversized = JSON.stringify({
+      execution_id: "exec-oversized-unknown",
+      pad: "x".repeat(5000),
+    });
+    expect(Buffer.byteLength(oversized)).toBeGreaterThan(4096);
+    const oversizedUnknown = await postHook(
+      "whk_unknown_security_token",
+      oversized,
+      { "x-kintsugi-secret": WEBHOOK_SECRET },
+    );
+    expect(oversizedUnknown.status).toBe(404);
+    expect(await oversizedUnknown.json()).toEqual({ error: "not_found" });
+
     expect(repository.claims).toHaveLength(0);
     expect(artifacts.files.size).toBe(0);
     expect(enqueuer.jobs).toHaveLength(0);
@@ -293,13 +328,12 @@ describe("webhook credential abuse", () => {
 });
 
 describe("webhook rate limiting", () => {
-  it("returns 429 with Retry-After after the configured burst and resets after the window", async () => {
+  it("throttles forged attempts separately from the authenticated burst", async () => {
     const { postHook, repository, artifacts, enqueuer, advanceClock } =
       await makeHarness();
     const authHeaders = { "x-kintsugi-secret": WEBHOOK_SECRET };
 
-    // Failed auth attempts must not consume the authenticated rate budget.
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       const forged = await postHook(
         WEBHOOK_TOKEN,
         validHookBody(`exec-forged-${index}`),
@@ -307,6 +341,15 @@ describe("webhook rate limiting", () => {
       );
       expect(forged.status).toBe(401);
     }
+    const forgedLimited = await postHook(
+      WEBHOOK_TOKEN,
+      validHookBody("exec-forged-2"),
+      { "x-kintsugi-secret": FORGED_SECRET },
+    );
+    expect(forgedLimited.status).toBe(429);
+    expectJsonResponse(forgedLimited);
+    expect(forgedLimited.headers.get("retry-after")).toBe("60");
+    expect(await forgedLimited.json()).toEqual({ error: "rate_limited" });
 
     const first = await postHook(
       WEBHOOK_TOKEN,
