@@ -16,12 +16,15 @@ import {
   htmlContentSecurityPolicyForHtml,
 } from "../../../packages/shared/src/security.ts";
 import {
+  demoPreviewSetCookie,
+  hasDemoPreviewCookie,
   hasSessionCookie,
   hasSessionHintCookie,
   sessionHintSetCookie,
 } from "../../../packages/shared/src/session.ts";
 import {
   isAuthenticatedPagePath,
+  isDemoPreviewEntryPath,
   resolveFailureDetailShell,
 } from "../../../packages/shared/src/static-routes.ts";
 import {
@@ -87,6 +90,26 @@ function resolveFile(root, pathname) {
   return statSync(shellPath).isFile() ? shellPath : null;
 }
 
+function requestIsSecure(req) {
+  const forwarded = (req.headers["x-forwarded-proto"] ?? "")
+    .toString()
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return forwarded === "https";
+}
+
+function appendSetCookie(res, value) {
+  const existing = res.getHeader("set-cookie");
+  if (existing === undefined) {
+    res.setHeader("set-cookie", value);
+  } else if (Array.isArray(existing)) {
+    res.setHeader("set-cookie", [...existing.map(String), value]);
+  } else {
+    res.setHeader("set-cookie", [String(existing), value]);
+  }
+}
+
 /** Serve exported files for one request; 404 plain text for anything missing. */
 export function createExportServer(root = DEFAULT_ROOT, env = process.env) {
   const resolvedRoot = resolve(root);
@@ -115,9 +138,14 @@ export function createExportServer(root = DEFAULT_ROOT, env = process.env) {
       res.end("Method Not Allowed");
       return;
     }
+    const cookie = req.headers.cookie;
+    const secure = requestIsSecure(req);
     if (isAuthenticatedPagePath(pathname)) {
-      const cookie = req.headers.cookie;
-      if (!hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+      const hasCredentials =
+        hasSessionCookie(cookie) ||
+        hasSessionHintCookie(cookie) ||
+        hasDemoPreviewCookie(cookie);
+      if (!hasCredentials) {
         res.writeHead(302, {
           location: "/login",
           "cache-control": "no-store",
@@ -126,13 +154,11 @@ export function createExportServer(root = DEFAULT_ROOT, env = process.env) {
         res.end();
         return;
       }
-      if (hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
-        const forwarded = (req.headers["x-forwarded-proto"] ?? "")
-          .toString()
-          .split(",")[0]
-          .trim()
-          .toLowerCase();
-        res.setHeader("set-cookie", sessionHintSetCookie(forwarded === "https"));
+      if (
+        (hasSessionCookie(cookie) || hasDemoPreviewCookie(cookie)) &&
+        !hasSessionHintCookie(cookie)
+      ) {
+        appendSetCookie(res, sessionHintSetCookie(secure));
       }
     }
     const file = resolveFile(resolvedRoot, pathname);
@@ -150,6 +176,16 @@ export function createExportServer(root = DEFAULT_ROOT, env = process.env) {
         : (CONTENT_TYPES[extname(file)] ?? "application/octet-stream");
     if (type.startsWith("text/html")) {
       const html = readFileSync(file, "utf8");
+      if (
+        req.method === "GET" &&
+        isDemoPreviewEntryPath(pathname) &&
+        !hasSessionCookie(cookie) &&
+        !hasSessionHintCookie(cookie) &&
+        !hasDemoPreviewCookie(cookie)
+      ) {
+        appendSetCookie(res, demoPreviewSetCookie(secure));
+        appendSetCookie(res, sessionHintSetCookie(secure));
+      }
       res.writeHead(200, {
         "content-type": type,
         [CONTENT_SECURITY_POLICY_HEADER]: htmlContentSecurityPolicyForHtml(html, {

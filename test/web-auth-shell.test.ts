@@ -6,8 +6,13 @@ import type { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { freePort } from "./support/spawned-runtime.js";
 import {
+  DEMO_PREVIEW_COOKIE_NAME,
+  DEMO_PREVIEW_COOKIE_VALUE,
   SESSION_COOKIE_NAME,
   SESSION_HINT_COOKIE_NAME,
+  demoPreviewClearSetCookie,
+  demoPreviewSetCookie,
+  hasDemoPreviewCookie,
   hasSessionCookie,
   hasSessionHintCookie,
   sessionHintClearSetCookie,
@@ -74,6 +79,22 @@ function makeExportFixture(): string {
     join(dir, "instances", "index.html"),
     "<!DOCTYPE html><html><body>Instances onboarding wizard</body></html>",
   );
+  mkdirSync(join(dir, "demo"), { recursive: true });
+  writeFileSync(
+    join(dir, "demo", "index.html"),
+    "<!DOCTYPE html><html><body>Public demo Demo data</body></html>",
+  );
+  mkdirSync(join(dir, "bench"), { recursive: true });
+  writeFileSync(
+    join(dir, "bench", "index.html"),
+    "<!DOCTYPE html><html><body>WorkflowBench leaderboard</body></html>",
+  );
+  const detailDir = join(dir, "app", "failures", "unknown");
+  mkdirSync(detailDir, { recursive: true });
+  writeFileSync(
+    join(detailDir, "index.html"),
+    "<!DOCTYPE html><html><body>Authenticated failure detail shell</body></html>",
+  );
   writeFileSync(join(dir, "healthz"), '{"ok":true}');
   return dir;
 }
@@ -136,6 +157,27 @@ describe("shared session cookie contract", () => {
     expect(plain).not.toContain("HttpOnly");
     expect(plain).not.toContain("Secure");
     expect(sessionHintClearSetCookie(true)).toContain("Secure");
+  });
+
+  it("detects and formats the HttpOnly demo preview cookie", () => {
+    expect(hasDemoPreviewCookie(`theme=dark; ${DEMO_PREVIEW_COOKIE_NAME}=1`)).toBe(true);
+    expect(hasDemoPreviewCookie(`${DEMO_PREVIEW_COOKIE_NAME}=`)).toBe(false);
+    expect(hasDemoPreviewCookie(SESSION_HINT_COOKIE_NAME)).toBe(false);
+
+    const plain = demoPreviewSetCookie();
+    expect(plain).toContain(`${DEMO_PREVIEW_COOKIE_NAME}=${DEMO_PREVIEW_COOKIE_VALUE}`);
+    expect(plain).toContain("HttpOnly");
+    expect(plain).toContain("Path=/");
+    expect(plain).toContain("SameSite=Lax");
+    expect(plain).toContain("Max-Age=604800");
+    expect(plain).not.toContain("Secure");
+    expect(demoPreviewSetCookie(true)).toContain("Secure");
+
+    const cleared = demoPreviewClearSetCookie();
+    expect(cleared).toContain(`${DEMO_PREVIEW_COOKIE_NAME}=;`);
+    expect(cleared).toContain("HttpOnly");
+    expect(cleared).toContain("Max-Age=0");
+    expect(demoPreviewClearSetCookie(true)).toContain("Secure");
   });
 
   it("server auth session re-exports the shared cookie name", () => {
@@ -280,6 +322,82 @@ describe("receiver /app session guard", () => {
     expect(failures.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("issues preview and hint cookies on anonymous preview entry HTML GETs only", async () => {
+    const app = makeApp([makeExportFixture()]);
+    for (const path of ["/", "/demo", "/demo/"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(200);
+      const cookies = res.headers.getSetCookie();
+      expect(cookies, path).toHaveLength(2);
+      expect(
+        cookies.some((value) =>
+          value.startsWith(
+            `${DEMO_PREVIEW_COOKIE_NAME}=${DEMO_PREVIEW_COOKIE_VALUE}`,
+          ),
+        ),
+        path,
+      ).toBe(true);
+      expect(
+        cookies.some((value) => value.startsWith(`${SESSION_HINT_COOKIE_NAME}=1`)),
+        path,
+      ).toBe(true);
+      const preview = cookies.find((value) =>
+        value.startsWith(DEMO_PREVIEW_COOKIE_NAME),
+      );
+      expect(preview, path).toContain("HttpOnly");
+      expect(preview, path).toContain("Path=/");
+      expect(preview, path).toContain("SameSite=Lax");
+    }
+
+    for (const cookie of [
+      `${DEMO_PREVIEW_COOKIE_NAME}=1`,
+      `${SESSION_HINT_COOKIE_NAME}=1`,
+      `${SESSION_COOKIE_NAME}=opaque-token`,
+    ]) {
+      const res = await app.request("/", { headers: { cookie } });
+      expect(res.status, cookie).toBe(200);
+      expect(res.headers.get("set-cookie"), cookie).toBeNull();
+    }
+
+    const bench = await app.request("/bench");
+    expect(bench.status).toBe(200);
+    expect(bench.headers.get("set-cookie")).toBeNull();
+    const login = await app.request("/login");
+    expect(login.status).toBe(200);
+    expect(login.headers.get("set-cookie")).toBeNull();
+    const head = await app.request("/", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("serves guarded routes with the preview cookie and adds the hint when missing", async () => {
+    const app = makeApp([makeExportFixture()]);
+    const cases: Array<[string, string]> = [
+      ["/app", "Authenticated Overview"],
+      ["/failures", "Open failure queue"],
+      ["/app/failures/abc", "Authenticated failure detail shell"],
+    ];
+    for (const [path, expected] of cases) {
+      const res = await app.request(path, {
+        headers: { cookie: `${DEMO_PREVIEW_COOKIE_NAME}=1` },
+      });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type") ?? "", path).toContain("text/html");
+      expect(res.headers.get("set-cookie") ?? "", path).toContain(
+        `${SESSION_HINT_COOKIE_NAME}=1`,
+      );
+      expect(await res.text(), path).toContain(expected);
+    }
+
+    const withHint = await app.request("/app", {
+      headers: {
+        cookie: `${DEMO_PREVIEW_COOKIE_NAME}=1; ${SESSION_HINT_COOKIE_NAME}=1`,
+      },
+    });
+    expect(withHint.status).toBe(200);
+    expect(withHint.headers.get("set-cookie")).toBeNull();
+  });
+
   it("guards every authenticated page prefix and serves /instances with a session cookie", async () => {
     const app = makeApp([makeExportFixture()]);
     for (const path of [
@@ -367,6 +485,72 @@ describe("standalone export /app session guard", () => {
     const login = await fetch(`http://127.0.0.1:${port}/login`);
     expect(login.status).toBe(200);
     expect(await login.text()).toContain("Sign in");
+  });
+
+  it("issues preview cookies on entry pages and serves guarded routes with preview over loopback", async () => {
+    const fixture = makeExportFixture();
+    const port = await freePort();
+    const child = spawn(process.execPath, ["apps/web/scripts/serve-export.mjs"], {
+      env: { ...process.env, PORT: String(port), KINTSUGI_WEB_EXPORT_DIR: fixture },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(child);
+    await waitForListen(child, "listening");
+    const base = `http://127.0.0.1:${port}`;
+
+    for (const path of ["/", "/demo", "/demo/"]) {
+      const res = await fetch(`${base}${path}`);
+      expect(res.status, path).toBe(200);
+      const cookies = res.headers.getSetCookie();
+      expect(cookies, path).toHaveLength(2);
+      expect(
+        cookies.some((value) =>
+          value.startsWith(
+            `${DEMO_PREVIEW_COOKIE_NAME}=${DEMO_PREVIEW_COOKIE_VALUE}`,
+          ),
+        ),
+        path,
+      ).toBe(true);
+      expect(
+        cookies.some((value) => value.startsWith(`${SESSION_HINT_COOKIE_NAME}=1`)),
+        path,
+      ).toBe(true);
+      const preview = cookies.find((value) =>
+        value.startsWith(DEMO_PREVIEW_COOKIE_NAME),
+      );
+      expect(preview, path).toContain("HttpOnly");
+      expect(preview, path).toContain("SameSite=Lax");
+    }
+
+    const bench = await fetch(`${base}/bench`);
+    expect(bench.status).toBe(200);
+    expect(bench.headers.get("set-cookie")).toBeNull();
+    const head = await fetch(`${base}/`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("set-cookie")).toBeNull();
+
+    for (const [path, expected] of [
+      ["/app", "Authenticated Overview"],
+      ["/failures", "Open failure queue"],
+      ["/app/failures/abc", "Authenticated failure detail shell"],
+    ] as const) {
+      const res = await fetch(`${base}${path}`, {
+        headers: { cookie: `${DEMO_PREVIEW_COOKIE_NAME}=1` },
+      });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("set-cookie") ?? "", path).toContain(
+        `${SESSION_HINT_COOKIE_NAME}=1`,
+      );
+      expect(await res.text(), path).toContain(expected);
+    }
+
+    const withHint = await fetch(`${base}/failures`, {
+      headers: {
+        cookie: `${DEMO_PREVIEW_COOKIE_NAME}=1; ${SESSION_HINT_COOKIE_NAME}=1`,
+      },
+    });
+    expect(withHint.status).toBe(200);
+    expect(withHint.headers.get("set-cookie")).toBeNull();
   });
 });
 
@@ -475,6 +659,23 @@ describe("auth client transport", () => {
     expect(await fetchMe(network)).toMatchObject({ ok: false, reason: "error" });
     const malformed = (async (): Promise<Response> => jsonResponse({ tenant_id: "only" })) as typeof fetch;
     expect(await fetchMe(malformed)).toMatchObject({ ok: false, reason: "error" });
+  });
+
+  it("preserves preview: true on /api/auth/me and omits it for real sessions", async () => {
+    const previewAuth = { ...AUTH, preview: true };
+    const preview = await fetchMe(
+      (async (): Promise<Response> => jsonResponse(previewAuth)) as typeof fetch,
+    );
+    expect(preview).toEqual({ ok: true, auth: previewAuth });
+
+    const real = await fetchMe(
+      (async (): Promise<Response> => jsonResponse(AUTH)) as typeof fetch,
+    );
+    expect(real.ok).toBe(true);
+    if (real.ok) {
+      expect("preview" in real.auth).toBe(false);
+      expect(real.auth).toEqual(AUTH);
+    }
   });
 
   it("posts logout and maps response/network outcomes", async () => {

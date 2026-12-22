@@ -15,6 +15,8 @@ import type {
   RegistrationService,
 } from "../auth/registration.js";
 import {
+  demoPreviewClearSetCookie,
+  hasDemoPreviewCookie,
   isSecureRequest,
   serializeSessionCookie,
   sessionHintSetCookie,
@@ -169,6 +171,11 @@ export function registerAccountRoutes(
       }),
     );
     c.header("Set-Cookie", sessionHintSetCookie(secure), { append: true });
+    if (hasDemoPreviewCookie(c.req.header("cookie"))) {
+      c.header("Set-Cookie", demoPreviewClearSetCookie(secure), {
+        append: true,
+      });
+    }
     return c.json(
       {
         ok: true,

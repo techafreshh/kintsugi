@@ -45,6 +45,11 @@ export function isAuthenticatedPagePath(pathname: string): boolean {
   );
 }
 
+/** Public entry pages that start an anonymous read-only demo preview (issue #374). */
+export function isDemoPreviewEntryPath(pathname: string): boolean {
+  return pathname === "/" || pathname === "/demo" || pathname === "/demo/";
+}
+
 /** True when a decoded URL segment is safe as a single failure id. */
 function isSafeIdSegment(value: string): boolean {
   if (value === "" || value === "." || value === "..") return false;

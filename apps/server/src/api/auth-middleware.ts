@@ -6,6 +6,7 @@
  * `403 demo_read_only` (issue #109).
  */
 import type { Context, MiddlewareHandler } from "hono";
+import { resolveDemoPreviewAuth } from "../auth/preview.js";
 import type { AuthContext, AuthService } from "../auth/service.js";
 import { readSessionToken } from "../auth/session.js";
 import { DEMO_TENANT_ID, isPublicDemoPath } from "../demo/ids.js";
@@ -23,8 +24,12 @@ async function resolveContext(
   c: Context<AppEnv>,
   auth: AuthService,
 ): Promise<AuthContext | null> {
-  const token = readSessionToken(c.req.header("cookie"));
-  return token === null ? null : auth.verifySession(token);
+  const cookie = c.req.header("cookie");
+  const token = readSessionToken(cookie);
+  // A real session cookie always wins; an invalid token is never downgraded
+  // to the read-only demo preview.
+  if (token !== null) return auth.verifySession(token);
+  return resolveDemoPreviewAuth(cookie);
 }
 
 export function createSessionGuard(auth: AuthService): MiddlewareHandler<AppEnv> {

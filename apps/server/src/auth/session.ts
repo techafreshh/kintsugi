@@ -4,14 +4,17 @@
  * SHA-256 hex digest so a leaked sessions row cannot be replayed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import {
-  SESSION_COOKIE_NAME,
+import { SESSION_COOKIE_NAME } from "@kintsugi/shared";
+
+export { SESSION_COOKIE_NAME };
+export {
+  DEMO_PREVIEW_COOKIE_NAME,
+  demoPreviewClearSetCookie,
+  demoPreviewSetCookie,
+  hasDemoPreviewCookie,
   sessionHintClearSetCookie,
   sessionHintSetCookie,
 } from "@kintsugi/shared";
-
-export { SESSION_COOKIE_NAME };
-export { sessionHintClearSetCookie, sessionHintSetCookie };
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_TOKEN_BYTES = 32;
 
