@@ -11,8 +11,8 @@ import {
 import { formatTimestamp } from "@/features/failures/format";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import {
-  statusBadgeVariant,
-  statusLabel,
+  failureStatusBadgeVariant,
+  failureStatusLabel,
 } from "@/features/failures/list/status";
 import {
   failureTitle,
@@ -66,10 +66,10 @@ export function OverviewRecentFeed({
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <Badge
-                        variant={statusBadgeVariant(item.status)}
+                        variant={failureStatusBadgeVariant(item.status)}
                         size="sm"
                       >
-                        {statusLabel(item.status)}
+                        {failureStatusLabel(item.status)}
                       </Badge>
                       <span className="min-w-0 break-words text-sm font-medium text-foreground">
                         {failureTitle(item)}

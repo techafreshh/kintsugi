@@ -6,6 +6,7 @@
  * `replay_failed` is a terminal error status like `failed`: it has no incoming
  * pipeline edges and is dismissable through the `api` stage.
  */
+import { normalizeFailureStatus } from "@kintsugi/shared";
 import type { FailureStage, FailureStatus } from "./types.js";
 
 export const FAILURE_STATUSES: readonly FailureStatus[] = [
@@ -105,6 +106,32 @@ export function normalizeStatus(value: unknown): FailureStatus | null {
   }
   if (key === "published") return "published";
   return STATUS_SET.has(key) ? (key as FailureStatus) : null;
+}
+
+const PERSISTED_LIST_STATUS: Readonly<Record<string, FailureStatus>> = {
+  new: "new",
+  diagnosing: "diagnosing",
+  diagnosed: "diagnosed",
+  patch_ready: "patched",
+  replaying: "verifying",
+  replay_failed: "replay_failed",
+  awaiting_approval: "awaiting_approval",
+  published: "published",
+  verified: "verified",
+  rolled_back: "rolled_back",
+  dismissed: "dismissed",
+};
+
+/**
+ * Maps a list query status token (PRD pill vocabulary or legacy alias) onto
+ * the persisted failure status used by repository filters; returns null when
+ * no persisted failure status exists for the token.
+ */
+export function normalizeListStatusFilter(value: unknown): FailureStatus | null {
+  if (typeof value !== "string") return null;
+  const key = normalizeFailureStatus(value);
+  if (key === "") return null;
+  return PERSISTED_LIST_STATUS[key] ?? null;
 }
 
 /** Normalizes stage names; the API/user dismissal owner accepts `user` too. */

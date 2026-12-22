@@ -1,4 +1,5 @@
 export * from "./error-workflow.js";
+export * from "./failure-status.js";
 export * from "./health.js";
 export * from "./metrics.js";
 export * from "./security.js";

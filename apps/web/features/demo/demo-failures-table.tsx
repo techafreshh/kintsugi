@@ -16,7 +16,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { emptyValue, formatTimestamp } from "@/features/failures/format";
-import { statusBadgeVariant, statusLabel } from "@/features/failures/list/status";
+import {
+  failureStatusBadgeVariant,
+  failureStatusLabel,
+} from "@/features/failures/list/status";
 import { cn } from "@/lib/utils";
 import type { DemoFailureListItem } from "./types.js";
 
@@ -99,11 +102,11 @@ export function DemoFailuresTable({
                   </TableCell>
                   <TableCell className="align-top">
                     <Badge
-                      variant={statusBadgeVariant(failure.status)}
+                      variant={failureStatusBadgeVariant(failure.status)}
                       size="sm"
                       className="font-mono"
                     >
-                      {statusLabel(failure.status)}
+                      {failureStatusLabel(failure.status)}
                     </Badge>
                   </TableCell>
                   <TableCell className="hidden whitespace-normal align-top md:table-cell">

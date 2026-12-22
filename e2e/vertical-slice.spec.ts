@@ -385,7 +385,7 @@ test("onboarding → capture → replay → approve → verified", async ({ page
       main.getByRole("heading", { name: "Failure detail", exact: true }),
     ).toBeVisible();
     await expect(
-      main.getByText("patched", { exact: true }).first(),
+      main.getByText("patch_ready", { exact: true }).first(),
     ).toBeVisible();
     await expect(
       main.getByText(state.expected.failureClass, { exact: true }),

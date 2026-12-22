@@ -5,7 +5,11 @@
  */
 import { scrubEvidencePointers } from "../pipeline/evidence.js";
 import { computeFailureFingerprint, extractLastNodeName, resolveErrorClass } from "./fingerprint.js";
-import { evaluateTransition, normalizeStatus } from "./state-machine.js";
+import {
+  evaluateTransition,
+  normalizeListStatusFilter,
+  normalizeStatus,
+} from "./state-machine.js";
 import {
   isFailureId,
   type FailureDetailData,
@@ -101,7 +105,7 @@ function normalizeListQuery(
   let status: string | null = null;
   const rawStatus = firstQueryValue(query, ["status"]);
   if (rawStatus !== null) {
-    const normalized = normalizeStatus(rawStatus);
+    const normalized = normalizeListStatusFilter(rawStatus);
     if (normalized === null) return { ok: true, empty: true };
     status = normalized;
   }

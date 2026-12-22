@@ -603,7 +603,8 @@ describe("overview UI static contracts", () => {
     expect(inbox).toContain("failureDetailPath");
     expect(inbox).toContain("FAILURES_APP_PATH");
     expect(inbox).toContain("Open failures");
-    expect(inbox).toContain("statusBadgeVariant");
+    expect(inbox).toContain("failureStatusBadgeVariant");
+    expect(inbox).toContain("failureStatusLabel");
     expect(inbox).toContain("min-w-0");
 
     const workflows = read(`${featureDir}/overview-top-workflows.tsx`);
@@ -627,6 +628,8 @@ describe("overview UI static contracts", () => {
     expect(recent).toContain("formatTimestamp");
     expect(recent).toContain("instanceLabelById");
     expect(recent).toContain("failureDetailPath");
+    expect(recent).toContain("failureStatusBadgeVariant");
+    expect(recent).toContain("failureStatusLabel");
     expect(recent).toContain("min-w-0");
   });
 

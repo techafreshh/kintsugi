@@ -34,6 +34,8 @@ const FAILURE_DISMISSED = "55555555-5555-4555-8555-555555555555";
 const FAILURE_VERIFIED = "66666666-6666-4666-8666-666666666666";
 const FAILURE_TENANT_B = "77777777-7777-4777-8777-777777777777";
 const FAILURE_REPLAY_FAILED = "12121212-1212-4121-8121-121212121212";
+const FAILURE_PATCHED = "13131313-1313-4131-8131-131313131313";
+const FAILURE_VERIFYING = "14141414-1414-4144-8144-141414141414";
 const DIAGNOSIS_ID = "88888888-8888-4888-8888-888888888888";
 const PATCH_ID = "99999999-9999-4999-8999-999999999999";
 const REPLAY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -289,6 +291,8 @@ describe("failure list routes", () => {
     repository.add(
       failureRecord({ id: FAILURE_REPLAY_FAILED, status: "replay_failed" }),
     );
+    repository.add(failureRecord({ id: FAILURE_PATCHED, status: "patched" }));
+    repository.add(failureRecord({ id: FAILURE_VERIFYING, status: "verifying" }));
 
     const replayFailed = await app.request("/api/failures?status=replay_failed", {
       headers: headersA,
@@ -323,6 +327,49 @@ describe("failure list routes", () => {
     expect(dismissedBody.failures.map((failure) => failure.id)).toEqual([
       FAILURE_DISMISSED,
     ]);
+
+    const patchReady = await app.request("/api/failures?status=patch_ready", {
+      headers: headersA,
+    });
+    expect(patchReady.status).toBe(200);
+    const patchReadyBody = (await patchReady.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(patchReadyBody.failures.map((failure) => failure.id)).toEqual([
+      FAILURE_PATCHED,
+    ]);
+    expect(patchReadyBody.failures[0]?.status).toBe("patched");
+
+    const patchedAlias = await app.request("/api/failures?status=patched", {
+      headers: headersA,
+    });
+    expect(patchedAlias.status).toBe(200);
+    const patchedAliasBody = (await patchedAlias.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(patchedAliasBody.failures.map((failure) => failure.id)).toEqual([
+      FAILURE_PATCHED,
+    ]);
+
+    const replaying = await app.request("/api/failures?status=replaying", {
+      headers: headersA,
+    });
+    expect(replaying.status).toBe(200);
+    const replayingBody = (await replaying.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(replayingBody.failures.map((failure) => failure.id)).toEqual([
+      FAILURE_VERIFYING,
+    ]);
+
+    for (const unsupported of ["replay_passed", "publishing"]) {
+      const response = await app.request(
+        `/api/failures?status=${unsupported}`,
+        { headers: headersA },
+      );
+      expect(response.status, unsupported).toBe(200);
+      expect(await response.json(), unsupported).toEqual({ failures: [] });
+    }
 
     const filtered = await app.request(
       `/api/failures?instance=${INSTANCE_ID}&workflow=wf-2&from=2026-01-05&to=2026-01-05`,

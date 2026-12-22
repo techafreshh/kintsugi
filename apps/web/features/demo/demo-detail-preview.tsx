@@ -16,8 +16,8 @@ import { TimelineCard } from "@/features/failures/detail/timeline-card";
 import type { FailureDetail } from "@/features/failures/detail/types";
 import { formatTimestamp } from "@/features/failures/format";
 import {
-  statusBadgeVariant,
-  statusLabel,
+  failureStatusBadgeVariant,
+  failureStatusLabel,
 } from "@/features/failures/list/status";
 
 /**
@@ -39,11 +39,11 @@ export function DemoDetailPreview({
               Failure preview
             </CardTitle>
             <Badge
-              variant={statusBadgeVariant(detail.status)}
+              variant={failureStatusBadgeVariant(detail.status)}
               size="sm"
               className="font-mono"
             >
-              {statusLabel(detail.status)}
+              {failureStatusLabel(detail.status)}
             </Badge>
           </div>
           <CardDescription className="text-pretty break-words">

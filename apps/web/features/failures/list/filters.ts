@@ -3,7 +3,7 @@
  * list. Date bounds are inclusive UTC calendar days matching the server's
  * `YYYY-MM-DD` normalization.
  */
-import { normalizeStatusKey } from "@/features/failures/list/status";
+import { normalizeFailureStatusKey } from "@/features/failures/list/status";
 import type { FailureFilters, FailureListItem } from "./types.js";
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,7 +40,7 @@ function parseDateOnly(value: string): Date | null {
 /** Parses URL query params into normalized filters; invalid values are ignored. */
 export function parseFailureFilters(searchParams: URLSearchParams): FailureFilters {
   const statusRaw = firstParam(searchParams, ["status"]);
-  const status = statusRaw === "" ? "" : normalizeStatusKey(statusRaw);
+  const status = statusRaw === "" ? "" : normalizeFailureStatusKey(statusRaw);
 
   const instanceId = firstParam(searchParams, ["instance", "instance_id"]);
   const workflowId = firstParam(searchParams, ["workflow", "workflow_id"]);
@@ -56,7 +56,7 @@ export function parseFailureFilters(searchParams: URLSearchParams): FailureFilte
 /** Serializes only active filters into canonical query params. */
 export function buildFailureSearchParams(filters: FailureFilters): URLSearchParams {
   const params = new URLSearchParams();
-  const status = normalizeStatusKey(filters.status);
+  const status = normalizeFailureStatusKey(filters.status);
   if (status !== "") params.set("status", status);
   const instanceId = filters.instanceId.trim();
   if (instanceId !== "") params.set("instance", instanceId);
@@ -70,7 +70,7 @@ export function buildFailureSearchParams(filters: FailureFilters): URLSearchPara
 }
 
 export function hasActiveFailureFilters(filters: FailureFilters): boolean {
-  const status = normalizeStatusKey(filters.status);
+  const status = normalizeFailureStatusKey(filters.status);
   const from = filters.from.trim();
   const to = filters.to.trim();
   return (
@@ -99,7 +99,7 @@ export function filterFailures(
   rows: readonly FailureListItem[],
   filters: FailureFilters,
 ): FailureListItem[] {
-  const status = normalizeStatusKey(filters.status);
+  const status = normalizeFailureStatusKey(filters.status);
   const instanceId = filters.instanceId.trim();
   const workflowId = filters.workflowId.trim().toLowerCase();
   const from = parseDateOnly(filters.from);
@@ -108,7 +108,7 @@ export function filterFailures(
   const toMs = to === null ? null : to.getTime() + DAY_MS - 1;
 
   return rows.filter((row) => {
-    if (status !== "" && normalizeStatusKey(row.status) !== status) return false;
+    if (status !== "" && normalizeFailureStatusKey(row.status) !== status) return false;
     if (instanceId !== "" && (row.instanceId?.trim() ?? "") !== instanceId) {
       return false;
     }

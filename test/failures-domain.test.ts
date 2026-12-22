@@ -8,6 +8,7 @@ import {
   extractLastNodeName,
   FAILURE_STATUSES,
   normalizeErrorClass,
+  normalizeListStatusFilter,
   normalizeStatus,
   resolveErrorClass,
   type FailureDetailData,
@@ -169,6 +170,40 @@ describe("failure lifecycle state machine", () => {
     expect(new Set(FAILURE_STATUSES).size).toBe(FAILURE_STATUSES.length);
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
+  });
+
+  it("maps list filter tokens onto persisted failure statuses", () => {
+    const mapping: Array<[string, string | null]> = [
+      ["new", "new"],
+      ["received", "new"],
+      ["diagnosing", "diagnosing"],
+      ["diagnosed", "diagnosed"],
+      ["patch_ready", "patched"],
+      ["patched", "patched"],
+      ["patching", "patched"],
+      ["replaying", "verifying"],
+      ["verifying", "verifying"],
+      ["replay_failed", "replay_failed"],
+      ["replayFailed", "replay_failed"],
+      ["failed", "replay_failed"],
+      ["awaiting-approval", "awaiting_approval"],
+      ["flagged", "awaiting_approval"],
+      ["published", "published"],
+      ["promoted", "published"],
+      ["verified", "verified"],
+      ["rolled_back", "rolled_back"],
+      ["reverted", "rolled_back"],
+      ["dismissed", "dismissed"],
+      ["rejected", "dismissed"],
+      ["replay_passed", null],
+      ["publishing", null],
+      ["bogus", null],
+      ["   ", null],
+    ];
+    for (const [input, expected] of mapping) {
+      expect(normalizeListStatusFilter(input), input).toBe(expected);
+    }
+    expect(normalizeListStatusFilter(42)).toBeNull();
   });
 
   it("allows every owned edge with its stage", () => {
@@ -390,6 +425,14 @@ describe("failure service use cases", () => {
 
     const emptyStatus = await service.list(TENANT_A, { status: "bogus" });
     expect(emptyStatus).toEqual({ ok: true, failures: [] });
+    expect(await service.list(TENANT_A, { status: "replay_passed" })).toEqual({
+      ok: true,
+      failures: [],
+    });
+    expect(await service.list(TENANT_A, { status: "publishing" })).toEqual({
+      ok: true,
+      failures: [],
+    });
     expect(repository.listCalls).toHaveLength(0);
 
     const emptyInstance = await service.list(TENANT_A, {
@@ -438,6 +481,33 @@ describe("failure service use cases", () => {
       tenantId: TENANT_A,
       filters: {
         status: "replay_failed",
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
+
+    await service.list(TENANT_A, { status: "patch_ready" });
+    expect(repository.listCalls[3]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        status: "patched",
+        instanceId: null,
+        workflowId: null,
+        from: null,
+        to: null,
+      },
+    });
+
+    await service.list(TENANT_A, { status: "patched" });
+    expect(repository.listCalls[4]?.filters.status).toBe("patched");
+
+    await service.list(TENANT_A, { status: "replaying" });
+    expect(repository.listCalls[5]).toEqual({
+      tenantId: TENANT_A,
+      filters: {
+        status: "verifying",
         instanceId: null,
         workflowId: null,
         from: null,

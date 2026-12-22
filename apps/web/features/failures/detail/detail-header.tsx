@@ -11,8 +11,8 @@ import {
 } from "@/components/ui/card";
 import { emptyValue, formatTimestamp } from "@/features/failures/format";
 import {
-  statusBadgeVariant,
-  statusLabel,
+  failureStatusBadgeVariant,
+  failureStatusLabel,
 } from "@/features/failures/list/status";
 import { DetailMetaItem } from "./detail-meta";
 import { formatDuration } from "./format";
@@ -41,8 +41,8 @@ export function FailureDetailHeader({
           <CardTitle render={<h1 />} className="text-balance text-xl">
             Failure detail
           </CardTitle>
-          <Badge variant={statusBadgeVariant(detail.status)} size="sm">
-            {statusLabel(detail.status)}
+          <Badge variant={failureStatusBadgeVariant(detail.status)} size="sm">
+            {failureStatusLabel(detail.status)}
           </Badge>
         </div>
         <CardDescription className="break-all font-mono text-xs">

@@ -13,8 +13,12 @@ export {
 export {
   CANONICAL_FAILURE_STATUSES,
   DEFINED_FAILURE_STATUSES,
+  FAILURE_FILTER_STATUSES,
   collectFailureStatuses,
   countFailuresByStatus,
+  failureStatusBadgeVariant,
+  failureStatusLabel,
+  normalizeFailureStatusKey,
   normalizeStatusKey,
   REPLAY_FAILED_STATUS,
   statusBadgeVariant,
