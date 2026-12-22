@@ -79,12 +79,14 @@ Expected outcomes, all exit `0`:
      wired to `POST /api/patches/:id/rollback`; the endpoint republishes the
      stored snapshot version and marks patch/failure/approval `rolled_back`
      (covered by [test/approvals-api.test.ts](../test/approvals-api.test.ts)
-     and [test/approvals.test.ts](../test/approvals.test.ts)).
+     and [test/approvals.test.ts](../test/approvals.test.ts) plus
+     [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts)).
    - **Reject path:** pending approval rows expose a Reject button wired to
      `POST /api/patches/:id/reject` (alias `/api/approvals/:id/reject`), which
      marks patch/failure/approval `rejected` with an `approval_rejected` audit
      (covered by [test/approvals-api.test.ts](../test/approvals-api.test.ts),
-     [test/approvals.test.ts](../test/approvals.test.ts), and
+     [test/approvals.test.ts](../test/approvals.test.ts),
+     [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts), and
      [test/approvals-live.test.ts](../test/approvals-live.test.ts)).
    - **Artifacts:** desktop and mobile screenshots for approvals and the
      verified failure detail are written under the gitignored
@@ -196,7 +198,7 @@ in the external submission.
 | Sandbox verification and replay | Tests | [test/sandbox-harness.test.ts](../test/sandbox-harness.test.ts), [test/sandbox-verify.test.ts](../test/sandbox-verify.test.ts), [test/replay-framework.test.ts](../test/replay-framework.test.ts), [test/replay-http.test.ts](../test/replay-http.test.ts), [test/replay-mock-proxy.test.ts](../test/replay-mock-proxy.test.ts), [test/replay-runtime-contract.test.ts](../test/replay-runtime-contract.test.ts), [test/web-failure-detail-replay-control.test.ts](../test/web-failure-detail-replay-control.test.ts); `npm test` |
 | Customer-side runner and cassette proxy | Tests | [test/runner-server.test.ts](../test/runner-server.test.ts), [test/runner-local-security.test.ts](../test/runner-local-security.test.ts), [test/runner-mock-proxy.test.ts](../test/runner-mock-proxy.test.ts), [test/runner-workflow-transform.test.ts](../test/runner-workflow-transform.test.ts); `npm test` |
 | Deterministic tiers and escalate-only gates | Tests | [test/tier.test.ts](../test/tier.test.ts), [test/gates.test.ts](../test/gates.test.ts); `npm test` |
-| Approval, reject, publish, rollback, and post-publish verification | Tests + E2E | [test/approvals.test.ts](../test/approvals.test.ts), [test/approvals-api.test.ts](../test/approvals-api.test.ts), [test/approvals-live.test.ts](../test/approvals-live.test.ts), [test/verify-prod.test.ts](../test/verify-prod.test.ts), [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts); `npm run e2e` |
+| Approval, reject, publish, rollback, and post-publish verification | Tests + E2E | [test/approvals.test.ts](../test/approvals.test.ts), [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts), [test/approvals-api.test.ts](../test/approvals-api.test.ts), [test/approvals-live.test.ts](../test/approvals-live.test.ts), [test/verify-prod.test.ts](../test/verify-prod.test.ts), [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts); `npm run e2e` |
 | Legacy dashboard with agent traces | Tests + URL | [test/dashboard.test.ts](../test/dashboard.test.ts), [test/llm-traced.test.ts](../test/llm-traced.test.ts); `/dashboard`, `/dashboard/events/:id` |
 | v2 failure, instance, and artifact APIs | Tests | [test/failures-api.test.ts](../test/failures-api.test.ts), [test/instances-api.test.ts](../test/instances-api.test.ts), [test/artifacts.test.ts](../test/artifacts.test.ts), [test/n8n-v2-client.test.ts](../test/n8n-v2-client.test.ts); `npm test` |
 | CLI `fix` / `seed-demo` and demo seeding | Tests + CLI | [test/cli-fix.test.ts](../test/cli-fix.test.ts), [test/seedDemo.test.ts](../test/seedDemo.test.ts), [test/demo-seed.test.ts](../test/demo-seed.test.ts); `./bin/kintsugi fix <event-id>`, `./bin/kintsugi seed-demo`, `npm run demo:seed` |
