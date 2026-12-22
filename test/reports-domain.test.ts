@@ -188,6 +188,39 @@ describe("weekly aggregation", () => {
     expect(report.replayTotal).toBe(4);
   });
 
+  it("buckets Sunday failures in the prior week while current week rolls over Monday UTC", () => {
+    const report = buildWeeklyReport({
+      failures: [
+        {
+          id: "boundary-before",
+          workflowId: "wf-boundary",
+          workflowName: "Boundary Flow",
+          status: "new",
+          createdAt: "2026-03-08T23:59:59.000Z",
+          mttrMs: null,
+        },
+      ],
+      replays: [],
+      now: "2026-03-09T00:00:01.000Z",
+    });
+    expect(report.week).toBe("2026-W11");
+    expect(report.weekStart).toBe("2026-03-09");
+    expect(report.weeks).toEqual([
+      {
+        week: "2026-W10",
+        weekStart: "2026-03-02",
+        failures: 1,
+        fixed: 0,
+        fixRate: 0,
+        mttrMinutes: 0,
+        mttrMs: null,
+      },
+    ]);
+    expect(serializeWeeklyCsv(report)).toBe(
+      "week,failures,fix_rate,mttr_minutes\n2026-W10,1,0,0\n",
+    );
+  });
+
   it("buckets failures by ISO week newest-first with per-week fix rate and MTTR", () => {
     const failures = [
       failure({
