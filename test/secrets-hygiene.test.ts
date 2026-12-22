@@ -20,6 +20,8 @@ const embeddedRuntime = readFileSync(
   "apps/server/src/runtime/embedded-postgres.ts",
   "utf8",
 );
+// Issue #356: the API shutdown fixture must not embed password-bearing URLs.
+const apiShutdownTest = readFileSync("test/api-shutdown.test.ts", "utf8");
 // Built at runtime so the test file itself carries no credential-shaped literal.
 const embeddedDefault = ["kintsugi", "kintsugi"].join(":");
 const legacyOpenAiKeyShape = new RegExp(["sk", "[A-Za-z0-9_-]{16,}"].join("-"));
@@ -29,6 +31,11 @@ const passwordAssignmentShape = new RegExp(
   "i",
 );
 const plaintextPasswordSample = ["hunter2", "hunter2"].join("");
+const urlCredentialShape = new RegExp(
+  ["postgres(?:ql)?", "://", "[^\\s/@'\"`]+:", "[^\\s/@'\"`]*@"].join(""),
+  "i",
+);
+const passwordlessApiDbUrl = "postgres://kintsugi@127.0.0.1:1/kintsugi";
 
 describe("secrets hygiene", () => {
   it(".env.example leaves every PASSWORD assignment blank", () => {
@@ -71,5 +78,13 @@ describe("secrets hygiene", () => {
     expect(embeddedRuntime).not.toContain(embeddedDefault);
     expect(embeddedRuntime).toContain("node:crypto");
     expect(embeddedRuntime).toContain("randomBytes(");
+  });
+
+  it("API shutdown fixture uses only a passwordless unreachable database URL", () => {
+    expect(apiShutdownTest).not.toContain(embeddedDefault);
+    expect(apiShutdownTest).not.toMatch(urlCredentialShape);
+    expect(apiShutdownTest).toContain(
+      `DATABASE_URL: "${passwordlessApiDbUrl}"`,
+    );
   });
 });
