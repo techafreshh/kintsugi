@@ -773,7 +773,8 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
         [failureId],
       );
       const diagnosis = await client.query(
-        `SELECT failure_class, root_cause, confidence, rule_hits, evidence
+        `SELECT failure_class, root_cause, confidence, rule_hits, evidence,
+                affected_nodes, recommended_fix
          FROM diagnoses
          WHERE failure_id = $1
          ORDER BY created_at DESC, id DESC
@@ -794,10 +795,23 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     expect(detail.patchRefusalReason).toBe("credentials");
     expect(detail.diagnosis).toMatchObject({
       failure_class: "credential_or_permission",
+      affected_nodes: ["Map"],
+      recommended_fix: expect.stringMatching(/credential|token|API key/i),
     });
     expect(detail.diagnosis?.rule_hits).toContain("http_401");
     expect(Array.isArray(detail.diagnosis?.evidence)).toBe(true);
     expect(JSON.stringify(detail.diagnosis?.evidence)).toContain("401");
+
+    const detailResponse = await app.request(`/api/failures/${failureId}`, {
+      headers: { cookie: `kintsugi_session=${sessionToken}` },
+    });
+    expect(detailResponse.status).toBe(200);
+    const detailBody = (await detailResponse.json()) as Record<string, unknown>;
+    expect(detailBody.diagnosis).toMatchObject({
+      failure_class: "credential_or_permission",
+      affected_nodes: ["Map"],
+      recommended_fix: expect.stringMatching(/credential|token|API key/i),
+    });
 
     expect(await patchRows(failureId)).toHaveLength(0);
     const refusals = await failureAuditRows(failureId, "patch_refused");
@@ -860,7 +874,7 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
         [failureId],
       );
       const diagnosis = await client.query(
-        `SELECT failure_class, rule_hits
+        `SELECT failure_class, rule_hits, affected_nodes, recommended_fix
          FROM diagnoses
          WHERE failure_id = $1
          ORDER BY created_at DESC, id DESC
@@ -879,8 +893,23 @@ describeLive("capture pipeline against live Postgres and fake n8n", () => {
     });
     expect(detail.status).toBe("patched");
     expect(detail.patchRefusalReason).toBeNull();
-    expect(detail.diagnosis).toMatchObject({ failure_class: "rate_limit" });
+    expect(detail.diagnosis).toMatchObject({
+      failure_class: "rate_limit",
+      affected_nodes: ["HTTP Request"],
+      recommended_fix: expect.stringMatching(/retry|backoff/i),
+    });
     expect(detail.diagnosis?.rule_hits).toContain("http_429");
+
+    const detailResponse = await app.request(`/api/failures/${failureId}`, {
+      headers: { cookie: `kintsugi_session=${sessionToken}` },
+    });
+    expect(detailResponse.status).toBe(200);
+    const detailBody = (await detailResponse.json()) as Record<string, unknown>;
+    expect(detailBody.diagnosis).toMatchObject({
+      failure_class: "rate_limit",
+      affected_nodes: ["HTTP Request"],
+      recommended_fix: expect.stringMatching(/retry|backoff/i),
+    });
 
     const patches = await patchRows(failureId);
     expect(patches).toHaveLength(1);

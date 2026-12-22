@@ -72,6 +72,9 @@ describe("diagnosis rules migration and isolation contracts", () => {
     ]) {
       expect(ids, id).toContain(id);
     }
+    for (const rule of DIAGNOSIS_RULES) {
+      expect(rule.recommendedFix.trim().length, rule.id).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -93,6 +96,10 @@ describe("deterministic diagnosis rules", () => {
     expect(result.root_cause).toContain("401");
     expect(result.rootCause).toBe(result.root_cause);
     expect(result.confidence).toBeGreaterThanOrEqual(0.7);
+    expect(result.affected_nodes).toEqual(["Map"]);
+    expect(result.affectedNodes).toEqual(result.affected_nodes);
+    expect(result.recommended_fix).toEqual(expect.stringMatching(/credential|token|API key/i));
+    expect(result.recommendedFix).toBe(result.recommended_fix);
     expect(result.evidence.length).toBeGreaterThan(0);
     for (const pointer of result.evidence) expectPointerShape(pointer as unknown as Record<string, unknown>);
   });
@@ -117,6 +124,10 @@ describe("deterministic diagnosis rules", () => {
     expect(result.failure_class).toBe("rate_limit");
     expect(result.rule_hits).toContain("http_429");
     expect(result.conclusive).toBe(true);
+    expect(result.affected_nodes).toEqual(["Map"]);
+    expect(result.affectedNodes).toEqual(["Map"]);
+    expect(result.recommended_fix).toEqual(expect.stringMatching(/retry|backoff/i));
+    expect(result.recommendedFix).toBe(result.recommended_fix);
   });
 
   it("recognizes HTTP statuses from execution error text and runData", () => {
@@ -287,6 +298,40 @@ describe("deterministic diagnosis rules", () => {
     expect(network.failure_class).toBe("network_error");
     expect(network.rule_hits).toContain("node_http_network");
     expect(network.conclusive).toBe(true);
+    expect(network.affected_nodes).toEqual(["HTTP Request"]);
+    expect(network.recommended_fix).toEqual(expect.stringMatching(/upstream|endpoint|connection/i));
+  });
+
+  it("derives affected nodes in deterministic first-seen order without duplicates", () => {
+    const fixture = {
+      execution: {
+        data: {
+          resultData: {
+            runData: {
+              "Set First": [
+                {
+                  executionStatus: "error",
+                  nodeType: "n8n-nodes-base.set",
+                  error: { message: "node execution failed" },
+                },
+              ],
+              "Set Second": [
+                {
+                  executionStatus: "error",
+                  nodeType: "n8n-nodes-base.set",
+                  error: { message: "node execution failed" },
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+    const result = evaluateDiagnosisRules(fixture);
+    expect(result.rule_hits).toContain("node_set_heuristic");
+    expect(result.affected_nodes).toEqual(["Set First", "Set Second"]);
+    expect(result.affectedNodes).toEqual(result.affected_nodes);
+    expect(evaluateDiagnosisRules(fixture)).toEqual(result);
   });
 
   it("stays inconclusive for generic fetch failures and malformed input without throwing", () => {
@@ -313,12 +358,21 @@ describe("deterministic diagnosis rules", () => {
       rootCause: null,
       ruleHits: [],
     });
+    expect(inconclusive.affected_nodes).toEqual([]);
+    expect(inconclusive.affectedNodes).toEqual([]);
+    expect(inconclusive.recommended_fix).toBeNull();
+    expect(inconclusive.recommendedFix).toBeNull();
 
     for (const malformed of [null, undefined, 42, "plain failure", [], {}, { payload: {} }]) {
       expect(() => evaluateDiagnosisRules(malformed)).not.toThrow();
       expect(() => buildEvidencePointers(malformed)).not.toThrow();
       expect(() => collectDiagnosisEvidence(malformed)).not.toThrow();
-      expect(evaluateDiagnosisRules(malformed).conclusive).toBe(false);
+      const result = evaluateDiagnosisRules(malformed);
+      expect(result.conclusive).toBe(false);
+      expect(result.affected_nodes).toEqual([]);
+      expect(result.affectedNodes).toEqual([]);
+      expect(result.recommended_fix).toBeNull();
+      expect(result.recommendedFix).toBeNull();
     }
   });
 

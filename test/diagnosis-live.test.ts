@@ -288,7 +288,8 @@ describeLive("deterministic diagnosis against live Postgres", () => {
   async function diagnosisRows(failureId: string): Promise<Array<Record<string, unknown>>> {
     return tenantScope(applicationPool!, tenantA).run(async (client) => {
       const result = await client.query(
-        `SELECT failure_class, summary, root_cause, confidence, rule_hits, evidence
+        `SELECT failure_class, summary, root_cause, confidence, rule_hits,
+                evidence, affected_nodes, recommended_fix
          FROM diagnoses
          WHERE failure_id = $1
          ORDER BY created_at ASC, id ASC`,
@@ -347,9 +348,13 @@ describeLive("deterministic diagnosis against live Postgres", () => {
         rule_hits: expect.arrayContaining(["http_401"]),
         evidence: expect.any(Array),
         evidence_pointers: expect.any(Array),
+        affected_nodes: ["Map"],
+        recommended_fix: expect.stringMatching(/credential|token|API key/i),
       },
     });
     const diagnosis = body.diagnosis as Record<string, unknown>;
+    expect(diagnosis.affected_nodes).toEqual(["Map"]);
+    expect(diagnosis.recommended_fix).toEqual(expect.stringMatching(/credential|token|API key/i));
     expect(diagnosis.root_cause).toBe(diagnosis.summary);
     expect(diagnosis.evidence).toEqual(diagnosis.evidence_pointers);
     const evidence = diagnosis.evidence as Array<Record<string, unknown>>;
@@ -371,6 +376,8 @@ describeLive("deterministic diagnosis against live Postgres", () => {
       diagnosis: {
         failure_class: "credential_or_permission",
         root_cause: expect.stringContaining("401"),
+        affected_nodes: ["Map"],
+        recommended_fix: expect.stringMatching(/credential|token|API key/i),
       },
     });
 
@@ -381,6 +388,8 @@ describeLive("deterministic diagnosis against live Postgres", () => {
       root_cause: expect.stringContaining("401"),
       summary: expect.stringContaining("401"),
       confidence: expect.any(Number),
+      affected_nodes: ["Map"],
+      recommended_fix: expect.stringMatching(/credential|token|API key/i),
     });
     expect(rows[0]?.rule_hits).toContain("http_401");
     expect(Array.isArray(rows[0]?.evidence)).toBe(true);
@@ -430,6 +439,8 @@ describeLive("deterministic diagnosis against live Postgres", () => {
       diagnosis: {
         failure_class: "field_mapping_or_schema",
         rule_hits: expect.arrayContaining(["http_422"]),
+        affected_nodes: ["Map"],
+        recommended_fix: expect.stringMatching(/payload|field|schema/i),
       },
     });
     const diagnosis = body.diagnosis as Record<string, unknown>;
@@ -448,6 +459,10 @@ describeLive("deterministic diagnosis against live Postgres", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.rule_hits).toContain("http_422");
     expect(Array.isArray(rows[0]?.evidence)).toBe(true);
+    expect(rows[0]).toMatchObject({
+      affected_nodes: ["Map"],
+      recommended_fix: expect.stringMatching(/payload|field|schema/i),
+    });
   });
 
   it("keeps inconclusive failures in diagnosing and writes no transition audit", async () => {
@@ -466,6 +481,8 @@ describeLive("deterministic diagnosis against live Postgres", () => {
         root_cause: null,
         confidence: 0,
         rule_hits: [],
+        affected_nodes: [],
+        recommended_fix: null,
       },
     });
     const state = await tenantScope(applicationPool!, tenantA).run(async (client) => {
@@ -478,7 +495,12 @@ describeLive("deterministic diagnosis against live Postgres", () => {
     expect(state).toBe("diagnosing");
     const rows = await diagnosisRows(FAILURE_INCONCLUSIVE);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ failure_class: null, confidence: 0 });
+    expect(rows[0]).toMatchObject({
+      failure_class: null,
+      confidence: 0,
+      affected_nodes: [],
+      recommended_fix: null,
+    });
     expect(rows[0]?.rule_hits).toEqual([]);
     expect(await auditCount(FAILURE_INCONCLUSIVE, "diagnosis")).toBe(0);
   });
@@ -517,6 +539,10 @@ describeLive("deterministic diagnosis against live Postgres", () => {
     const failureRepo: FailureRepository = createFailuresRepository(applicationPool!);
     const detail = await failureRepo.findDetail(tenantA, FAILURE_422);
     expect(detail?.diagnosis?.ruleHits).toContain("http_422");
+    expect(detail?.diagnosis?.affectedNodes).toEqual(["Map"]);
+    expect(detail?.diagnosis?.recommendedFix).toEqual(
+      expect.stringMatching(/payload|field|schema/i),
+    );
     expect(detail?.diagnosis?.evidence?.[0]).toMatchObject({
       kind: expect.any(String),
       quote: expect.any(String),

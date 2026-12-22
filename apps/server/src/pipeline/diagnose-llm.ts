@@ -138,10 +138,14 @@ function acceptedResult(
     rule_hits: ruleHits,
     evidence,
     conclusive: true,
+    affected_nodes: verdict.affected_nodes,
+    recommended_fix: verdict.recommended_fix,
     failureClass: verdict.failure_class,
     rootCause: verdict.root_cause,
     ruleHits,
     evidencePointers: evidence,
+    affectedNodes: verdict.affected_nodes,
+    recommendedFix: verdict.recommended_fix,
   };
 }
 

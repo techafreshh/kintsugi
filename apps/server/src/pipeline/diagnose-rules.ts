@@ -27,6 +27,7 @@ export interface DiagnosisRuleDefinition {
   id: string;
   failureClass: string;
   rootCause: string;
+  recommendedFix: string;
   confidence: number;
   evaluate: (context: DiagnosisRuleContext) => EvidencePointer[] | null;
 }
@@ -38,10 +39,14 @@ export interface RuleDiagnosisResult {
   rule_hits: string[];
   evidence: EvidencePointer[];
   conclusive: boolean;
+  affected_nodes: string[];
+  recommended_fix: string | null;
   failureClass: string | null;
   rootCause: string | null;
   ruleHits: string[];
   evidencePointers: EvidencePointer[];
+  affectedNodes: string[];
+  recommendedFix: string | null;
 }
 
 const PROPERTY_PATTERNS = [
@@ -216,12 +221,14 @@ function httpRule(
   code: number,
   failureClass: string,
   rootCause: string,
+  recommendedFix: string,
   confidence: number,
 ): DiagnosisRuleDefinition {
   return {
     id,
     failureClass,
     rootCause,
+    recommendedFix,
     confidence,
     evaluate: ({ collection }) => {
       const matches = collection.http.filter((entry) => entry.code === code);
@@ -235,6 +242,7 @@ function textRule(
   id: string,
   failureClass: string,
   rootCause: string,
+  recommendedFix: string,
   confidence: number,
   patterns: readonly RegExp[],
 ): DiagnosisRuleDefinition {
@@ -242,6 +250,7 @@ function textRule(
     id,
     failureClass,
     rootCause,
+    recommendedFix,
     confidence,
     evaluate: ({ collection, text }) => {
       if (!matchesAny(text, patterns)) return null;
@@ -254,6 +263,7 @@ function nodeTypeRule(
   id: string,
   failureClass: string,
   rootCause: string,
+  recommendedFix: string,
   confidence: number,
   kind: string,
 ): DiagnosisRuleDefinition {
@@ -261,6 +271,7 @@ function nodeTypeRule(
     id,
     failureClass,
     rootCause,
+    recommendedFix,
     confidence,
     evaluate: ({ collection }) => {
       const nodes = failingNodes(collection).filter((node) =>
@@ -279,6 +290,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     401,
     "credential_or_permission",
     "HTTP 401 Unauthorized: upstream rejected credentials or API key",
+    "Verify the upstream API key or token, refresh expired credentials, and attach the valid credential to the failing HTTP Request node.",
     0.96,
   ),
   httpRule(
@@ -286,6 +298,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     403,
     "credential_or_permission",
     "HTTP 403 Forbidden: missing permission or scope for the upstream request",
+    "Grant the missing permission or scope to the upstream credential, then rerun the failing HTTP Request node.",
     0.96,
   ),
   httpRule(
@@ -293,6 +306,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     429,
     "rate_limit",
     "HTTP 429 Too Many Requests: rate limited; retry with backoff",
+    "Reduce request volume and enable bounded retry with backoff on the failing HTTP Request node.",
     0.95,
   ),
   httpRule(
@@ -300,12 +314,14 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     422,
     "field_mapping_or_schema",
     "HTTP 422 Unprocessable Entity: request payload does not match upstream field mapping or schema",
+    "Align the request payload fields with the upstream schema and required field mapping before retrying.",
     0.92,
   ),
   textRule(
     "property_error",
     "expression_error",
     "Property or reference error: an expression read a missing or undefined property",
+    "Guard the expression against missing or undefined properties and reference fields that exist on the incoming item.",
     0.87,
     PROPERTY_PATTERNS,
   ),
@@ -313,6 +329,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "expression_error",
     "expression_error",
     "Expression evaluation failed: invalid expression or syntax error in node parameters",
+    "Fix the invalid expression or syntax in the failing node and verify referred fields and functions exist.",
     0.86,
     EXPRESSION_PATTERNS,
   ),
@@ -320,6 +337,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "missing_data",
     "missing_data",
     "Missing or empty data: required input data or field was not present",
+    "Ensure the required input field or data exists upstream and map it into the failing node before execution.",
     0.84,
     MISSING_DATA_PATTERNS,
   ),
@@ -327,6 +345,8 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     id: "empty_output",
     failureClass: "missing_data",
     rootCause: "Empty node output: upstream returned zero items for the next node",
+    recommendedFix:
+      "Check the upstream filter or query that produced zero items and provide fallback data for the next node.",
     confidence: 0.82,
     evaluate: ({ collection, text }) => {
       const nodes = collection.nodes.filter((node) => node.isEmptyOutput);
@@ -349,6 +369,8 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     id: "node_http_network",
     failureClass: "network_error",
     rootCause: "Network connection failure to an upstream HTTP endpoint",
+    recommendedFix:
+      "Check upstream endpoint availability, DNS, and TLS settings, then retry the HTTP connection.",
     confidence: 0.88,
     evaluate: ({ collection, text }) => {
       if (!matchesAny(text, NETWORK_PATTERNS)) return null;
@@ -359,6 +381,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "node_code_heuristic",
     "expression_error",
     "Code node failure: custom code threw a runtime or syntax error",
+    "Fix the runtime or syntax error in the Code node, guard missing fields, and handle errors explicitly.",
     0.82,
     "code",
   ),
@@ -366,6 +389,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "node_if_heuristic",
     "expression_error",
     "IF/Switch condition failure: branch condition could not be evaluated",
+    "Fix the IF/Switch condition so it compares existing fields with valid expressions.",
     0.81,
     "if",
   ),
@@ -373,6 +397,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "node_set_heuristic",
     "field_mapping_or_schema",
     "Set node mapping failure: configured field mappings do not match incoming data",
+    "Align the Set node field mappings with the incoming item fields and required output schema.",
     0.8,
     "set",
   ),
@@ -380,6 +405,7 @@ export const DIAGNOSIS_RULES: readonly DiagnosisRuleDefinition[] = [
     "node_merge_heuristic",
     "missing_data",
     "Merge node failure: inputs were missing or mismatched for the merge mode",
+    "Verify every Merge node input runs and supplies matching data for the configured merge mode.",
     0.8,
     "merge",
   ),
@@ -417,6 +443,23 @@ function dedupePointers(pointers: readonly EvidencePointer[]): EvidencePointer[]
     result.push(normalized);
   }
   return result;
+}
+
+function deriveAffectedNodes(
+  evidence: readonly EvidencePointer[],
+  collection: CollectedDiagnosisEvidence,
+): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: string | null): void => {
+    if (value === null || value.trim() === "" || seen.has(value)) return;
+    seen.add(value);
+    names.push(value);
+  };
+  for (const pointer of evidence) add(pointer.node);
+  if (names.length > 0) return names;
+  for (const node of failingNodes(collection)) add(node.name);
+  return names;
 }
 
 interface MatchedRule {
@@ -470,10 +513,14 @@ export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisRes
         rule_hits: [],
         evidence,
         conclusive: false,
+        affected_nodes: [],
+        recommended_fix: null,
         failureClass: null,
         rootCause: null,
         ruleHits: [],
         evidencePointers: evidence,
+        affectedNodes: [],
+        recommendedFix: null,
       };
     }
     const ruleEvidence = dedupePointers(
@@ -486,17 +533,24 @@ export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisRes
     const failureClass = selected.rule.failureClass;
     const rootCause = selected.rule.rootCause;
     const confidence = selected.rule.confidence;
+    const conclusive = confidence >= CONCLUSIVE_CONFIDENCE;
+    const affectedNodes = conclusive ? deriveAffectedNodes(evidence, collection) : [];
+    const recommendedFix = conclusive ? selected.rule.recommendedFix : null;
     return {
       failure_class: failureClass,
       root_cause: rootCause,
       confidence,
       rule_hits: hitIds,
       evidence,
-      conclusive: confidence >= CONCLUSIVE_CONFIDENCE,
+      conclusive,
+      affected_nodes: affectedNodes,
+      recommended_fix: recommendedFix,
       failureClass,
       rootCause,
       ruleHits: hitIds,
       evidencePointers: evidence,
+      affectedNodes,
+      recommendedFix,
     };
   } catch {
     return {
@@ -506,10 +560,14 @@ export function evaluateDiagnosisRules(input: EvaluationInput): RuleDiagnosisRes
       rule_hits: [],
       evidence: [],
       conclusive: false,
+      affected_nodes: [],
+      recommended_fix: null,
       failureClass: null,
       rootCause: null,
       ruleHits: [],
       evidencePointers: [],
+      affectedNodes: [],
+      recommendedFix: null,
     };
   }
 }
