@@ -196,6 +196,10 @@ describe("demo route and feature contracts", () => {
     expect(page).toContain("fetchDemoDetail");
     expect(page).toContain("<PublicShell>");
     expect(page).toContain("</PublicShell>");
+    expect(page).toContain('from "@/components/ui/badge"');
+    expect(page).toContain("<Badge");
+    expect(page).toContain("Read-only");
+    expect(page).toContain("Public demo");
     expect(page).toContain("<DemoBanner />");
     expect(page).toContain("<DemoFailuresTable");
     expect(page).toContain("<DemoDetailPreview");
@@ -212,14 +216,10 @@ describe("demo route and feature contracts", () => {
 
     const banner = read(`${FEATURE_DIR}/demo-banner.tsx`);
     expect(banner).toContain('from "@/components/ui/alert"');
-    expect(banner).toContain('from "@/components/ui/badge"');
     expect(banner).toContain("<Alert");
     expect(banner).toContain('variant="info"');
     expect(banner).toContain("<AlertTitle>Demo data</AlertTitle>");
     expect(banner).toContain("<AlertDescription>");
-    expect(banner).toContain("<Badge");
-    expect(banner).toContain("Read-only");
-    expect(banner).toContain("Public demo");
   });
 
   it("uses the shared public shell with public navigation, not the authenticated app shell", () => {
