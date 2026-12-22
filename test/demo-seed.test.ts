@@ -320,4 +320,30 @@ describe("demo scripts, docs, and module boundaries", () => {
     expect(readme).toContain("/api/demo");
     expect(readme).toContain("Demo data");
   });
+
+  it("documents standalone start:api demo seeding in AGENTS.md (issue #386)", () => {
+    const lines = read("AGENTS.md").split("\n");
+    const mainRow = lines.find((line) =>
+      line.startsWith("| `apps/server/src/main.ts` |"),
+    );
+    expect(mainRow).toBeDefined();
+    expect(mainRow).toContain("public demo workspace");
+    expect(mainRow).toContain("parseSeedDemoSetting");
+    expect(mainRow).toContain("seedDemoWorkspace");
+    expect(mainRow).toContain("KINTSUGI_SEED_DEMO");
+    expect(mainRow).toContain("/healthz");
+    expect(mainRow).toContain("No route definitions");
+
+    const startApiLine = lines
+      .map((line) => line.trim())
+      .find((line) => line.startsWith("npm run start:api"));
+    expect(startApiLine).toBeDefined();
+    expect(startApiLine).toContain("demo");
+    expect(startApiLine).toContain("KINTSUGI_SEED_DEMO");
+    expect(startApiLine).toContain('GET /healthz -> {"ok":true}');
+
+    const mainSource = read("apps/server/src/main.ts");
+    expect(mainSource).toContain("parseSeedDemoSetting");
+    expect(mainSource).toContain("seedDemoWorkspace");
+  });
 });
