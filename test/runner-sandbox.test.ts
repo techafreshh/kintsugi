@@ -569,6 +569,7 @@ describe("no-socket and runner Dockerfile static contracts", () => {
 
   it("no Kintsugi-hosted code references or mounts the host container socket", () => {
     const serverFiles = [
+      "apps/server/src/replay/local-runner-client.ts",
       "apps/server/src/replay/runner-client.ts",
       "apps/server/src/replay/runner-token.ts",
       "apps/server/src/replay/runner-strategy.ts",
@@ -594,6 +595,7 @@ describe("no-socket and runner Dockerfile static contracts", () => {
       expect(text).not.toContain(SOCKET_NAME);
     }
     const serverReplay = [
+      "apps/server/src/replay/local-runner-client.ts",
       "apps/server/src/replay/runner-client.ts",
       "apps/server/src/replay/runner-token.ts",
       "apps/server/src/replay/runner-strategy.ts",
