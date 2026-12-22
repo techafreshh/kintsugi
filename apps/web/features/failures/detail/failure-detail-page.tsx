@@ -14,6 +14,7 @@ import {
 } from "./detail-states";
 import { DiagnosisCard } from "./diagnosis-card";
 import { PatchCard } from "./patch-card";
+import { RecurrenceCard } from "./recurrence-card";
 import { parseFailureIdFromPath } from "./paths";
 import {
   REPLAY_POLL_INTERVAL_MS,
@@ -152,6 +153,7 @@ export function FailureDetailPage(): React.ReactElement {
         diagnosis={state.detail.diagnosis}
         refusalReason={state.detail.refusalReason}
       />
+      <RecurrenceCard detail={state.detail} />
       <TraceCard traces={state.detail.traces} />
       <PatchCard patches={state.detail.patches} />
       <ReplayCard

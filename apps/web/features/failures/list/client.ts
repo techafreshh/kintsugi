@@ -28,7 +28,31 @@ function parseFailureListItem(value: unknown): FailureListItem | null {
   if (id === null) return null;
   const status =
     optionalString(record.status)?.trim() ?? "unknown";
-  return {
+  const priorFailureId = firstString(record, [
+    "prior_failure_id",
+    "priorFailureId",
+    "linked_failure_id",
+    "linkedFailureId",
+    "recurrence_of",
+    "recurrenceOf",
+    "previous_failure_id",
+    "previousFailureId",
+  ]);
+  const rollbackFlag = record.rollback_proposed ?? record.rollbackProposed;
+  const proposal = record.rollback_proposal ?? record.rollbackProposal;
+  const rollbackPatchId = firstString(record, [
+    "rollback_patch_id",
+    "rollbackPatchId",
+    "rollback_target_patch_id",
+    "rollbackTargetPatchId",
+  ]);
+  const rollbackProposed =
+    rollbackFlag === true ||
+    (typeof rollbackFlag === "string" &&
+      rollbackFlag.trim().toLowerCase() === "true") ||
+    (typeof proposal === "object" && proposal !== null) ||
+    rollbackPatchId !== null;
+  const item: FailureListItem = {
     id: id.trim(),
     status,
     instanceId: firstString(record, ["instance_id", "instanceId"]),
@@ -38,6 +62,9 @@ function parseFailureListItem(value: unknown): FailureListItem | null {
     createdAt: firstString(record, ["created_at", "createdAt"]),
     updatedAt: firstString(record, ["updated_at", "updatedAt"]),
   };
+  if (priorFailureId !== null) item.priorFailureId = priorFailureId;
+  if (rollbackProposed) item.rollbackProposed = true;
+  return item;
 }
 
 function parseFailuresPayload(value: unknown): FailureListItem[] | null {

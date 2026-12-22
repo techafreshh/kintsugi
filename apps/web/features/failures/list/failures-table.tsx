@@ -117,12 +117,25 @@ export function FailuresTable({
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Badge
-                      variant={statusBadgeVariant(failure.status)}
-                      size="sm"
-                    >
-                      {statusLabel(failure.status)}
-                    </Badge>
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={statusBadgeVariant(failure.status)}
+                        size="sm"
+                      >
+                        {statusLabel(failure.status)}
+                      </Badge>
+                      {failure.priorFailureId !== null &&
+                      failure.priorFailureId !== undefined ? (
+                        <Badge variant="secondary" size="sm">
+                          Recurrence
+                        </Badge>
+                      ) : null}
+                      {failure.rollbackProposed === true ? (
+                        <Badge variant="warning" size="sm">
+                          Rollback proposed
+                        </Badge>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     <span

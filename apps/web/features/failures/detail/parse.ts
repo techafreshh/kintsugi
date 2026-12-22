@@ -36,6 +36,7 @@ import {
   parseArtifacts,
   replayLogsKey,
 } from "@/features/failures/detail/parse-artifacts";
+import { parseRecurrence } from "@/features/failures/detail/parse-recurrence";
 import { parseTraces } from "@/features/failures/detail/parse-trace";
 import {
   artifactApiPath,
@@ -349,5 +350,6 @@ export function parseFailureDetail(value: unknown): FailureDetail | null {
     replays,
     traces,
     artifacts: parseArtifacts(value, rawPatches, rawReplays),
+    recurrence: parseRecurrence(value),
   };
 }
