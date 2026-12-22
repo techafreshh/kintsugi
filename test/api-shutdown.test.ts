@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -406,4 +406,34 @@ describe("API entrypoint signal draining", () => {
       }
     },
   );
+});
+
+describe("API drain order documentation contract (issue #455)", () => {
+  it("flushes telemetry between HTTP server close and queue/pool teardown in startApi", () => {
+    const source = readFileSync("apps/server/src/main.ts", "utf8");
+    const drainStart = source.indexOf("stopPromise = (async () => {");
+    expect(drainStart).toBeGreaterThanOrEqual(0);
+    const drainEnd = source.indexOf("})();", drainStart);
+    expect(drainEnd).toBeGreaterThan(drainStart);
+    const drain = source.slice(drainStart, drainEnd);
+
+    const closeServerIndex = drain.indexOf("await closeServer(server)");
+    const telemetryIndex = drain.indexOf("await telemetry.flush()");
+    const queueStopIndex = drain.indexOf("await queue.stop()");
+    const poolEndIndex = drain.indexOf("await pool.end()");
+    expect(closeServerIndex).toBeGreaterThanOrEqual(0);
+    expect(telemetryIndex).toBeGreaterThan(closeServerIndex);
+    expect(queueStopIndex).toBeGreaterThan(telemetryIndex);
+    expect(poolEndIndex).toBeGreaterThan(queueStopIndex);
+  });
+
+  it("documents the telemetry flush in the AGENTS.md main.ts drain shorthand", () => {
+    const agents = readFileSync("AGENTS.md", "utf8");
+    const mainRow = agents
+      .split("\n")
+      .find((line) => line.startsWith("| `apps/server/src/main.ts` |"));
+    expect(mainRow).toBeDefined();
+    expect(mainRow).toContain("server → telemetry flush → queue → pool");
+    expect(agents).not.toContain("server → queue → pool");
+  });
 });
