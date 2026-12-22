@@ -29,10 +29,12 @@ Expected outcomes, all exit `0`:
   reliability suites pass (reliability tests skip cleanly when Postgres is
   unreachable; run them against Postgres for full evidence).
 - `npm run e2e` — builds the workspace, installs Playwright Chromium, creates
-  an isolated temp Postgres database, starts the real built API, worker, and
-  static web export behind one loopback gateway with loopback fake n8n and
-  runner servers, and reports `1 passed` for
-  [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts).
+  an isolated temp Postgres database, seeds the fixed demo workspace, starts
+  the real built API, worker, and static web export behind one loopback
+  gateway with loopback fake n8n and runner servers, and runs
+  [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts),
+  [e2e/guarded-routes-tour.spec.ts](../e2e/guarded-routes-tour.spec.ts), and
+  the mobile button typography spec.
 - `npm run eval` — prints `Pass rate: 6/6 (100%) threshold=90% PASS` and exits
   `0`.
 
@@ -117,6 +119,27 @@ those cookies the same pages still redirect `302 /login` with
 [test/web-auth-shell.test.ts](../test/web-auth-shell.test.ts),
 [test/web-failure-detail-preview.test.ts](../test/web-failure-detail-preview.test.ts),
 and [test/runtime-unified.test.ts](../test/runtime-unified.test.ts).
+
+#### Guarded-route visual tour coverage (issue #377)
+
+`GUARDED_ROUTE_TOUR` in
+[packages/shared/src/static-routes.ts](../packages/shared/src/static-routes.ts)
+lists every guarded screen path and label: `/app`, `/failures`,
+`/app/failures`, `/app/failures/unknown`, `/app/approvals`, `/instances`,
+`/app/instances`, `/audit`, `/app/audit`, `/reports`, `/app/reports`, and
+`/settings`. The tour starts anonymous, captures a `/login` baseline at
+`1280×720` and `390×844`, then opens `/` to acquire the preview and hint
+cookies before visiting every manifest route. Each capture must land on the
+route (never `/login`), show the `Preview` badge and seeded ready content, have
+no mobile horizontal overflow, pass PNG validation, and differ byte-for-byte
+from the login baseline; the browser context also keeps `POST /api/instances`
+at `403 {"error":"demo_read_only"}` and `GET /api/approvals` populated from the
+seeded demo workspace. The E2E database fixture seeds that demo workspace with
+`apps/server/dist/demo/seed-cli.js`, and screenshots remain under the
+gitignored `e2e/artifacts/screenshots/` directory. Covered by
+[e2e/guarded-routes-tour.spec.ts](../e2e/guarded-routes-tour.spec.ts),
+[e2e/fixtures/route-tour.ts](../e2e/fixtures/route-tour.ts), and
+[test/guarded-route-tour.test.ts](../test/guarded-route-tour.test.ts).
 
 ### Manual compose path
 

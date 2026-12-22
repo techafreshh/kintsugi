@@ -85,11 +85,19 @@ Additional security coverage lives in
 - The vertical slice asserts 5/5 replay assertions pass with 1 mocked call and
   0 violations, exactly 1 publish (`updateWorkflow=1`, `publishWorkflow=1`,
   `publishedVersionId="v2"`), and zero off-origin browser requests.
-- Four screenshot captures are written per run at 1280×720 and 390×844 for the
-  approvals and failure detail screens
-  ([e2e/fixtures/screenshots.ts](../e2e/fixtures/screenshots.ts)); the
-  generated PNGs live under the gitignored `e2e/artifacts/screenshots/`
-  directory and are not committed.
+- Four screenshot captures are written by the vertical slice at 1280×720 and
+  390×844 for the approvals and failure detail screens
+  ([e2e/fixtures/screenshots.ts](../e2e/fixtures/screenshots.ts)).
+- The guarded-route preview tour
+  ([e2e/guarded-routes-tour.spec.ts](../e2e/guarded-routes-tour.spec.ts) and
+  [e2e/fixtures/route-tour.ts](../e2e/fixtures/route-tour.ts)) walks all 12
+  guarded routes from the shared `GUARDED_ROUTE_TOUR` manifest after acquiring
+  the read-only preview identity via `/`, verifies seeded content and the
+  `Preview` badge, asserts `GET /api/approvals` is populated and preview
+  mutations stay `403 demo_read_only`, and captures desktop `1280×720` plus
+  mobile `390×844` screenshots that are each byte-distinct from the `/login`
+  baseline. Generated PNGs live under the gitignored
+  `e2e/artifacts/screenshots/` directory and are not committed.
 
 ## Reproduce
 

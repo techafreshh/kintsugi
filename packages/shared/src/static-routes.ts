@@ -50,6 +50,35 @@ export function isDemoPreviewEntryPath(pathname: string): boolean {
   return pathname === "/" || pathname === "/demo" || pathname === "/demo/";
 }
 
+/** One authenticated screen visited by the guarded-route preview tour (issue #377). */
+export interface GuardedRouteTourEntry {
+  /** Guarded route path opened in the browser; dynamic detail uses the exported `unknown` shell. */
+  path: string;
+  /** Human-readable screen title paired with the path in tour evidence. */
+  label: string;
+}
+
+/**
+ * Every guarded screen the preview visual tour exercises (issue #377):
+ * aliases included so route-split hosts cannot miss an `(app)` screen, and
+ * every entry satisfies `isAuthenticatedPagePath`. Display labels only; page
+ * readiness selectors stay in the E2E fixture.
+ */
+export const GUARDED_ROUTE_TOUR: readonly GuardedRouteTourEntry[] = [
+  { path: "/app", label: "Overview" },
+  { path: "/failures", label: "Failures" },
+  { path: "/app/failures", label: "Failures" },
+  { path: "/app/failures/unknown", label: "Failure detail" },
+  { path: "/app/approvals", label: "Approvals" },
+  { path: "/instances", label: "Instances" },
+  { path: "/app/instances", label: "Instances" },
+  { path: "/audit", label: "Audit" },
+  { path: "/app/audit", label: "Audit" },
+  { path: "/reports", label: "Reports" },
+  { path: "/app/reports", label: "Reports" },
+  { path: "/settings", label: "Settings" },
+];
+
 /** True when a decoded URL segment is safe as a single failure id. */
 function isSafeIdSegment(value: string): boolean {
   if (value === "" || value === "." || value === "..") return false;
