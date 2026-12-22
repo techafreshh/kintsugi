@@ -320,6 +320,29 @@ export async function prepareFailureRecurrence(
   return { decision: initial.decision, audits };
 }
 
+export interface RecurrenceRefreshInput {
+  tenantId: string;
+  failureId: string | null;
+}
+
+/**
+ * Re-evaluates recurrence for a status-changing write seam: refreshes the
+ * linked failure's stored rollback proposal statuses and reconciles later
+ * failures in the caller's tenant transaction. Status-only changes preserve
+ * proposed timestamps and append no link/proposal audits.
+ */
+export async function prepareRecurrenceRefresh(
+  client: TenantClient,
+  input: RecurrenceRefreshInput,
+): Promise<PreparedFailureRecurrence | null> {
+  if (input.failureId === null) return null;
+  return prepareFailureRecurrence(client, {
+    tenantId: input.tenantId,
+    failureId: input.failureId,
+    reconcileLater: true,
+  });
+}
+
 /**
  * Appends prepared recurrence audits. Callers invoke this only after every
  * failure row lock has been acquired so the tenant audit advisory lock is

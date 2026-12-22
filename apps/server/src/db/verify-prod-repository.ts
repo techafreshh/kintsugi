@@ -17,6 +17,10 @@ import {
   PATCH_CONTEXT_SELECT,
 } from "./patch-publish-mappers.js";
 import { loadVerifyContext } from "./patch-context-reader.js";
+import {
+  emitRecurrenceAudits,
+  prepareRecurrenceRefresh,
+} from "./recurrence-repository.js";
 import type { TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -156,6 +160,10 @@ export function createVerifyProdRepository(
                    AND failure_id = $4::uuid)`,
           [input.patchId, input.verifiedAt, input.mttrMs, failureId],
         );
+        const recurrence = await prepareRecurrenceRefresh(client, {
+          tenantId: input.tenantId,
+          failureId,
+        });
         await appendAuditEvent(client, {
           tenantId: input.tenantId,
           actor: input.actor ?? "verify-prod",
@@ -176,6 +184,9 @@ export function createVerifyProdRepository(
             actor: input.actor ?? "verify-prod",
           },
         });
+        if (recurrence !== null) {
+          await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+        }
         return okOrMissing(await loadVerifyContext(client, input.patchId));
       });
     },

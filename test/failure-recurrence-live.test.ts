@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createAuditService } from "../apps/server/src/audit/index.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createApprovalRepository } from "../apps/server/src/db/approval-repository.js";
 import {
   appendAuditEvent,
   createAuditRepository,
@@ -20,6 +21,7 @@ import {
   createRecurrenceLinker,
   linkFailureRecurrence,
 } from "../apps/server/src/db/recurrence-repository.js";
+import { createVerifyProdRepository } from "../apps/server/src/db/verify-prod-repository.js";
 import { createFailuresRepository } from "../apps/server/src/db/repositories/failures.js";
 import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
 import {
@@ -190,6 +192,137 @@ describeLive("failure recurrence against live Postgres", () => {
     expect(outcome.status).toBe("recorded");
     if (outcome.status !== "recorded") throw new Error("patch not recorded");
     return outcome.patch.id;
+  }
+
+  async function readStoredProposal(
+    tenantId: string,
+    failureId: string,
+  ): Promise<{
+    proposal: RollbackProposal | null;
+    proposedAt: string | null;
+  }> {
+    const result = await tenantScope(applicationPool!, tenantId).run(
+      (client) =>
+        client.query(
+          `SELECT rollback_proposal, rollback_proposed_at
+             FROM failures WHERE id = $1`,
+          [failureId],
+        ),
+    );
+    const row = result.rows[0];
+    if (row === undefined) return { proposal: null, proposedAt: null };
+    const raw = row.rollback_proposal;
+    const proposal =
+      raw === null || raw === undefined
+        ? null
+        : typeof raw === "string"
+          ? (JSON.parse(raw) as RollbackProposal)
+          : (raw as RollbackProposal);
+    const rawProposedAt = row.rollback_proposed_at;
+    const proposedAt =
+      rawProposedAt === null || rawProposedAt === undefined
+        ? null
+        : rawProposedAt instanceof Date
+          ? rawProposedAt.toISOString()
+          : String(rawProposedAt);
+    return { proposal, proposedAt };
+  }
+
+  async function recurrenceAuditCounts(
+    tenantId: string,
+    failureId: string,
+  ): Promise<{ linked: number; proposed: number }> {
+    const result = await tenantScope(applicationPool!, tenantId).run(
+      (client) =>
+        client.query(
+          `SELECT action, count(*)::int AS count
+             FROM audit_events
+            WHERE action IN ('failure_linked', 'rollback_proposed')
+              AND payload->>'failure_id' = $1
+            GROUP BY action`,
+          [failureId],
+        ),
+    );
+    let linked = 0;
+    let proposed = 0;
+    for (const row of result.rows) {
+      if (row.action === "failure_linked") linked = Number(row.count);
+      if (row.action === "rollback_proposed") proposed = Number(row.count);
+    }
+    return { linked, proposed };
+  }
+
+  async function expectSingleRecurrenceAudits(
+    tenantId: string,
+    failureId: string,
+  ): Promise<void> {
+    expect(await recurrenceAuditCounts(tenantId, failureId)).toEqual({
+      linked: 1,
+      proposed: 1,
+    });
+  }
+
+  async function seedLinkedRecurrence(
+    priorId: string,
+    laterId: string,
+    workflowId: string,
+    createdAt: string,
+  ): Promise<{ patchId: string }> {
+    await seedFailure({
+      id: priorId,
+      tenantId: tenantA,
+      workflowId,
+      status: "diagnosing",
+      createdAt,
+    });
+    const diagnosis = await recordDiagnosis(tenantA, priorId);
+    const patchId = await recordLowRiskPatch(tenantA, priorId, diagnosis);
+    const laterCreatedAt = new Date(
+      Date.parse(createdAt) + 10 * 60_000,
+    ).toISOString();
+    await seedFailure({
+      id: laterId,
+      tenantId: tenantA,
+      workflowId,
+      status: "new",
+      timeline: null,
+      payload: PAYLOAD,
+      createdAt: laterCreatedAt,
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: laterId,
+    });
+    return { patchId };
+  }
+
+  async function serializedDetail(
+    tenantId: string,
+    failureId: string,
+  ): Promise<Record<string, unknown>> {
+    const outcome = await createFailureService({
+      repository: failuresRepository(),
+    }).detail(tenantId, failureId);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("detail unavailable");
+    return serializeFailureDetail(outcome.failure);
+  }
+
+  async function serializedListEntry(
+    tenantId: string,
+    workflowId: string,
+    failureId: string,
+  ): Promise<Record<string, unknown>> {
+    const outcome = await createFailureService({
+      repository: failuresRepository(),
+    }).list(tenantId, { workflow: workflowId });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("list unavailable");
+    const entry = outcome.failures.find(
+      (item) => item.failure.id === failureId,
+    );
+    if (entry === undefined) throw new Error("listed failure missing");
+    return { ...serializeFailureListEntry(entry) };
   }
 
   beforeAll(async () => {
@@ -813,8 +946,8 @@ describeLive("failure recurrence against live Postgres", () => {
         },
       },
       rollback_proposal: {
-        prior_failure_status: "patched",
-        prior_patch_status: "patch_ready",
+        prior_failure_status: "published",
+        prior_patch_status: "verified",
       },
     });
 
@@ -843,10 +976,344 @@ describeLive("failure recurrence against live Postgres", () => {
         },
       },
       rollback_proposal: {
-        prior_failure_status: "patched",
-        prior_patch_status: "patch_ready",
+        prior_failure_status: "published",
+        prior_patch_status: "verified",
       },
     });
+  });
+
+  it("refreshes the stored rollback proposal across publish, verify, and rollback seams", async () => {
+    const SEAM_PRIOR = "44444444-4444-4444-8444-4444444444c1";
+    const SEAM_LATER = "44444444-4444-4444-8444-4444444444c2";
+    const WORKFLOW = "wf-status-snapshot-publish";
+    const { patchId } = await seedLinkedRecurrence(
+      SEAM_PRIOR,
+      SEAM_LATER,
+      WORKFLOW,
+      "2026-05-02T18:00:00.000Z",
+    );
+    const before = await readStoredProposal(tenantA, SEAM_LATER);
+    expect(before.proposal).toMatchObject({
+      prior_failure_status: "patched",
+      prior_patch_status: "patch_ready",
+    });
+    expect(before.proposedAt).not.toBeNull();
+    const originalProposedAt = before.proposal?.proposed_at;
+    const originalCreatedAt = before.proposal?.created_at;
+    await expectSingleRecurrenceAudits(tenantA, SEAM_LATER);
+
+    const approvals = createApprovalRepository(applicationPool!);
+    const published = await approvals.markPublished({
+      tenantId: tenantA,
+      patchId,
+      actor: "owner-1",
+      publishedVersionId: "v2",
+      publishedAt: "2026-05-02T18:20:00.000Z",
+      publicationStatus: "published",
+      snapshotVersionId: "v1",
+    });
+    expect(published.status).toBe("ok");
+    const afterPublish = await readStoredProposal(tenantA, SEAM_LATER);
+    expect(afterPublish.proposal).toMatchObject({
+      prior_failure_status: "published",
+      prior_patch_status: "published",
+      proposed_at: originalProposedAt,
+      created_at: originalCreatedAt,
+    });
+    expect(afterPublish.proposedAt).toBe(before.proposedAt);
+    await expectSingleRecurrenceAudits(tenantA, SEAM_LATER);
+    const publishedDetail = await serializedDetail(tenantA, SEAM_LATER);
+    expect(publishedDetail).toMatchObject({
+      prior_failure: {
+        id: SEAM_PRIOR,
+        status: "published",
+        patch_id: patchId,
+        patch_status: "published",
+      },
+      rollback_proposal: {
+        prior_failure_status: "published",
+        prior_patch_status: "published",
+        proposed_at: originalProposedAt,
+      },
+      recurrence: {
+        prior_failure: {
+          id: SEAM_PRIOR,
+          status: "published",
+          patch_id: patchId,
+          patch_status: "published",
+        },
+        rollback_proposal: {
+          prior_failure_status: "published",
+          prior_patch_status: "published",
+        },
+      },
+    });
+    const publishedList = await serializedListEntry(
+      tenantA,
+      WORKFLOW,
+      SEAM_LATER,
+    );
+    expect(publishedList).toMatchObject({
+      prior_failure: {
+        id: SEAM_PRIOR,
+        status: "published",
+        patch_id: patchId,
+        patch_status: "published",
+      },
+      rollback_proposal: {
+        prior_failure_status: "published",
+        prior_patch_status: "published",
+      },
+    });
+
+    const verify = createVerifyProdRepository(applicationPool!);
+    const verified = await verify.markVerified({
+      tenantId: tenantA,
+      patchId,
+      verifiedAt: "2026-05-02T18:30:00.000Z",
+      verifiedExecutionId: "exec-verified-431",
+      mttrMs: 600_000,
+      actor: "verify-prod",
+    });
+    expect(verified.status).toBe("ok");
+    const afterVerify = await readStoredProposal(tenantA, SEAM_LATER);
+    expect(afterVerify.proposal).toMatchObject({
+      prior_failure_status: "verified",
+      prior_patch_status: "verified",
+      proposed_at: originalProposedAt,
+      created_at: originalCreatedAt,
+    });
+    await expectSingleRecurrenceAudits(tenantA, SEAM_LATER);
+    expect(await serializedDetail(tenantA, SEAM_LATER)).toMatchObject({
+      prior_failure: {
+        id: SEAM_PRIOR,
+        status: "verified",
+        patch_id: patchId,
+        patch_status: "verified",
+      },
+      rollback_proposal: {
+        prior_failure_status: "verified",
+        prior_patch_status: "verified",
+      },
+      recurrence: {
+        rollback_proposal: {
+          prior_failure_status: "verified",
+          prior_patch_status: "verified",
+        },
+      },
+    });
+
+    const rolledBack = await approvals.markRolledBack({
+      tenantId: tenantA,
+      patchId,
+      actor: "owner-1",
+      restoredVersionId: "v1",
+      publishedVersionId: "v2",
+      rolledBackAt: "2026-05-02T18:40:00.000Z",
+      publicationStatus: "published",
+      snapshotVersionId: "v1",
+    });
+    expect(rolledBack.status).toBe("ok");
+    const afterRollback = await readStoredProposal(tenantA, SEAM_LATER);
+    expect(afterRollback.proposal).toMatchObject({
+      prior_failure_status: "rolled_back",
+      prior_patch_status: "rolled_back",
+      proposed_at: originalProposedAt,
+      created_at: originalCreatedAt,
+    });
+    expect(afterRollback.proposedAt).toBe(before.proposedAt);
+    await expectSingleRecurrenceAudits(tenantA, SEAM_LATER);
+    expect(await serializedDetail(tenantA, SEAM_LATER)).toMatchObject({
+      prior_failure: {
+        id: SEAM_PRIOR,
+        status: "rolled_back",
+        patch_id: patchId,
+        patch_status: "rolled_back",
+      },
+      rollback_proposal: {
+        prior_failure_status: "rolled_back",
+        prior_patch_status: "rolled_back",
+      },
+      recurrence: {
+        prior_failure: {
+          id: SEAM_PRIOR,
+          status: "rolled_back",
+          patch_id: patchId,
+          patch_status: "rolled_back",
+        },
+        rollback_proposal: {
+          prior_failure_status: "rolled_back",
+          prior_patch_status: "rolled_back",
+        },
+      },
+    });
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("refreshes the stored rollback proposal across send-back, dismiss, and failure transitions", async () => {
+    const SEND_PRIOR = "44444444-4444-4444-8444-4444444444d1";
+    const SEND_LATER = "44444444-4444-4444-8444-4444444444d2";
+    const SEND_WORKFLOW = "wf-status-snapshot-send-back";
+    const { patchId: sendPatchId } = await seedLinkedRecurrence(
+      SEND_PRIOR,
+      SEND_LATER,
+      SEND_WORKFLOW,
+      "2026-05-03T18:00:00.000Z",
+    );
+    const sendBefore = await readStoredProposal(tenantA, SEND_LATER);
+    expect(sendBefore.proposal).toMatchObject({
+      prior_failure_status: "patched",
+      prior_patch_status: "patch_ready",
+    });
+    await expectSingleRecurrenceAudits(tenantA, SEND_LATER);
+
+    const approvals = createApprovalRepository(applicationPool!);
+    const sentBack = await approvals.markSentBack({
+      tenantId: tenantA,
+      patchId: sendPatchId,
+      actor: "owner-1",
+      message: "needs tests",
+    });
+    expect(sentBack.status).toBe("ok");
+    const sendAfter = await readStoredProposal(tenantA, SEND_LATER);
+    expect(sendAfter.proposal).toMatchObject({
+      prior_failure_status: "diagnosed",
+      prior_patch_status: "sent_back",
+      proposed_at: sendBefore.proposal?.proposed_at,
+      created_at: sendBefore.proposal?.created_at,
+    });
+    expect(sendAfter.proposedAt).toBe(sendBefore.proposedAt);
+    await expectSingleRecurrenceAudits(tenantA, SEND_LATER);
+    expect(await serializedDetail(tenantA, SEND_LATER)).toMatchObject({
+      prior_failure: {
+        id: SEND_PRIOR,
+        status: "diagnosed",
+        patch_id: sendPatchId,
+        patch_status: "sent_back",
+      },
+      rollback_proposal: {
+        prior_failure_status: "diagnosed",
+        prior_patch_status: "sent_back",
+      },
+      recurrence: {
+        prior_failure: {
+          id: SEND_PRIOR,
+          status: "diagnosed",
+          patch_status: "sent_back",
+        },
+        rollback_proposal: {
+          prior_failure_status: "diagnosed",
+          prior_patch_status: "sent_back",
+        },
+      },
+    });
+
+    const DISMISS_PRIOR = "44444444-4444-4444-8444-4444444444e1";
+    const DISMISS_LATER = "44444444-4444-4444-8444-4444444444e2";
+    const DISMISS_WORKFLOW = "wf-status-snapshot-dismiss";
+    const { patchId: dismissPatchId } = await seedLinkedRecurrence(
+      DISMISS_PRIOR,
+      DISMISS_LATER,
+      DISMISS_WORKFLOW,
+      "2026-05-04T18:00:00.000Z",
+    );
+    const dismissBefore = await readStoredProposal(tenantA, DISMISS_LATER);
+    const dismissed = await approvals.markDismissed({
+      tenantId: tenantA,
+      patchId: dismissPatchId,
+      actor: "owner-1",
+    });
+    expect(dismissed.status).toBe("ok");
+    const dismissAfter = await readStoredProposal(tenantA, DISMISS_LATER);
+    expect(dismissAfter.proposal).toMatchObject({
+      prior_failure_status: "dismissed",
+      prior_patch_status: "dismissed",
+      proposed_at: dismissBefore.proposal?.proposed_at,
+      created_at: dismissBefore.proposal?.created_at,
+    });
+    expect(dismissAfter.proposedAt).toBe(dismissBefore.proposedAt);
+    await expectSingleRecurrenceAudits(tenantA, DISMISS_LATER);
+    expect(await serializedDetail(tenantA, DISMISS_LATER)).toMatchObject({
+      prior_failure: {
+        id: DISMISS_PRIOR,
+        status: "dismissed",
+        patch_id: dismissPatchId,
+        patch_status: "dismissed",
+      },
+      rollback_proposal: {
+        prior_failure_status: "dismissed",
+        prior_patch_status: "dismissed",
+      },
+      recurrence: {
+        prior_failure: {
+          id: DISMISS_PRIOR,
+          status: "dismissed",
+          patch_status: "dismissed",
+        },
+        rollback_proposal: {
+          prior_failure_status: "dismissed",
+          prior_patch_status: "dismissed",
+        },
+      },
+    });
+
+    const TRANSITION_PRIOR = "44444444-4444-4444-8444-4444444444f1";
+    const TRANSITION_LATER = "44444444-4444-4444-8444-4444444444f2";
+    const TRANSITION_WORKFLOW = "wf-status-snapshot-transition";
+    const { patchId: transitionPatchId } = await seedLinkedRecurrence(
+      TRANSITION_PRIOR,
+      TRANSITION_LATER,
+      TRANSITION_WORKFLOW,
+      "2026-05-05T18:00:00.000Z",
+    );
+    const transitionBefore = await readStoredProposal(
+      tenantA,
+      TRANSITION_LATER,
+    );
+    const transitioned = await failuresRepository().applyStatusTransition({
+      tenantId: tenantA,
+      failureId: TRANSITION_PRIOR,
+      expectedStatus: "patched",
+      nextStatus: "flagged",
+      stage: "api",
+    });
+    expect(transitioned.status).toBe("ok");
+    const transitionAfter = await readStoredProposal(
+      tenantA,
+      TRANSITION_LATER,
+    );
+    expect(transitionAfter.proposal).toMatchObject({
+      prior_failure_status: "flagged",
+      prior_patch_status: "patch_ready",
+      proposed_at: transitionBefore.proposal?.proposed_at,
+      created_at: transitionBefore.proposal?.created_at,
+    });
+    expect(transitionAfter.proposedAt).toBe(transitionBefore.proposedAt);
+    await expectSingleRecurrenceAudits(tenantA, TRANSITION_LATER);
+    expect(await serializedDetail(tenantA, TRANSITION_LATER)).toMatchObject({
+      prior_failure: {
+        id: TRANSITION_PRIOR,
+        status: "flagged",
+        patch_id: transitionPatchId,
+        patch_status: "patch_ready",
+      },
+      rollback_proposal: {
+        prior_failure_status: "flagged",
+        prior_patch_status: "patch_ready",
+      },
+      recurrence: {
+        prior_failure: {
+          id: TRANSITION_PRIOR,
+          status: "flagged",
+          patch_status: "patch_ready",
+        },
+        rollback_proposal: {
+          prior_failure_status: "flagged",
+          prior_patch_status: "patch_ready",
+        },
+      },
+    });
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
   });
 
   it("clears recurrence link and rollback proposal when the prior failure is deleted", async () => {

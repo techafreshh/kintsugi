@@ -23,6 +23,10 @@ import {
 import { appendAuditEvent } from "../audit-repository.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "../diagnosis-mappers.js";
 import { listLlmTracesForFailure } from "../llm-trace-repository.js";
+import {
+  emitRecurrenceAudits,
+  prepareRecurrenceRefresh,
+} from "../recurrence-repository.js";
 import { mapReplayRow, REPLAY_COLUMNS } from "../replay-mappers.js";
 import type { TenantClient, TenantPool } from "../tenant-context.js";
 import { tenantScope } from "../tenant.js";
@@ -374,6 +378,10 @@ export function createFailuresRepository(
         );
         if (updated.rows[0] === undefined) return { status: "not_found" };
 
+        const recurrence = await prepareRecurrenceRefresh(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+        });
         await appendAuditEvent(client, {
           tenantId: input.tenantId,
           actor: "api",
@@ -385,6 +393,9 @@ export function createFailuresRepository(
             stage: input.stage,
           },
         });
+        if (recurrence !== null) {
+          await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+        }
 
         const detail = await loadDetail(client, input.failureId);
         if (detail === null) return { status: "not_found" };
