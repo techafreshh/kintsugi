@@ -1,0 +1,455 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Pool as PgPool } from "pg";
+import { createAuditService } from "../apps/server/src/audit/index.js";
+import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
+import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
+import { createDiagnosisRepository } from "../apps/server/src/db/diagnosis-repository.js";
+import {
+  loadMigrations,
+  runMigrations,
+  type MigrationClient,
+} from "../apps/server/src/db/migrate.js";
+import { createPatchPlanRepository } from "../apps/server/src/db/patch-plan-repository.js";
+import { createAdminPool, createPool } from "../apps/server/src/db/pool.js";
+import {
+  createRecurrenceLinker,
+  linkFailureRecurrence,
+} from "../apps/server/src/db/recurrence-repository.js";
+import { createFailuresRepository } from "../apps/server/src/db/repositories/failures.js";
+import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
+import type { RollbackProposal } from "../apps/server/src/failures/index.js";
+import type { TimelineNode } from "../apps/server/src/pipeline/timeline.js";
+
+/**
+ * Live recurrence contract (issue #413): migration 0018 columns, linking at
+ * capture completion/diagnosis/patch persistence and intake, rollback
+ * proposal targeting the prior patch, chain-verified audit events, idempotent
+ * re-linking, and cross-tenant isolation.
+ */
+
+const baseDatabaseUrl = resolveDatabaseUrl(process.env);
+
+async function databaseReachable(url: string): Promise<boolean> {
+  const pool = createAdminPool(url, { connectionTimeoutMillis: 1000, max: 1 });
+  try {
+    await pool.query("SELECT 1");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await pool.end().catch(() => undefined);
+  }
+}
+
+const liveDatabaseAvailable = await databaseReachable(baseDatabaseUrl);
+const describeLive = liveDatabaseAvailable ? describe : describe.skip;
+
+const FAILURE_A1 = "44444444-4444-4444-8444-444444444411";
+const FAILURE_A2 = "44444444-4444-4444-8444-444444444412";
+const FAILURE_A3 = "44444444-4444-4444-8444-444444444413";
+const FAILURE_A4 = "44444444-4444-4444-8444-444444444414";
+const FAILURE_A5 = "44444444-4444-4444-8444-444444444415";
+const FAILURE_B1 = "44444444-4444-4444-8444-444444444421";
+const FAILURE_B2 = "44444444-4444-4444-8444-444444444422";
+const FAILURE_N1 = "44444444-4444-4444-8444-444444444431";
+const FAILURE_N2 = "44444444-4444-4444-8444-444444444432";
+
+const TIMELINE: TimelineNode[] = [
+  {
+    name: "HTTP Request",
+    type: "n8n-nodes-base.httpRequest",
+    status: "error",
+    items_in: 1,
+    items_out: 0,
+    error_message: "429 Too Many Requests",
+  },
+];
+
+const PAYLOAD = {
+  lastNodeExecuted: "HTTP Request",
+  failure_class: "rate_limit",
+};
+
+interface SeedFailureOptions {
+  id: string;
+  tenantId: string;
+  workflowId?: string;
+  status?: string;
+  timeline?: TimelineNode[] | null;
+  createdAt: string;
+}
+
+describeLive("failure recurrence against live Postgres", () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const databaseName = `kintsugi_recurrence_${process.pid}_${suffix}`;
+  let baseAdminPool: PgPool | undefined;
+  let adminPool: PgPool | undefined;
+  let applicationPool: PgPool | undefined;
+  let tenantA = "";
+  let tenantB = "";
+  let patchA = "";
+  let patchB = "";
+
+  const failuresRepository = () => createFailuresRepository(applicationPool!);
+  const auditService = () =>
+    createAuditService({ repository: createAuditRepository(applicationPool!) });
+
+  async function seedFailure(options: SeedFailureOptions): Promise<void> {
+    await tenantScope(applicationPool!, options.tenantId).run(async (client) => {
+      await client.query(
+        `INSERT INTO failures (
+           id, tenant_id, workflow_id, execution_id, status, payload,
+           error_message, timeline, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6::jsonb, $7, $8::jsonb,
+           $9::timestamptz, $9::timestamptz
+         )`,
+        [
+          options.id,
+          options.tenantId,
+          options.workflowId ?? "wf-accept-001",
+          `exec-${options.id.slice(-4)}-${suffix}`,
+          options.status ?? "diagnosing",
+          JSON.stringify(PAYLOAD),
+          "429 Too Many Requests",
+          options.timeline === undefined || options.timeline === null
+            ? null
+            : JSON.stringify(options.timeline),
+          options.createdAt,
+        ],
+      );
+    });
+  }
+
+  async function recordDiagnosis(
+    tenantId: string,
+    failureId: string,
+    failureClass = "rate_limit",
+  ): Promise<string> {
+    const outcome = await createDiagnosisRepository(
+      applicationPool!,
+    ).recordRuleDiagnosis({
+      tenantId,
+      failureId,
+      result: {
+        failure_class: failureClass,
+        root_cause: `deterministic ${failureClass}`,
+        confidence: 0.95,
+        rule_hits: [`http_${failureClass}`],
+        evidence: [],
+        conclusive: true,
+        failureClass,
+        rootCause: `deterministic ${failureClass}`,
+        ruleHits: [`http_${failureClass}`],
+        evidencePointers: [],
+      },
+      model: null,
+      mode: "rules",
+    });
+    expect(outcome.status).toBe("recorded");
+    if (outcome.status !== "recorded") throw new Error("diagnosis not recorded");
+    return outcome.diagnosisId;
+  }
+
+  async function recordLowRiskPatch(
+    tenantId: string,
+    failureId: string,
+    diagnosisId: string,
+  ): Promise<string> {
+    const outcome = await createPatchPlanRepository(
+      applicationPool!,
+    ).recordPatch({
+      tenantId,
+      failureId,
+      diagnosisId,
+      riskLevel: "low",
+      patch: { ops: [{ op: "set_retry" }] },
+    });
+    expect(outcome.status).toBe("recorded");
+    if (outcome.status !== "recorded") throw new Error("patch not recorded");
+    return outcome.patch.id;
+  }
+
+  beforeAll(async () => {
+    baseAdminPool = createAdminPool(baseDatabaseUrl, { max: 1 });
+    await baseAdminPool.query(`CREATE DATABASE ${databaseName}`);
+
+    const testUrl = new URL(baseDatabaseUrl);
+    testUrl.pathname = `/${databaseName}`;
+    const testUrlText = testUrl.toString();
+    const admin = createAdminPool(testUrlText, { max: 2 });
+    admin.on("error", () => undefined);
+    adminPool = admin;
+    const client = await admin.connect();
+    try {
+      const migrations = await loadMigrations();
+      await runMigrations(client as unknown as MigrationClient, migrations);
+    } finally {
+      client.release();
+    }
+
+    applicationPool = createPool(testUrlText);
+    applicationPool.on("error", () => undefined);
+
+    const createdA = await createTenant(admin, {
+      name: "Recurrence Tenant A",
+      slug: `recurrence-a-${suffix}`,
+    });
+    const createdB = await createTenant(admin, {
+      name: "Recurrence Tenant B",
+      slug: `recurrence-b-${suffix}`,
+    });
+    tenantA = createdA.id;
+    tenantB = createdB.id;
+  }, 60_000);
+
+  afterAll(async () => {
+    if (applicationPool !== undefined) {
+      await applicationPool.end().catch(() => undefined);
+    }
+    if (adminPool !== undefined) await adminPool.end().catch(() => undefined);
+    if (baseAdminPool !== undefined) {
+      await baseAdminPool
+        .query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`)
+        .catch(() => undefined);
+      await baseAdminPool.end().catch(() => undefined);
+    }
+  }, 30_000);
+
+  it("links a completed capture to the prior identical fingerprint and proposes rolling back its patch", async () => {
+    await seedFailure({
+      id: FAILURE_A1,
+      tenantId: tenantA,
+      createdAt: "2026-05-01T08:00:00.000Z",
+    });
+    const diagnosisA1 = await recordDiagnosis(tenantA, FAILURE_A1);
+    patchA = await recordLowRiskPatch(tenantA, FAILURE_A1, diagnosisA1);
+
+    const first = await failuresRepository().findDetail(tenantA, FAILURE_A1);
+    expect(first).not.toBeNull();
+    expect(first?.priorFailureId ?? null).toBeNull();
+    expect(first?.rollbackProposal ?? null).toBeNull();
+    expect(first?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+
+    await seedFailure({
+      id: FAILURE_A2,
+      tenantId: tenantA,
+      status: "new",
+      timeline: null,
+      createdAt: "2026-05-01T09:00:00.000Z",
+    });
+    const completed = await createCaptureRepository(
+      applicationPool!,
+    ).completeCapture({
+      tenantId: tenantA,
+      failureId: FAILURE_A2,
+      payload: PAYLOAD,
+      errorMessage: "429 Too Many Requests",
+      payloadObjectKey: `tenant/${tenantA}/${FAILURE_A2}-payload`,
+      timeline: TIMELINE,
+      timelineObjectKey: `tenant/${tenantA}/${FAILURE_A2}-timeline`,
+      executionObjectKey: `tenant/${tenantA}/${FAILURE_A2}-execution`,
+      workflowObjectKey: null,
+      workflowId: "wf-accept-001",
+    });
+    expect(completed).toBe(true);
+
+    const second = await failuresRepository().findDetail(tenantA, FAILURE_A2);
+    expect(second).not.toBeNull();
+    expect(second?.priorFailureId).toBe(FAILURE_A1);
+    expect(second?.rollbackProposedAt).not.toBeNull();
+    expect(second?.rollbackProposal).toMatchObject({
+      status: "proposed",
+      action: "rollback",
+      reason: "recurrence",
+      failure_id: FAILURE_A2,
+      prior_failure_id: FAILURE_A1,
+      original_failure_id: FAILURE_A1,
+      linked_failure_ids: [FAILURE_A1],
+      target_failure_id: FAILURE_A1,
+      prior_failure_status: "patched",
+      patch_id: patchA,
+      target_patch_id: patchA,
+      prior_patch_id: patchA,
+      prior_patch_status: "patch_ready",
+      requires_approval: true,
+      rollback_endpoint: `/api/patches/${patchA}/rollback`,
+    });
+    expect(second?.rollbackProposal?.fingerprint).toBe(second?.fingerprint);
+
+    const auditEvents = second?.auditEvents ?? [];
+    const linked = auditEvents.filter(
+      (event) =>
+        event.action === "failure_linked" &&
+        (event.payload as Record<string, unknown>).failure_id === FAILURE_A2,
+    );
+    const proposed = auditEvents.filter(
+      (event) =>
+        event.action === "rollback_proposed" &&
+        (event.payload as Record<string, unknown>).failure_id === FAILURE_A2,
+    );
+    expect(linked).toHaveLength(1);
+    expect(proposed).toHaveLength(1);
+    expect(linked[0]?.payload).toMatchObject({
+      target: FAILURE_A2,
+      failure_id: FAILURE_A2,
+      prior_failure_id: FAILURE_A1,
+      linked_failure_id: FAILURE_A1,
+      recurrence_of: FAILURE_A1,
+      previous_failure_id: FAILURE_A1,
+      original_failure_id: FAILURE_A1,
+      linked_failure_ids: [FAILURE_A1],
+      fingerprint: second?.fingerprint,
+      action: "failure_linked",
+      event: "failure_linked",
+      stage: "recurrence",
+      rollback_proposed: true,
+    });
+    expect(proposed[0]?.payload).toMatchObject({
+      target: FAILURE_A2,
+      failure_id: FAILURE_A2,
+      prior_failure_id: FAILURE_A1,
+      patch_id: patchA,
+      target_patch_id: patchA,
+      action: "rollback_proposed",
+      event: "rollback_proposed",
+      stage: "recurrence",
+      rollback_proposed: true,
+      rollback_proposal: second?.rollbackProposal,
+    });
+
+    // The proposal is advisory: the prior failure/patch status is untouched.
+    const prior = await failuresRepository().findDetail(tenantA, FAILURE_A1);
+    expect(prior?.status).toBe("patched");
+    expect(prior?.patches[0]?.status).toBe("patch_ready");
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("is idempotent across repeated seams and links the third failure to the most recent prior", async () => {
+    const before = await auditService().list(tenantA);
+    const countFor = (
+      events: Awaited<ReturnType<ReturnType<typeof auditService>["list"]>>,
+      action: string,
+      failureId: string,
+    ) =>
+      events.filter(
+        (event) =>
+          event.action === action &&
+          (event.payload as Record<string, unknown>).failure_id === failureId,
+      ).length;
+    expect(countFor(before, "failure_linked", FAILURE_A2)).toBe(1);
+    expect(countFor(before, "rollback_proposed", FAILURE_A2)).toBe(1);
+
+    // Re-running link and then the diagnosis/patch persistence seams on the
+    // same unchanged failure must not append duplicate recurrence events.
+    await tenantScope(applicationPool!, tenantA).run((client) =>
+      linkFailureRecurrence(client, {
+        tenantId: tenantA,
+        failureId: FAILURE_A2,
+      }),
+    );
+    const diagnosisA2 = await recordDiagnosis(tenantA, FAILURE_A2);
+    patchB = await recordLowRiskPatch(tenantA, FAILURE_A2, diagnosisA2);
+    const after = await auditService().list(tenantA);
+    expect(countFor(after, "failure_linked", FAILURE_A2)).toBe(1);
+    expect(countFor(after, "rollback_proposed", FAILURE_A2)).toBe(1);
+
+    await seedFailure({
+      id: FAILURE_A3,
+      tenantId: tenantA,
+      createdAt: "2026-05-01T10:00:00.000Z",
+    });
+    await recordDiagnosis(tenantA, FAILURE_A3);
+    const third = await failuresRepository().findDetail(tenantA, FAILURE_A3);
+    expect(third?.priorFailureId).toBe(FAILURE_A2);
+    const proposal = third?.rollbackProposal as RollbackProposal | null;
+    expect(proposal).not.toBeNull();
+    expect(proposal?.original_failure_id).toBe(FAILURE_A1);
+    expect(proposal?.linked_failure_ids).toEqual([FAILURE_A2, FAILURE_A1]);
+    expect([patchA, patchB]).toContain(proposal?.patch_id);
+  });
+
+  it("records a proposal with null patch fields when prior failures have no patch", async () => {
+    await seedFailure({
+      id: FAILURE_N1,
+      tenantId: tenantA,
+      workflowId: "wf-no-patch",
+      createdAt: "2026-05-01T10:10:00.000Z",
+    });
+    await recordDiagnosis(tenantA, FAILURE_N1);
+    await seedFailure({
+      id: FAILURE_N2,
+      tenantId: tenantA,
+      workflowId: "wf-no-patch",
+      createdAt: "2026-05-01T10:20:00.000Z",
+    });
+    await recordDiagnosis(tenantA, FAILURE_N2);
+    const second = await failuresRepository().findDetail(tenantA, FAILURE_N2);
+    expect(second?.priorFailureId).toBe(FAILURE_N1);
+    expect(second?.rollbackProposal).toMatchObject({
+      status: "proposed",
+      action: "rollback",
+      patch_id: null,
+      target_patch_id: null,
+      prior_patch_id: null,
+      prior_patch_status: null,
+      rollback_endpoint: null,
+      requires_approval: true,
+    });
+  });
+
+  it("does not link different fingerprints or failures from another tenant", async () => {
+    await seedFailure({
+      id: FAILURE_A4,
+      tenantId: tenantA,
+      workflowId: "wf-different",
+      status: "diagnosing",
+      createdAt: "2026-05-01T11:00:00.000Z",
+    });
+    await recordDiagnosis(tenantA, FAILURE_A4);
+    const different = await failuresRepository().findDetail(tenantA, FAILURE_A4);
+    expect(different?.priorFailureId ?? null).toBeNull();
+    expect(different?.rollbackProposal ?? null).toBeNull();
+
+    await seedFailure({
+      id: FAILURE_B1,
+      tenantId: tenantB,
+      createdAt: "2026-05-01T11:10:00.000Z",
+    });
+    await recordDiagnosis(tenantB, FAILURE_B1);
+    const tenantBFirst = await failuresRepository().findDetail(tenantB, FAILURE_B1);
+    expect(tenantBFirst?.priorFailureId ?? null).toBeNull();
+    expect(tenantBFirst?.rollbackProposal ?? null).toBeNull();
+
+    await seedFailure({
+      id: FAILURE_B2,
+      tenantId: tenantB,
+      createdAt: "2026-05-01T11:20:00.000Z",
+    });
+    await recordDiagnosis(tenantB, FAILURE_B2);
+    const tenantBSecond = await failuresRepository().findDetail(tenantB, FAILURE_B2);
+    expect(tenantBSecond?.priorFailureId).toBe(FAILURE_B1);
+    expect(tenantBSecond?.priorFailureId).not.toBe(FAILURE_A3);
+    expect(await auditService().verify(tenantB)).toEqual({ valid: true });
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("links at intake through the tenant-scoped recurrence linker", async () => {
+    await seedFailure({
+      id: FAILURE_A5,
+      tenantId: tenantA,
+      status: "new",
+      createdAt: "2026-05-01T12:00:00.000Z",
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: FAILURE_A5,
+    });
+    const linked = await failuresRepository().findDetail(tenantA, FAILURE_A5);
+    expect(linked?.priorFailureId).not.toBeNull();
+    expect(linked?.rollbackProposal).not.toBeNull();
+    expect(linked?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
