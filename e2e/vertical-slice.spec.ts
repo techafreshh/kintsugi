@@ -857,6 +857,24 @@ test("onboarding → capture → replay → approve → verified", async ({ page
       ).toBeVisible();
     }
     await expect(
+      page.getByText("Approval-only", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Human approval is the only write gate.", { exact: true }),
+    ).toBeVisible();
+    const settingsText = await page.locator("main").innerText();
+    for (const legacy of [
+      "auto-promote",
+      "flag-only",
+      "escalate",
+      "applied automatically",
+    ]) {
+      expect(
+        settingsText,
+        `legacy repair tier copy ${legacy} must be absent from /settings`,
+      ).not.toContain(legacy);
+    }
+    await expect(
       page
         .getByRole("navigation", { name: "Primary", exact: true })
         .getByRole("link", { name: "Settings", exact: true }),

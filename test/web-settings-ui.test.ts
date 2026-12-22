@@ -175,10 +175,32 @@ describe("settings route and UI contracts", () => {
     expect(policy).toContain('from "@/components/ui/card"');
     expect(policy).toContain('from "@/components/ui/badge"');
     expect(policy).toContain("Repair policy");
-    for (const tier of ["flag-only", "approve", "auto-promote", "escalate"]) {
-      expect(policy, tier).toContain(tier);
-    }
     expect(policy).toContain("min-w-0");
+  });
+
+  it("states the approval-only repair policy and removes v1 tier copy", () => {
+    const policy = read(`${featureDir}/policy-card.tsx`);
+    expect(policy).toContain("Repair policy");
+    expect(policy).toContain("Approval-only");
+    expect(policy).toContain("Human approval is the only write gate.");
+    expect(policy).toContain("sandbox replay");
+    expect(policy).toContain("approvals queue");
+    expect(policy).toContain("pre-publish snapshot");
+    for (const legacy of [
+      "flag-only",
+      "auto-promote",
+      "escalate",
+      "applied automatically",
+    ]) {
+      expect(policy, `legacy tier copy ${legacy}`).not.toContain(legacy);
+    }
+
+    const page = read(`${featureDir}/settings-page.tsx`);
+    expect(page).toContain("approval-only repair policy");
+    expect(page).not.toContain("repair tiers");
+
+    const routeTour = read("e2e/fixtures/route-tour.ts");
+    expect(routeTour).toContain("Human approval is the only write gate.");
   });
 
   it("wires the browser transport only through GET /api/settings", () => {

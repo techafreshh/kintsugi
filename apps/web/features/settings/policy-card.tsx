@@ -7,42 +7,35 @@ import {
   CardPanel,
   CardTitle,
 } from "@/components/ui/card";
-import type { SettingsBadgeVariant } from "./format";
 
-interface RepairTier {
+interface RepairPolicyRule {
   name: string;
-  variant: SettingsBadgeVariant;
   summary: string;
 }
 
-const REPAIR_TIERS: readonly RepairTier[] = [
+const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   {
-    name: "flag-only",
-    variant: "secondary",
+    name: "Replay gate",
     summary:
-      "Observe only. No patch is proposed or applied, such as for credential issues.",
+      "A patch must pass sandbox replay against the original failed payload before it can be reviewed for approval.",
   },
   {
-    name: "approve",
-    variant: "warning",
-    summary:
-      "Parked in the approvals queue until an operator approves, sends back, dismisses, or rejects.",
+    name: "Human approval",
+    summary: "Human approval is the only write gate.",
   },
   {
-    name: "auto-promote",
-    variant: "success",
+    name: "Operator decision",
     summary:
-      "Sandbox-verified safe patch can be applied automatically only when every safety flag passes.",
+      "Every publish and rollback waits in the approvals queue for an owner to approve, send back, dismiss, or reject; passing checks and model suggestions never bypass review.",
   },
   {
-    name: "escalate",
-    variant: "error",
+    name: "Snapshot and rollback",
     summary:
-      "Strictest outcome and the default on doubt: unknown or mixed flags require human review.",
+      "Publishing stores a pre-publish snapshot first, and rollback is a separate human-approved action.",
   },
 ];
 
-/** Fixed deterministic risk-tier reference shown on the settings screen. */
+/** Fixed approval-only repair policy reference shown on the settings screen. */
 export function PolicyCard(): React.ReactElement {
   return (
     <Card className="min-w-0">
@@ -52,34 +45,28 @@ export function PolicyCard(): React.ReactElement {
             Repair policy
           </CardTitle>
           <Badge variant="outline" size="sm">
-            Deterministic
+            Approval-only
           </Badge>
         </div>
         <CardDescription className="text-pretty">
-          Risk tiers assigned from the classifier verdict and safety gates
-          before any approval or publish. Model suggestions cannot lower a
-          tier.
+          Approval-only repair policy for this workspace. Unattended publishing
+          and promotion are out of scope.
         </CardDescription>
       </CardHeader>
       <CardPanel className="pt-0">
         <ul className="flex min-w-0 flex-col gap-2">
-          {REPAIR_TIERS.map((tier) => (
+          {REPAIR_POLICY_RULES.map((rule) => (
             <li
-              key={tier.name}
+              key={rule.name}
               className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3"
             >
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Badge
-                  variant={tier.variant}
-                  size="sm"
-                  className="font-mono"
-                  translate="no"
-                >
-                  {tier.name}
+                <Badge variant="outline" size="sm">
+                  {rule.name}
                 </Badge>
               </div>
               <p className="text-xs text-pretty text-muted-foreground">
-                {tier.summary}
+                {rule.summary}
               </p>
             </li>
           ))}
