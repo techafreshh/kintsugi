@@ -3,6 +3,7 @@
  * for the weekly report. All SQL runs under `tenantScope` (RLS); row shapes
  * are mapped to the domain contracts without performing report math here.
  */
+import { workflowNameFromPayload } from "./failure-payload.js";
 import { mapReplayRow, REPLAY_COLUMNS } from "./replay-mappers.js";
 import type {
   ReportFailureRow,
@@ -30,18 +31,6 @@ const REPLAYS_SQL = `SELECT ${REPLAY_COLUMNS}
  WHERE tenant_id = $1
  ORDER BY created_at ASC, id ASC`;
 
-type UnknownRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function trimmed(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-  return text === "" ? null : text;
-}
-
 function nullableString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   const text = String(value).trim();
@@ -54,15 +43,6 @@ function nonNegativeNumber(value: unknown): number | null {
   return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
 }
 
-function parseJson(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 function toIso(value: unknown): string {
   if (value instanceof Date) {
     return Number.isFinite(value.getTime())
@@ -72,42 +52,6 @@ function toIso(value: unknown): string {
   const text = String(value ?? "");
   const ms = Date.parse(text);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : text;
-}
-
-function firstNonEmpty(
-  record: UnknownRecord,
-  keys: readonly string[],
-): string | null {
-  for (const key of keys) {
-    const value = trimmed(record[key]);
-    if (value !== null) return value;
-  }
-  return null;
-}
-
-/** Extracts a display workflow name from the stored failure payload. */
-function workflowNameFromPayload(payload: unknown): string | null {
-  const parsed = parseJson(payload);
-  if (!isRecord(parsed)) return null;
-  const candidates: UnknownRecord[] = [parsed];
-  for (const key of ["body", "data"]) {
-    const nested = parsed[key];
-    if (isRecord(nested)) candidates.push(nested);
-  }
-  for (const record of candidates) {
-    const direct = firstNonEmpty(record, ["workflow_name", "workflowName"]);
-    if (direct !== null) return direct;
-    const workflow = record.workflow;
-    if (isRecord(workflow)) {
-      const nested = firstNonEmpty(workflow, [
-        "name",
-        "workflow_name",
-        "workflowName",
-      ]);
-      if (nested !== null) return nested;
-    }
-  }
-  return null;
 }
 
 export function mapReportFailureRow(

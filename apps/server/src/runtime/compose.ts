@@ -24,6 +24,7 @@ import { createDiagnosisRepository } from "../db/diagnosis-repository.js";
 import { createInstanceRepository } from "../db/instance-repository.js";
 import { createLlmTraceRepository } from "../db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "../db/patch-plan-repository.js";
+import { createOverviewRepository } from "../db/overview-repository.js";
 import { createPool } from "../db/pool.js";
 import { createRegistrationRepository } from "../db/registration-repository.js";
 import { createReplayRepository } from "../db/replay-repository.js";
@@ -51,6 +52,7 @@ import {
   createReplayService,
 } from "../replay/index.js";
 import { createReportsService } from "../reports/index.js";
+import { createOverviewService } from "../overview/index.js";
 import { loadEncryptionConfig } from "../security/crypto.js";
 import {
   createVerifyProdEnqueuer,
@@ -163,6 +165,9 @@ export function composeApiDependencies(
   const reports = createReportsService({
     repository: createReportsRepository(pool),
   });
+  const overview = createOverviewService({
+    repository: createOverviewRepository(pool),
+  });
   return {
     appOptions: {
       auth,
@@ -180,6 +185,7 @@ export function composeApiDependencies(
       audit,
       demo,
       reports,
+      overview,
       publicUrl: config.publicUrl,
     },
     queue,
