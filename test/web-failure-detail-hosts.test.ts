@@ -182,6 +182,44 @@ describe("isAuthenticatedPagePath", () => {
       expect(source, file).not.toContain("isAppPath");
     }
   });
+
+  it("documents both static hosts guarding all authenticated (app) prefixes in AGENTS.md", () => {
+    const lines = read("AGENTS.md").split("\n");
+    const sharedRow = lines.find((line) => line.startsWith("| `packages/shared/` |"));
+    const exportHostRow = lines.find((line) => line.includes("`apps/web/scripts/`"));
+    const receiverHostRow = lines.find((line) =>
+      line.startsWith("| `src/receiver/web-shell.ts` |"),
+    );
+    expect(sharedRow, "packages/shared row").toBeDefined();
+    expect(exportHostRow, "export host row").toBeDefined();
+    expect(receiverHostRow, "receiver host row").toBeDefined();
+    const rows = {
+      "packages/shared row": sharedRow as string,
+      "export host row": exportHostRow as string,
+      "receiver host row": receiverHostRow as string,
+    };
+    for (const [label, row] of Object.entries(rows)) {
+      expect(row, label).toContain("isAuthenticatedPagePath");
+      expect(row, label).toContain("packages/shared/src/static-routes.ts");
+      expect(row, label).toContain("all authenticated `(app)` prefixes");
+      for (const prefix of [
+        "/app",
+        "/failures",
+        "/instances",
+        "/audit",
+        "/reports",
+        "/settings",
+      ]) {
+        expect(row, label).toContain(`\`${prefix}\``);
+      }
+    }
+    for (const [label, row] of [
+      ["export host row", exportHostRow as string],
+      ["receiver host row", receiverHostRow as string],
+    ] as const) {
+      expect(row, label).not.toContain("guards `/app`");
+    }
+  });
 });
 
 describe("resolveFailureDetailShell", () => {
