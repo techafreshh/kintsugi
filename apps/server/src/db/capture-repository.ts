@@ -15,6 +15,10 @@ import type {
 } from "../pipeline/capture.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
+import {
+  emitRecurrenceAudits,
+  prepareFailureRecurrence,
+} from "./recurrence-repository.js";
 import type { TenantPool, TenantQueryResult } from "./tenant-context.js";
 import { tenantScope, type QueryablePool } from "./tenant.js";
 
@@ -230,6 +234,10 @@ export function createCaptureRepository(
         );
         if (updated.rows.length === 0) return false;
 
+        const recurrence = await prepareFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+        });
         await appendAuditEvent(client, {
           tenantId: input.tenantId,
           actor: "capture",
@@ -241,6 +249,9 @@ export function createCaptureRepository(
             stage: "capture",
           },
         });
+        if (recurrence !== null) {
+          await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+        }
         return true;
       });
     },

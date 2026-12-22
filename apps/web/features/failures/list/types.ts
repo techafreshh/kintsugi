@@ -9,6 +9,8 @@ export interface FailureListItem {
   errorMessage: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+  priorFailureId?: string | null;
+  rollbackProposed?: boolean;
 }
 
 export interface FailureFilters {

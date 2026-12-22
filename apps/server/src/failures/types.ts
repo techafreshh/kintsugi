@@ -6,6 +6,7 @@
 import type { LlmTraceRecord } from "../llm/trace.js";
 import type { EvidencePointer } from "../pipeline/evidence.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
+import type { RollbackProposal } from "./recurrence.js";
 
 export type LlmTrace = LlmTraceRecord;
 
@@ -56,6 +57,10 @@ export interface FailureRecord {
   errorMessage: string | null;
   payload: unknown;
   captureCompletedAt: string | null;
+  fingerprint?: string | null;
+  priorFailureId?: string | null;
+  rollbackProposal?: RollbackProposal | null;
+  rollbackProposedAt?: string | null;
   patchRefusalReason?: string | null;
   snapshotArtifactKey?: string | null;
   snapshotVersionId?: string | null;

@@ -54,12 +54,23 @@ const EXPECTED_FOREIGN_KEYS: ExpectedForeignKey[] = [
   { name: "approvals_patch_id_fkey", child: "approvals", column: "patch_id", parent: "patches", action: "SET NULL" },
   { name: "llm_traces_failure_id_fkey", child: "llm_traces", column: "failure_id", parent: "failures", action: "CASCADE" },
   { name: "llm_traces_diagnosis_id_fkey", child: "llm_traces", column: "diagnosis_id", parent: "diagnoses", action: "SET NULL" },
+  { name: "failures_prior_failure_id_fkey", child: "failures", column: "prior_failure_id", parent: "failures", action: "SET NULL" },
 ];
 
 const migrationSql = readFileSync(
   "apps/server/migrations/0016_tenant_scoped_foreign_keys.sql",
   "utf8",
 );
+const recurrenceMigrationSql = readFileSync(
+  "apps/server/migrations/0018_failure_recurrence.sql",
+  "utf8",
+);
+
+function fkMigrationSql(fk: ExpectedForeignKey): string {
+  return fk.name === "failures_prior_failure_id_fkey"
+    ? recurrenceMigrationSql
+    : migrationSql;
+}
 
 describe("tenant-scoped foreign key migration contract", () => {
   it("adds a composite (tenant_id, id) unique constraint on every tenant table", () => {
@@ -75,7 +86,8 @@ describe("tenant-scoped foreign key migration contract", () => {
 
   it("replaces every legacy single-column FK with a composite tenant-scoped FK", () => {
     for (const fk of EXPECTED_FOREIGN_KEYS) {
-      expect(migrationSql, `${fk.name} drop`).toMatch(
+      const sql = fkMigrationSql(fk);
+      expect(sql, `${fk.name} drop`).toMatch(
         new RegExp(
           `ALTER TABLE\\s+${fk.child}\\s+DROP CONSTRAINT IF EXISTS\\s+${fk.name};`,
           "i",
@@ -85,7 +97,7 @@ describe("tenant-scoped foreign key migration contract", () => {
         fk.action === "CASCADE"
           ? `ON DELETE\\s+CASCADE`
           : `ON DELETE\\s+SET\\s+NULL\\s*\\(${fk.column}\\)`;
-      expect(migrationSql, `${fk.name} add`).toMatch(
+      expect(sql, `${fk.name} add`).toMatch(
         new RegExp(
           `ALTER TABLE\\s+${fk.child}\\s+ADD CONSTRAINT\\s+${fk.name}\\s+` +
             `FOREIGN KEY\\s*\\(tenant_id, ${fk.column}\\)\\s+` +
@@ -96,6 +108,25 @@ describe("tenant-scoped foreign key migration contract", () => {
     }
     expect(migrationSql).not.toMatch(/REFERENCES\s+\w+\s*\(\s*id\s*\)/i);
     expect(migrationSql).not.toMatch(/FOREIGN KEY\s*\(\s*[^,)]+\)/i);
+  });
+
+  it("persists recurrence columns, indexes, and the scoped self-FK in 0018", () => {
+    for (const column of [
+      "fingerprint text",
+      "prior_failure_id uuid",
+      "rollback_proposal jsonb",
+      "rollback_proposed_at timestamptz",
+    ]) {
+      expect(recurrenceMigrationSql).toContain(
+        `ADD COLUMN IF NOT EXISTS ${column}`,
+      );
+    }
+    expect(recurrenceMigrationSql).toContain(
+      "CREATE INDEX IF NOT EXISTS failures_tenant_fingerprint_idx",
+    );
+    expect(recurrenceMigrationSql).toContain(
+      "CREATE INDEX IF NOT EXISTS failures_tenant_prior_idx",
+    );
   });
 });
 
@@ -451,6 +482,7 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
           applied: [
             "0016_tenant_scoped_foreign_keys.sql",
             "0017_tenant_registration.sql",
+            "0018_failure_recurrence.sql",
           ],
           pending: [],
         });

@@ -476,6 +476,7 @@ describeLive("audit chain against live Postgres", () => {
           "0015_tenant_registry_privileges.sql",
           "0016_tenant_scoped_foreign_keys.sql",
           "0017_tenant_registration.sql",
+          "0018_failure_recurrence.sql",
         ]);
       } finally {
         client.release();

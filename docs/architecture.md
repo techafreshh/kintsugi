@@ -58,8 +58,14 @@ job chains into patch planning, so a non-refused conclusive diagnosis advances
 through `patching` to `patched`, while a refused diagnosis remains `diagnosed`
 with `patch_refusal_reason` and no patch row. A passing replay unlocks
 approval and publish; a follow-up successful execution marks the failure
-`verified` with MTTR. Every transition is written to the hash-chained audit
-log.
+`verified` with MTTR. A new failure whose deterministic fingerprint matches an
+earlier failure links to the most recent prior failure and appends
+`failure_linked` and `rollback_proposed` audit events with an advisory rollback
+proposal targeting the prior patch; finalizing a fingerprint or recording a
+patch re-evaluates later same-fingerprint failures so reversed completion order
+still links them. The proposal never mutates prior rows or calls n8n, and
+rollback still requires human approval. Every transition is
+written to the hash-chained audit log.
 
 ## Lifecycle
 
@@ -76,7 +82,8 @@ replay, snapshots the pre-publish workflow, publishes once, and marks the
 failure `published`. The durable `verify-prod` poll selects the earliest
 successful post-publish execution within 24 hours and transitions
 `published` → `verified`, recording `mttr_ms`. Rollback republishes the
-snapshot version and marks `rolled_back`. Dismissal is blocked from
+snapshot version and marks `rolled_back`; a new same-fingerprint failure links
+to the earlier failure and proposes that rollback without executing it. Dismissal is blocked from
 `published`, `verified`, and `rolled_back`; rejection closes an unpublished
 patch as `rejected` (patch, failure, and approval) with an `approval_rejected`
 audit and is blocked once published, verified, rolled back, sent back, or

@@ -22,6 +22,8 @@ export type {
   ReplayStrategyChoice,
 } from "./replay-actions";
 export { parseFailureDetail } from "./parse";
+export { parseRecurrence } from "./parse-recurrence";
+export { RecurrenceCard } from "./recurrence-card";
 export {
   APPROVALS_APP_PATH,
   FAILURES_BACK_PATH,
@@ -56,7 +58,9 @@ export type {
   FailureDetailEvidence,
   FailureDetailPatch,
   FailureDetailPatchOp,
+  FailureDetailRecurrence,
   FailureDetailReplay,
+  FailureDetailRollbackProposal,
   FailureDetailTimelineNode,
   FailureDetailTrace,
   FetchFailureDetailResult,

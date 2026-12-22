@@ -109,6 +109,38 @@ export interface FailureDetailArtifact {
   sourceKey: string;
 }
 
+export interface FailureDetailRollbackProposal {
+  status: string;
+  action: string;
+  reason: string | null;
+  failureId: string | null;
+  priorFailureId: string | null;
+  originalFailureId: string | null;
+  linkedFailureIds: string[];
+  targetFailureId: string | null;
+  priorFailureStatus: string | null;
+  patchId: string | null;
+  targetPatchId: string | null;
+  priorPatchId: string | null;
+  priorPatchStatus: string | null;
+  fingerprint: string | null;
+  rollbackEndpoint: string | null;
+  proposedAt: string | null;
+  requiresApproval: boolean;
+  message: string | null;
+}
+
+export interface FailureDetailRecurrence {
+  priorFailureId: string | null;
+  originalFailureId: string | null;
+  linkedFailureIds: string[];
+  fingerprint: string | null;
+  rollbackProposed: boolean;
+  rollbackProposedAt: string | null;
+  rollbackPatchId: string | null;
+  rollbackProposal: FailureDetailRollbackProposal | null;
+}
+
 export interface FailureDetail {
   id: string;
   status: string;
@@ -128,6 +160,7 @@ export interface FailureDetail {
   replays: FailureDetailReplay[];
   traces: FailureDetailTrace[];
   artifacts: FailureDetailArtifact[];
+  recurrence?: FailureDetailRecurrence | null;
 }
 
 export type FetchFailureDetailResult =

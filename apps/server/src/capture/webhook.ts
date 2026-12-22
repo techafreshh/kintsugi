@@ -12,7 +12,7 @@ import {
   loadHookCaptureSettings,
   type HookCaptureSettings,
 } from "./config.js";
-import { intakeCapture } from "./intake.js";
+import { intakeCapture, type CaptureRecurrenceLinker } from "./intake.js";
 import { createHookRateLimiter } from "./rate-limit.js";
 
 export interface CaptureHookInstance {
@@ -107,6 +107,7 @@ export interface WebhookCaptureOptions {
   repository: CaptureRepository;
   artifacts: CaptureArtifactWriter;
   enqueue: CaptureEnqueuer;
+  linkRecurrence?: CaptureRecurrenceLinker;
   settings?: HookCaptureSettings;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -235,7 +236,13 @@ export function createWebhookCaptureService(
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? (() => randomUUID());
   const rateLimiter = createHookRateLimiter({ settings, now });
-  const { authenticateHook, repository, artifacts, enqueue } = options;
+  const {
+    authenticateHook,
+    repository,
+    artifacts,
+    enqueue,
+    linkRecurrence,
+  } = options;
 
   return {
     maxPayloadBytes: settings.maxPayloadBytes,
@@ -287,7 +294,12 @@ export function createWebhookCaptureService(
       const workflowId = extractWorkflowId(parsed);
       const errorMessage = extractErrorMessage(parsed);
       const intake = await intakeCapture(
-        { repository, artifacts, enqueue },
+        {
+          repository,
+          artifacts,
+          enqueue,
+          ...(linkRecurrence === undefined ? {} : { linkRecurrence }),
+        },
         {
           tenantId: instance.tenantId,
           instanceId: instance.id,

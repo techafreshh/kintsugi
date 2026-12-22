@@ -12,10 +12,16 @@ import type {
   CaptureRepository,
 } from "./webhook.js";
 
+export type CaptureRecurrenceLinker = (input: {
+  tenantId: string;
+  failureId: string;
+}) => Promise<unknown>;
+
 export interface CaptureIntakeDeps {
   repository: CaptureRepository;
   artifacts: CaptureArtifactWriter;
   enqueue: CaptureEnqueuer;
+  linkRecurrence?: CaptureRecurrenceLinker;
 }
 
 export interface CaptureIntakeInput {
@@ -85,6 +91,17 @@ export async function intakeCapture(
       // Best-effort compensation; keep the original failure.
     }
     throw error;
+  }
+
+  if (deps.linkRecurrence !== undefined) {
+    try {
+      await deps.linkRecurrence({
+        tenantId: input.tenantId,
+        failureId: claim.failureId,
+      });
+    } catch {
+      // Recurrence linkage is best-effort after the capture job is durable.
+    }
   }
 
   return { failureId: claim.failureId, created: true };

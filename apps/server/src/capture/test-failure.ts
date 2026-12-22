@@ -69,7 +69,7 @@ export function buildTestFailurePayload(
 export function createTestFailureService(
   options: TestFailureServiceOptions,
 ): TestFailureService {
-  const { repository, artifacts, enqueue } = options;
+  const { repository, artifacts, enqueue, linkRecurrence } = options;
   const instances = options.instances;
   const resolveInstance: TestFailureInstanceResolver =
     options.resolveInstance ??
@@ -93,7 +93,12 @@ export function createTestFailureService(
       const executionId = `kintsugi-test-${generateId()}`;
       const payload = buildTestFailurePayload(executionId, now());
       const intake = await intakeCapture(
-        { repository, artifacts, enqueue },
+        {
+          repository,
+          artifacts,
+          enqueue,
+          ...(linkRecurrence === undefined ? {} : { linkRecurrence }),
+        },
         {
           tenantId: instance.tenantId,
           instanceId: instance.id,

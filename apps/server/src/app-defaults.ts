@@ -33,6 +33,7 @@ import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createOverviewRepository } from "./db/overview-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
 import { createPool } from "./db/pool.js";
+import { createRecurrenceLinker } from "./db/recurrence-repository.js";
 import { createRegistrationRepository } from "./db/registration-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
 import { createReportsRepository } from "./db/report-repository.js";
@@ -214,6 +215,7 @@ export function createDefaultCaptureService(
     repository: createCaptureRepository(pool),
     artifacts,
     enqueue: createCaptureEnqueuer(queue),
+    linkRecurrence: createRecurrenceLinker(pool),
     settings: loadHookCaptureSettings(),
   });
 }
@@ -231,6 +233,7 @@ export function createDefaultTestFailureService(
     repository: createCaptureRepository(pool),
     artifacts,
     enqueue: createCaptureEnqueuer(queue),
+    linkRecurrence: createRecurrenceLinker(pool),
   });
 }
 
