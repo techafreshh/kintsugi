@@ -459,6 +459,119 @@ describeLive("auth against live Postgres", () => {
     });
   });
 
+  it("rolls back tenant/owner/session on a session insert failure and allows same-slug retry", async () => {
+    const slug = `rollback-${suffix}`;
+    const email = `rollback-${suffix}@example.test`;
+    const fnName = `kintsugi_test_fail_session_${suffix}`;
+    const triggerName = `${fnName}_trigger`;
+    const payload = {
+      email,
+      password: REGISTER_PASSWORD,
+      tenant_name: "Rollback Workspace",
+      tenant_slug: slug,
+      name: "Rollback Owner",
+    };
+
+    try {
+      await adminPool!.query(
+        `CREATE OR REPLACE FUNCTION public.${fnName}() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+           RAISE EXCEPTION 'forced session insert failure';
+         END
+         $$`,
+      );
+      await adminPool!.query(
+        `CREATE TRIGGER ${triggerName}
+         BEFORE INSERT ON sessions
+         FOR EACH ROW EXECUTE FUNCTION public.${fnName}()`,
+      );
+      const failed = await app.request(
+        "/api/auth/register",
+        loginRequest(payload),
+      );
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toEqual({ error: "internal_error" });
+      expect(failed.headers.get("set-cookie")).toBeNull();
+    } finally {
+      await adminPool!
+        .query(`DROP TRIGGER IF EXISTS ${triggerName} ON sessions`)
+        .catch(() => undefined);
+      await adminPool!
+        .query(`DROP FUNCTION IF EXISTS public.${fnName}()`)
+        .catch(() => undefined);
+    }
+
+    const tenantsBeforeRetry = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM tenants WHERE slug = $1",
+      [slug],
+    );
+    expect(Number(tenantsBeforeRetry.rows[0]?.count ?? -1)).toBe(0);
+    const usersBeforeRetry = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM users WHERE lower(email) = $1",
+      [email],
+    );
+    expect(Number(usersBeforeRetry.rows[0]?.count ?? -1)).toBe(0);
+    const auditsBeforeRetry = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE payload->>'tenant_slug' = $1",
+      [slug],
+    );
+    expect(Number(auditsBeforeRetry.rows[0]?.count ?? -1)).toBe(0);
+
+    const retry = await app.request("/api/auth/register", loginRequest(payload));
+    expect(retry.status).toBe(201);
+    const retryBody = (await retry.json()) as {
+      ok: boolean;
+      tenant_id: string;
+      tenant_slug: string;
+      user_id: string;
+      email: string;
+      role: string;
+    };
+    expect(retryBody).toMatchObject({
+      ok: true,
+      tenant_slug: slug,
+      email,
+      role: "owner",
+    });
+    const retryToken = extractCookieValue(retry.headers.get("set-cookie"));
+    expect(retryToken.length).toBeGreaterThanOrEqual(32);
+
+    const me = await app.request("/api/auth/me", { headers: cookie(retryToken) });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({
+      tenant_id: retryBody.tenant_id,
+      user_id: retryBody.user_id,
+      role: "owner",
+    });
+
+    const tenantsAfterRetry = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM tenants WHERE slug = $1",
+      [slug],
+    );
+    expect(Number(tenantsAfterRetry.rows[0]?.count ?? -1)).toBe(1);
+    const usersAfterRetry = await adminPool!.query(
+      "SELECT count(*)::int AS count FROM users WHERE lower(email) = $1",
+      [email],
+    );
+    expect(Number(usersAfterRetry.rows[0]?.count ?? -1)).toBe(1);
+    const scopedCounts = await tenantScope(
+      applicationPool!,
+      retryBody.tenant_id,
+    ).run(async (client) => {
+      const sessions = await client.query(
+        "SELECT count(*)::int AS count FROM sessions WHERE user_id = $1",
+        [retryBody.user_id],
+      );
+      const audits = await client.query(
+        "SELECT count(*)::int AS count FROM audit_events WHERE action = 'workspace_registered'",
+      );
+      return { sessions: sessions.rows, audits: audits.rows };
+    });
+    expect(Number(scopedCounts.sessions[0]?.count ?? -1)).toBe(1);
+    expect(Number(scopedCounts.audits[0]?.count ?? -1)).toBe(1);
+  });
+
   it("rejects duplicate tenant slugs with 409 and leaves the tenant count unchanged", async () => {
     const slug = `duplicate-${suffix}`;
     const first = await app.request(

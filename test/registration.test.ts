@@ -96,6 +96,12 @@ class FakeRegistrationRepository implements RegistrationRepository {
       return { status: "slug_taken" };
     }
     this.takenSlugs.add(input.tenantSlug);
+    this.sessions.push({
+      tenantId: TENANT_ID,
+      userId: USER_ID,
+      tokenHash: input.session.tokenHash,
+      expiresAt: input.session.expiresAt,
+    });
     return {
       status: "created",
       tenant: {
@@ -133,9 +139,6 @@ class FakeRegistrationRepository implements RegistrationRepository {
     };
   }
 
-  async createSession(input: NewSessionRecord): Promise<void> {
-    this.sessions.push(input);
-  }
 }
 
 function makeService() {
@@ -179,6 +182,10 @@ describe("registration service", () => {
         email: "alice@example.test",
         name: "alice@example.test",
         passwordHash: `hashed:${PASSWORD}`,
+        session: {
+          tokenHash: hashSessionToken(outcome.result.token),
+          expiresAt: outcome.result.expiresAt,
+        },
       },
     ]);
     expect(hashes).toEqual([PASSWORD]);
@@ -299,6 +306,120 @@ describe("registration service", () => {
 });
 
 describe("registration repository mapping", () => {
+  function tenantOwnerInput(overrides: Partial<NewTenantOwner> = {}): NewTenantOwner {
+    return {
+      tenantName: "Registered Workspace",
+      tenantSlug: "registered-workspace",
+      email: EMAIL,
+      name: "Owner",
+      passwordHash: "hashed",
+      session: {
+        tokenHash: "token-hash",
+        expiresAt: new Date("2026-04-08T10:00:00.000Z"),
+      },
+      ...overrides,
+    };
+  }
+
+  function provisioningPool(options: { failSessionInsert?: boolean } = {}) {
+    const queries: string[] = [];
+    const pool: RegistrationDbPool = {
+      async connect() {
+        return {
+          async query(text: string) {
+            const normalized = text.trim().replace(/\s+/g, " ");
+            queries.push(normalized);
+            if (normalized.includes("kintsugi_create_tenant")) {
+              return {
+                rows: [
+                  {
+                    id: TENANT_ID,
+                    name: "Registered Workspace",
+                    slug: "registered-workspace",
+                  },
+                ],
+              };
+            }
+            if (normalized.startsWith("INSERT INTO users")) {
+              return {
+                rows: [
+                  {
+                    id: USER_ID,
+                    tenant_id: TENANT_ID,
+                    email: EMAIL,
+                    name: "Owner",
+                    role: "owner",
+                  },
+                ],
+              };
+            }
+            if (normalized.startsWith("INSERT INTO sessions")) {
+              if (options.failSessionInsert === true) {
+                throw new Error("session insert failed");
+              }
+              return { rows: [] };
+            }
+            if (normalized.startsWith("INSERT INTO audit_events")) {
+              return { rows: [{}] };
+            }
+            if (normalized.startsWith("SELECT now()")) {
+              return { rows: [{ now: new Date("2026-04-01T10:00:00.000Z") }] };
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+      async query() {
+        return { rows: [] };
+      },
+    };
+    return { pool, queries };
+  }
+
+  it("inserts the initial session inside the tenant/owner transaction before commit", async () => {
+    const { pool, queries } = provisioningPool();
+    const repository = createRegistrationRepository(pool);
+    const outcome = await repository.createTenantWithOwner(tenantOwnerInput());
+
+    expect(outcome).toEqual({
+      status: "created",
+      tenant: {
+        id: TENANT_ID,
+        name: "Registered Workspace",
+        slug: "registered-workspace",
+      },
+      user: {
+        id: USER_ID,
+        tenantId: TENANT_ID,
+        email: EMAIL,
+        name: "Owner",
+        role: "owner",
+      },
+    });
+    const indexes = [
+      queries.findIndex((query) => query.startsWith("BEGIN")),
+      queries.findIndex((query) => query.startsWith("INSERT INTO users")),
+      queries.findIndex((query) => query.startsWith("INSERT INTO sessions")),
+      queries.findIndex((query) => query.startsWith("INSERT INTO audit_events")),
+      queries.findIndex((query) => query === "COMMIT"),
+    ];
+    expect(indexes.every((index) => index >= 0)).toBe(true);
+    expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+    expect(queries.some((query) => query === "ROLLBACK")).toBe(false);
+  });
+
+  it("rolls back the whole registration when the session insert fails", async () => {
+    const { pool, queries } = provisioningPool({ failSessionInsert: true });
+    const repository = createRegistrationRepository(pool);
+
+    await expect(
+      repository.createTenantWithOwner(tenantOwnerInput()),
+    ).rejects.toThrow("session insert failed");
+    expect(queries.some((query) => query === "ROLLBACK")).toBe(true);
+    expect(queries.some((query) => query === "COMMIT")).toBe(false);
+  });
+
   it("maps a database unique violation to duplicate_email", async () => {
     const queries: string[] = [];
     const pool: RegistrationDbPool = {

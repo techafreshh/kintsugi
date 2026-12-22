@@ -13,7 +13,6 @@ import {
   hashSessionToken,
   SESSION_TTL_SECONDS,
 } from "./session.js";
-import type { NewSessionRecord } from "./service.js";
 
 const MAX_EMAIL_LENGTH = 320;
 const MAX_SLUG_LENGTH = 64;
@@ -89,6 +88,10 @@ export interface NewTenantOwner {
   email: string;
   name: string;
   passwordHash: string;
+  session: {
+    tokenHash: string;
+    expiresAt: Date;
+  };
 }
 
 export interface NewTenantUser {
@@ -114,7 +117,6 @@ export type CreateUserRecordOutcome =
 export interface RegistrationRepository {
   createTenantWithOwner(input: NewTenantOwner): Promise<CreateTenantOwnerOutcome>;
   createUser(input: NewTenantUser): Promise<CreateUserRecordOutcome>;
-  createSession(input: NewSessionRecord): Promise<void>;
 }
 
 export interface RegistrationService {
@@ -232,6 +234,9 @@ export function createRegistrationService(
     const baseSlug = explicitSlug ?? deriveAutoSlug(tenantName, email);
     const passwordHash = await hashPassword(input.password);
     const attempts = explicitSlug === null ? AUTO_SLUG_ATTEMPTS : 1;
+    const token = generateSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(now().getTime() + ttlSeconds * 1000);
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const tenantSlug =
@@ -245,18 +250,10 @@ export function createRegistrationService(
         email,
         name: userName,
         passwordHash,
+        session: { tokenHash, expiresAt },
       });
       if (created.status === "slug_taken") continue;
 
-      const token = generateSessionToken();
-      const tokenHash = hashSessionToken(token);
-      const expiresAt = new Date(now().getTime() + ttlSeconds * 1000);
-      await repository.createSession({
-        tenantId: created.tenant.id,
-        userId: created.user.id,
-        tokenHash,
-        expiresAt,
-      });
       return {
         status: "created",
         result: {
