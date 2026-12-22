@@ -26,7 +26,14 @@ import {
   APP_ROLE,
   TENANT_SETTING,
 } from "../apps/server/src/db/tenant-context.js";
-import type { RollbackProposal } from "../apps/server/src/failures/index.js";
+import {
+  createFailureService,
+  type RollbackProposal,
+} from "../apps/server/src/failures/index.js";
+import {
+  serializeFailureDetail,
+  serializeFailureListEntry,
+} from "../apps/server/src/api/failure-view.js";
 import type { TimelineNode } from "../apps/server/src/pipeline/timeline.js";
 
 /**
@@ -731,6 +738,115 @@ describeLive("failure recurrence against live Postgres", () => {
     );
     expect(refreshEvents).toHaveLength(1);
     expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("resolves prior failure and target patch summary statuses from live rows", async () => {
+    const LIVE_PRIOR = "44444444-4444-4444-8444-4444444444a1";
+    const LIVE_LATER = "44444444-4444-4444-8444-4444444444a2";
+    const WORKFLOW = "wf-prior-state-live";
+
+    await seedFailure({
+      id: LIVE_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      createdAt: "2026-05-01T18:00:00.000Z",
+    });
+    const diagnosis = await recordDiagnosis(tenantA, LIVE_PRIOR);
+    const patch = await recordLowRiskPatch(tenantA, LIVE_PRIOR, diagnosis);
+    await seedFailure({
+      id: LIVE_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      timeline: null,
+      payload: PAYLOAD,
+      createdAt: "2026-05-01T18:10:00.000Z",
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: LIVE_LATER,
+    });
+
+    const service = createFailureService({ repository: failuresRepository() });
+    const initialOutcome = await service.detail(tenantA, LIVE_LATER);
+    expect(initialOutcome.ok).toBe(true);
+    if (!initialOutcome.ok) throw new Error("detail unavailable");
+    const initial = serializeFailureDetail(initialOutcome.failure);
+    expect(initial).toMatchObject({
+      prior_failure: {
+        id: LIVE_PRIOR,
+        status: "patched",
+        patch_id: patch,
+        patch_status: "patch_ready",
+      },
+    });
+
+    await tenantScope(applicationPool!, tenantA).run(async (client) => {
+      await client.query(
+        "UPDATE failures SET status = 'published', updated_at = now() WHERE id = $1",
+        [LIVE_PRIOR],
+      );
+      await client.query(
+        "UPDATE patches SET status = 'verified', updated_at = now() WHERE id = $1",
+        [patch],
+      );
+    });
+
+    const detailOutcome = await service.detail(tenantA, LIVE_LATER);
+    expect(detailOutcome.ok).toBe(true);
+    if (!detailOutcome.ok) throw new Error("detail unavailable");
+    const detail = serializeFailureDetail(detailOutcome.failure);
+    expect(detail).toMatchObject({
+      prior_failure: {
+        id: LIVE_PRIOR,
+        status: "published",
+        patch_id: patch,
+        patch_status: "verified",
+      },
+      recurrence: {
+        prior_failure: {
+          id: LIVE_PRIOR,
+          status: "published",
+          patch_id: patch,
+          patch_status: "verified",
+        },
+      },
+      rollback_proposal: {
+        prior_failure_status: "patched",
+        prior_patch_status: "patch_ready",
+      },
+    });
+
+    const listOutcome = await service.list(tenantA, { workflow: WORKFLOW });
+    expect(listOutcome.ok).toBe(true);
+    if (!listOutcome.ok) throw new Error("list unavailable");
+    const laterEntry = listOutcome.failures.find(
+      (entry) => entry.failure.id === LIVE_LATER,
+    );
+    expect(laterEntry).toBeDefined();
+    if (laterEntry === undefined) throw new Error("later failure missing");
+    const listed = serializeFailureListEntry(laterEntry);
+    expect(listed).toMatchObject({
+      prior_failure: {
+        id: LIVE_PRIOR,
+        status: "published",
+        patch_id: patch,
+        patch_status: "verified",
+      },
+      recurrence: {
+        prior_failure: {
+          id: LIVE_PRIOR,
+          status: "published",
+          patch_id: patch,
+          patch_status: "verified",
+        },
+      },
+      rollback_proposal: {
+        prior_failure_status: "patched",
+        prior_patch_status: "patch_ready",
+      },
+    });
   });
 
   it("takes failure row locks before the tenant audit lock so concurrent writes do not deadlock", async () => {

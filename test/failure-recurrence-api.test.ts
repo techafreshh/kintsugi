@@ -146,6 +146,62 @@ describe("failure recurrence serialization", () => {
     });
   });
 
+  it("prefers live prior failure and patch state over the stored proposal snapshot", () => {
+    const record = failureRecord({
+      priorFailureState: { status: "verified", patchStatus: "rolled_back" },
+    });
+    const detail = serializeFailureDetail({
+      failure: record,
+      fingerprint: FINGERPRINT,
+      diagnosis: null,
+      patches: [],
+      replays: [],
+      auditEvents: [],
+      traces: [],
+    });
+    expect(detail).toMatchObject({
+      prior_failure: {
+        id: PRIOR_ID,
+        status: "verified",
+        patch_id: PATCH_ID,
+        patch_status: "rolled_back",
+        fingerprint: FINGERPRINT,
+      },
+      recurrence: {
+        prior_failure: {
+          id: PRIOR_ID,
+          status: "verified",
+          patch_id: PATCH_ID,
+          patch_status: "rolled_back",
+          fingerprint: FINGERPRINT,
+        },
+      },
+      rollback_proposal: proposal(),
+    });
+    expect(
+      (detail.rollback_proposal as RollbackProposal).prior_failure_status,
+    ).toBe("patched");
+    expect(
+      (detail.rollback_proposal as RollbackProposal).prior_patch_status,
+    ).toBe("published");
+
+    const listEntry = serializeFailureListEntry({
+      failure: record,
+      fingerprint: FINGERPRINT,
+    });
+    expect(listEntry.prior_failure).toMatchObject({
+      id: PRIOR_ID,
+      status: "verified",
+      patch_status: "rolled_back",
+    });
+    expect(listEntry.recurrence.prior_failure).toMatchObject({
+      id: PRIOR_ID,
+      status: "verified",
+      patch_status: "rolled_back",
+    });
+    expect(listEntry.rollback_proposal).toEqual(proposal());
+  });
+
   it("exposes the same recurrence fields on list entries and safe defaults when absent", () => {
     const linked: FailureListEntry = {
       failure: failureRecord(),

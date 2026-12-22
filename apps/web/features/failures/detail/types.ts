@@ -130,6 +130,14 @@ export interface FailureDetailRollbackProposal {
   message: string | null;
 }
 
+export interface FailureDetailPriorFailure {
+  id: string;
+  status: string | null;
+  patchId: string | null;
+  patchStatus: string | null;
+  fingerprint: string | null;
+}
+
 export interface FailureDetailRecurrence {
   priorFailureId: string | null;
   originalFailureId: string | null;
@@ -139,6 +147,7 @@ export interface FailureDetailRecurrence {
   rollbackProposedAt: string | null;
   rollbackPatchId: string | null;
   rollbackProposal: FailureDetailRollbackProposal | null;
+  priorFailure?: FailureDetailPriorFailure | null;
 }
 
 export interface FailureDetail {

@@ -41,6 +41,11 @@ export type FailureStage =
   | "pipeline"
   | "api";
 
+export interface FailurePriorState {
+  status: string | null;
+  patchStatus: string | null;
+}
+
 export interface FailureRecord {
   id: string;
   tenantId: string;
@@ -60,6 +65,7 @@ export interface FailureRecord {
   fingerprint?: string | null;
   priorFailureId?: string | null;
   rollbackProposal?: RollbackProposal | null;
+  priorFailureState?: FailurePriorState | null;
   rollbackProposedAt?: string | null;
   patchRefusalReason?: string | null;
   snapshotArtifactKey?: string | null;

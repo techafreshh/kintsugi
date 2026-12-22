@@ -56,6 +56,10 @@ export function RecurrenceCard({
   const targetPatchId = proposal?.patchId ?? recurrence?.rollbackPatchId ?? null;
   const proposedAt =
     proposal?.proposedAt ?? recurrence?.rollbackProposedAt ?? null;
+  const priorStatus =
+    recurrence?.priorFailure?.status ?? proposal?.priorFailureStatus ?? null;
+  const patchStatus =
+    recurrence?.priorFailure?.patchStatus ?? proposal?.priorPatchStatus ?? null;
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -92,12 +96,19 @@ export function RecurrenceCard({
             <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <RecurrenceMeta label="Prior failure">
                 {priorId !== null ? (
-                  <Link
-                    href={failureDetailPath(priorId)}
-                    className="break-all font-mono text-xs text-foreground underline underline-offset-4"
-                  >
-                    {priorId}
-                  </Link>
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Link
+                      href={failureDetailPath(priorId)}
+                      className="break-all font-mono text-xs text-foreground underline underline-offset-4"
+                    >
+                      {priorId}
+                    </Link>
+                    {priorStatus !== null ? (
+                      <Badge variant="secondary" size="sm">
+                        {priorStatus}
+                      </Badge>
+                    ) : null}
+                  </span>
                 ) : (
                   <span className="font-mono text-xs">—</span>
                 )}
@@ -136,7 +147,7 @@ export function RecurrenceCard({
               </RecurrenceMeta>
               <RecurrenceMeta label="Patch status">
                 <span className="font-mono text-xs">
-                  {proposal?.priorPatchStatus ?? "—"}
+                  {patchStatus ?? "—"}
                 </span>
               </RecurrenceMeta>
               <RecurrenceMeta label="Proposed">

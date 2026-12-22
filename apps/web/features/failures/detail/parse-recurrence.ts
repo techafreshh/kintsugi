@@ -12,6 +12,7 @@ import {
   type UnknownRecord,
 } from "@/features/failures/detail/parse-values";
 import type {
+  FailureDetailPriorFailure,
   FailureDetailRecurrence,
   FailureDetailRollbackProposal,
 } from "@/features/failures/detail/types";
@@ -147,6 +148,35 @@ function proposalFromSource(value: unknown): FailureDetailRollbackProposal | nul
   return parseRollbackProposal(value);
 }
 
+function parsePriorFailure(
+  records: readonly UnknownRecord[],
+): FailureDetailPriorFailure | null {
+  for (const record of records) {
+    for (const key of ["prior_failure", "priorFailure"]) {
+      const raw = record[key];
+      if (!isRecord(raw)) continue;
+      const id = stringFromRecords([raw], ["id", "failure_id", "failureId"]);
+      if (id === null) continue;
+      return {
+        id,
+        status: stringFromRecords([raw], ["status"]),
+        patchId: stringFromRecords([raw], [
+          "patch_id",
+          "patchId",
+          "target_patch_id",
+          "targetPatchId",
+        ]),
+        patchStatus: stringFromRecords([raw], [
+          "patch_status",
+          "patchStatus",
+        ]),
+        fingerprint: stringFromRecords([raw], ["fingerprint"]),
+      };
+    }
+  }
+  return null;
+}
+
 /** Parses recurrence/rollback fields from one failure detail payload. */
 export function parseRecurrence(value: unknown): FailureDetailRecurrence | null {
   if (!isRecord(value)) return null;
@@ -226,6 +256,7 @@ export function parseRecurrence(value: unknown): FailureDetailRecurrence | null 
     ]) ??
     rollbackProposal?.proposedAt ??
     null;
+  const priorFailure = parsePriorFailure(records);
 
   if (rollbackProposal === null && rollbackProposed) {
     rollbackProposal = {
@@ -269,5 +300,6 @@ export function parseRecurrence(value: unknown): FailureDetailRecurrence | null 
     rollbackProposedAt,
     rollbackPatchId,
     rollbackProposal,
+    ...(priorFailure !== null ? { priorFailure } : {}),
   };
 }

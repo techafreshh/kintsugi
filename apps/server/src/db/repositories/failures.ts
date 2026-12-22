@@ -13,6 +13,7 @@ import {
   type FailureListFilters,
   type FailureListRow,
   type FailurePatch,
+  type FailurePriorState,
   type FailureRecord,
   type FailureRepository,
   type RollbackProposal,
@@ -41,6 +42,18 @@ const PATCH_COLUMNS = `id, tenant_id, failure_id, diagnosis_id, status, risk_lev
   verified_execution_id, mttr_ms, patch, created_at, updated_at`;
 
 const AUDIT_COLUMNS = `id, tenant_id, actor, action, payload, created_at`;
+
+const PRIOR_STATE_COLUMNS = `
+  (SELECT pf.status
+   FROM failures pf
+   WHERE pf.id = f.prior_failure_id AND pf.tenant_id = f.tenant_id) AS prior_failure_status,
+  (SELECT pp.status
+   FROM patches pp
+   WHERE pp.id = CASE
+     WHEN f.rollback_proposal->>'patch_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     THEN (f.rollback_proposal->>'patch_id')::uuid
+   END
+     AND pp.tenant_id = f.tenant_id) AS prior_patch_status`;
 
 function nullableString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -115,6 +128,18 @@ function parseTimeline(value: unknown): TimelineNode[] | null {
   return nodes;
 }
 
+function mapPriorFailureState(
+  row: Record<string, unknown>,
+): FailurePriorState | null {
+  if (nullableString(row.prior_failure_id) === null) return null;
+  const rawStatus = nullableString(row.prior_failure_status);
+  return {
+    status:
+      rawStatus === null ? null : (normalizeStatus(rawStatus) ?? rawStatus),
+    patchStatus: nullableString(row.prior_patch_status),
+  };
+}
+
 function mapFailure(row: Record<string, unknown>): FailureRecord {
   const rawStatus = String(row.status ?? "new");
   return {
@@ -136,6 +161,7 @@ function mapFailure(row: Record<string, unknown>): FailureRecord {
     fingerprint: nullableString(row.fingerprint),
     priorFailureId: nullableString(row.prior_failure_id),
     rollbackProposal: parseProposal(row.rollback_proposal),
+    priorFailureState: mapPriorFailureState(row),
     rollbackProposedAt: toNullableIso(row.rollback_proposed_at),
     patchRefusalReason: nullableString(row.patch_refusal_reason),
     snapshotArtifactKey: nullableString(row.snapshot_artifact_key),
@@ -191,9 +217,9 @@ async function loadDetail(
   failureId: string,
 ): Promise<FailureDetailData | null> {
   const failureResult = await client.query(
-    `SELECT ${FAILURE_COLUMNS}
-     FROM failures
-     WHERE id = $1
+    `SELECT ${FAILURE_COLUMNS}, ${PRIOR_STATE_COLUMNS}
+     FROM failures f
+     WHERE f.id = $1
      LIMIT 1`,
     [failureId],
   );
@@ -286,7 +312,8 @@ export function createFailuresRepository(
             .split(",")
             .map((column) => `f.${column.trim()}`)
             .join(", ")},
-                  d.failure_class AS latest_diagnosis_class
+                  d.failure_class AS latest_diagnosis_class,
+                  ${PRIOR_STATE_COLUMNS}
            FROM failures f
            LEFT JOIN LATERAL (
              SELECT failure_class
