@@ -29,8 +29,8 @@ export function ArtifactsCard({
           </Badge>
         </div>
         <CardDescription className="text-pretty">
-          Stored failure, execution, workflow, and snapshot artifacts streamed
-          through tenant-scoped authenticated links.
+          Stored failure, replay log, execution, workflow, and snapshot
+          artifacts streamed through tenant-scoped authenticated links.
         </CardDescription>
       </CardHeader>
       <CardPanel className="min-w-0 p-0">

@@ -78,6 +78,7 @@ export interface FailureDetailReplay {
   violations: number;
   durationMs: number | null;
   assertions: FailureDetailAssertion[];
+  logsArtifactHref: string | null;
   createdAt: string | null;
   startedAt: string | null;
   completedAt: string | null;

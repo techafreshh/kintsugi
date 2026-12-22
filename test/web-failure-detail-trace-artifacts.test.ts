@@ -263,6 +263,97 @@ describe("parseFailureDetail artifact derivation", () => {
     ]);
   });
 
+  it("derives replay log artifacts and per-replay links after failure and patch artifacts", () => {
+    const detail = expectDetail({
+      id: "f-replays",
+      artifact_key: "tenant/t1/shared-art",
+      patches: [
+        { id: "p1", snapshot_artifact_key: "tenant/t1/patch-snap" },
+      ],
+      replays: [
+        { id: "r1", logs_object_key: "tenant/t1/replay-logs-1" },
+        { id: "r2", logsObjectKey: "tenant/t1/replay-logs-2" },
+        {
+          id: "r3",
+          result: { logs_object_key: "tenant/t1/replay-logs-3" },
+        },
+        {
+          id: "r4",
+          result: { logsObjectKey: "tenant/t1/replay-logs-4" },
+        },
+        {
+          id: "r5",
+          logs_object_key: "tenant/t1/top-level-logs",
+          result: { logs_object_key: "tenant/t1/nested-ignored" },
+        },
+        { id: "r6", logs_object_key: "tenant/t1/replay-logs-1" },
+        { id: "r7", logs_object_key: "tenant/t1/shared-art" },
+        { id: "r8", logs_object_key: "../escape" },
+        { id: "r9", logs_object_key: "[REDACTED]" },
+        { id: "r10", logs_object_key: "" },
+        null,
+        "bad",
+      ],
+    });
+
+    expect(detail.artifacts).toEqual([
+      {
+        id: "shared-art",
+        label: "Raw payload",
+        href: "/api/artifacts/shared-art",
+        sourceKey: "tenant/t1/shared-art",
+      },
+      {
+        id: "patch-snap",
+        label: "Patch snapshot",
+        href: "/api/artifacts/patch-snap",
+        sourceKey: "tenant/t1/patch-snap",
+      },
+      {
+        id: "replay-logs-1",
+        label: "Replay logs",
+        href: "/api/artifacts/replay-logs-1",
+        sourceKey: "tenant/t1/replay-logs-1",
+      },
+      {
+        id: "replay-logs-2",
+        label: "Replay logs",
+        href: "/api/artifacts/replay-logs-2",
+        sourceKey: "tenant/t1/replay-logs-2",
+      },
+      {
+        id: "replay-logs-3",
+        label: "Replay logs",
+        href: "/api/artifacts/replay-logs-3",
+        sourceKey: "tenant/t1/replay-logs-3",
+      },
+      {
+        id: "replay-logs-4",
+        label: "Replay logs",
+        href: "/api/artifacts/replay-logs-4",
+        sourceKey: "tenant/t1/replay-logs-4",
+      },
+      {
+        id: "top-level-logs",
+        label: "Replay logs",
+        href: "/api/artifacts/top-level-logs",
+        sourceKey: "tenant/t1/top-level-logs",
+      },
+    ]);
+    expect(detail.replays.map((replay) => replay.logsArtifactHref)).toEqual([
+      "/api/artifacts/replay-logs-1",
+      "/api/artifacts/replay-logs-2",
+      "/api/artifacts/replay-logs-3",
+      "/api/artifacts/replay-logs-4",
+      "/api/artifacts/top-level-logs",
+      "/api/artifacts/replay-logs-1",
+      "/api/artifacts/shared-art",
+      null,
+      null,
+      null,
+    ]);
+  });
+
   it("ignores malformed keys, keeps first label on duplicates, and handles demo-shaped payloads", () => {
     const detail = expectDetail({
       id: "f-dup",
@@ -295,6 +386,27 @@ describe("parseFailureDetail artifact derivation", () => {
     });
     expect(demo.traces).toEqual([]);
     expect(demo.artifacts).toEqual([]);
+
+    const demoWithReplay = expectDetail({
+      id: "d2000000-0000-4000-8000-000000000001",
+      status: "verified",
+      error_message: "HTTP Request failed: 429 Too Many Requests",
+      timeline: [],
+      diagnosis: null,
+      patches: [],
+      replays: [
+        {
+          id: "demo-replay",
+          status: "passed",
+          outcome: "passed",
+          assertions: [],
+          mocked_calls: 1,
+          violations: 0,
+        },
+      ],
+    });
+    expect(demoWithReplay.artifacts).toEqual([]);
+    expect(demoWithReplay.replays[0]?.logsArtifactHref).toBeNull();
   });
 });
 
@@ -304,6 +416,7 @@ describe("failure detail trace and artifacts UI contracts", () => {
   it("ships the new trace and artifact modules", () => {
     for (const file of [
       "parse-trace.ts",
+      "parse-artifacts.ts",
       "trace-card.tsx",
       "artifacts-card.tsx",
     ]) {
@@ -360,6 +473,30 @@ describe("failure detail trace and artifacts UI contracts", () => {
     expect(trace).toContain("Cost");
   });
 
+  it("renders one-click replay log links in replay tabs and lists replay log artifacts", () => {
+    const replay = read(`${featureDir}/replay-card.tsx`);
+    expect(replay).toContain("logsArtifactHref");
+    expect(replay).toContain("View replay logs");
+    expect(replay).toContain('target="_blank"');
+    expect(replay).toContain('rel="noopener noreferrer"');
+    expect(replay).toContain("buttonVariants");
+    expect(replay).toContain('variant: "outline"');
+    expect(replay).toContain('size: "xs"');
+
+    const artifacts = read(`${featureDir}/artifacts-card.tsx`);
+    expect(artifacts).toContain("replay log");
+
+    const parser = read(`${featureDir}/parse-artifacts.ts`);
+    expect(parser).toContain("Replay logs");
+    expect(parser).toContain("logs_object_key");
+    expect(parser).toContain("logsObjectKey");
+    expect(parser).toContain("result");
+
+    const parse = read(`${featureDir}/parse.ts`);
+    expect(parse).toContain("parseArtifacts(value, rawPatches, rawReplays)");
+    expect(parse).not.toContain("FAILURE_ARTIFACT_FIELDS");
+  });
+
   it("renders authenticated same-origin artifact links with an empty state", () => {
     const artifacts = read(`${featureDir}/artifacts-card.tsx`);
     expect(artifacts).toContain("Artifacts");
@@ -375,11 +512,15 @@ describe("failure detail trace and artifacts UI contracts", () => {
   it("records the new modules and reused primitives in repo docs", () => {
     const agents = read("AGENTS.md");
     expect(agents).toContain("parse-trace.ts");
+    expect(agents).toContain("parse-artifacts.ts");
     expect(agents).toContain("trace-card.tsx");
     expect(agents).toContain("artifacts-card.tsx");
+    expect(agents).toContain("View replay logs");
 
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("issue #344");
-    expect(ledger).toContain("`card`, `badge`, `alert`, and `button`");
+    expect(ledger).toContain("issue #372");
+    expect(ledger).toContain("`card`, `badge`, and `button`");
+    expect(ledger).toContain("replay-log artifact links");
   });
 });

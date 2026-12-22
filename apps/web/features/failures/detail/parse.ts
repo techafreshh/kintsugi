@@ -5,7 +5,6 @@
  */
 import type {
   FailureDetail,
-  FailureDetailArtifact,
   FailureDetailAssertion,
   FailureDetailDiagnosis,
   FailureDetailDiff,
@@ -33,8 +32,15 @@ import {
   trimmedString,
   type UnknownRecord,
 } from "@/features/failures/detail/parse-values";
+import {
+  parseArtifacts,
+  replayLogsKey,
+} from "@/features/failures/detail/parse-artifacts";
 import { parseTraces } from "@/features/failures/detail/parse-trace";
-import { artifactApiPath, artifactIdFromKey } from "@/features/failures/detail/paths";
+import {
+  artifactApiPath,
+  artifactIdFromKey,
+} from "@/features/failures/detail/paths";
 
 function parseTimeline(value: unknown): FailureDetailTimelineNode[] {
   if (!Array.isArray(value)) return [];
@@ -269,6 +275,8 @@ function parseReplay(value: unknown, index: number): FailureDetailReplay | null 
   const mockedCalls = numberFrom(records, ["mocked_calls", "mockedCalls"]);
   const violations = numberFrom(records, ["violations"]);
   const durationMs = numberFrom(records, ["duration_ms", "durationMs"]);
+  const logsKey = replayLogsKey(value);
+  const logsId = logsKey === null ? null : artifactIdFromKey(logsKey);
   return {
     id,
     status,
@@ -279,49 +287,11 @@ function parseReplay(value: unknown, index: number): FailureDetailReplay | null 
     durationMs:
       durationMs === null ? null : Math.max(0, Math.round(durationMs)),
     assertions,
+    logsArtifactHref: logsId === null ? null : artifactApiPath(logsId),
     createdAt: stringFrom([value], ["created_at", "createdAt"]),
     startedAt: stringFrom(records, ["started_at", "startedAt"]),
     completedAt: stringFrom(records, ["completed_at", "completedAt"]),
   };
-}
-
-const FAILURE_ARTIFACT_FIELDS: ReadonlyArray<
-  readonly [readonly string[], string]
-> = [
-  [["artifact_key", "artifactKey"], "Raw payload"],
-  [["payload_object_key", "payloadObjectKey"], "Redacted payload"],
-  [["timeline_object_key", "timelineObjectKey"], "Timeline"],
-  [["execution_object_key", "executionObjectKey"], "Execution"],
-  [["workflow_object_key", "workflowObjectKey"], "Workflow"],
-  [["snapshot_artifact_key", "snapshotArtifactKey"], "Snapshot"],
-];
-
-function parseArtifacts(
-  value: UnknownRecord,
-  rawPatches: unknown,
-): FailureDetailArtifact[] {
-  const artifacts: FailureDetailArtifact[] = [];
-  const seen = new Set<string>();
-  const add = (sourceKey: string | null, label: string): void => {
-    if (sourceKey === null) return;
-    const id = artifactIdFromKey(sourceKey);
-    if (id === null || seen.has(id)) return;
-    seen.add(id);
-    artifacts.push({ id, label, href: artifactApiPath(id), sourceKey });
-  };
-  for (const [keys, label] of FAILURE_ARTIFACT_FIELDS) {
-    add(stringFrom([value], keys), label);
-  }
-  if (Array.isArray(rawPatches)) {
-    for (const entry of rawPatches) {
-      if (!isRecord(entry)) continue;
-      add(
-        stringFrom([entry], ["snapshot_artifact_key", "snapshotArtifactKey"]),
-        "Patch snapshot",
-      );
-    }
-  }
-  return artifacts;
 }
 
 /** Parses one API detail payload into a view model; returns null when no id exists. */
@@ -378,6 +348,6 @@ export function parseFailureDetail(value: unknown): FailureDetail | null {
     patches,
     replays,
     traces,
-    artifacts: parseArtifacts(value, rawPatches),
+    artifacts: parseArtifacts(value, rawPatches, rawReplays),
   };
 }
