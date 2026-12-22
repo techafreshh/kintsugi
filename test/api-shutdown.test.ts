@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
+import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   closeServer,
+  createStartupShutdownTarget,
   DEFAULT_SERVER_CLOSE_GRACE_MS,
   installShutdownHandlers,
   type ShutdownHost,
@@ -44,7 +46,15 @@ function flushPromises(): Promise<void> {
   return new Promise((resolveFlush) => setTimeout(resolveFlush, 0));
 }
 
-function listen(server: http.Server): Promise<number> {
+async function waitForExit(host: FakeSignalHost, timeoutMs = 1000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (host.exits.length === 0 && Date.now() < deadline) {
+    await flushPromises();
+  }
+  if (host.exits.length === 0) throw new Error("host did not exit");
+}
+
+function listen(server: NetServer): Promise<number> {
   return new Promise((resolveListen, rejectListen) => {
     server.once("error", rejectListen);
     server.listen(0, "127.0.0.1", () => {
@@ -127,6 +137,87 @@ describe("v2 API shutdown signal policy", () => {
     await flushPromises();
     expect(errors).toEqual([failure]);
     expect(host.exits).toEqual([1]);
+  });
+});
+
+describe("startup-aware API shutdown target", () => {
+  it("aborts pending startup and drains once after ready", async () => {
+    const host = new FakeSignalHost();
+    const target = createStartupShutdownTarget();
+    const signals: string[] = [];
+    let drains = 0;
+    let abortEvents = 0;
+    target.signal.addEventListener("abort", () => {
+      abortEvents += 1;
+    });
+    installShutdownHandlers(target, {
+      host,
+      onSignal: (signal) => signals.push(signal),
+    });
+    expect(target.requested).toBe(false);
+
+    host.emit("SIGTERM");
+    await flushPromises();
+    expect(target.requested).toBe(true);
+    expect(target.signal.aborted).toBe(true);
+    expect(abortEvents).toBe(1);
+    expect(signals).toEqual(["SIGTERM"]);
+    expect(host.exits).toEqual([]);
+
+    host.emit("SIGINT");
+    target.ready(async () => {
+      drains += 1;
+    });
+    await waitForExit(host);
+    expect(host.exits).toEqual([0]);
+    expect(drains).toBe(1);
+    expect(signals).toEqual(["SIGTERM"]);
+  });
+
+  it("drains immediately when ready before the signal arrives", async () => {
+    const host = new FakeSignalHost();
+    const target = createStartupShutdownTarget();
+    let drains = 0;
+    let release: () => void = () => undefined;
+    target.ready(
+      () =>
+        new Promise<void>((resolve) => {
+          drains += 1;
+          release = resolve;
+        }),
+    );
+    installShutdownHandlers(target, { host });
+
+    host.emit("SIGINT");
+    await flushPromises();
+    expect(drains).toBe(1);
+    expect(host.exits).toEqual([]);
+
+    host.emit("SIGTERM");
+    release();
+    await waitForExit(host);
+    expect(drains).toBe(1);
+    expect(host.exits).toEqual([0]);
+  });
+
+  it("releases a pending signal shutdown without draining when startup fails", async () => {
+    const host = new FakeSignalHost();
+    const target = createStartupShutdownTarget();
+    let drains = 0;
+    installShutdownHandlers(target, { host });
+
+    host.emit("SIGTERM");
+    await flushPromises();
+    expect(target.signal.aborted).toBe(true);
+    expect(host.exits).toEqual([]);
+
+    target.failed();
+    target.ready(async () => {
+      drains += 1;
+    });
+    await waitForExit(host);
+    expect(host.exits).toEqual([0]);
+    expect(drains).toBe(0);
   });
 });
 
@@ -242,6 +333,57 @@ describe("API entrypoint signal draining", () => {
       rmSync(artifactsDir, { recursive: true, force: true });
     }
   });
+
+  it.each(["SIGTERM", "SIGINT"] as const)(
+    "cancels a stalled demo seed and exits 0 on %s before listening",
+    async (signal) => {
+      let markConnected: () => void = () => undefined;
+      const connected = new Promise<void>((resolveConnected) => {
+        markConnected = resolveConnected;
+      });
+      const heldSockets = new Set<Socket>();
+      const fakePostgres = createNetServer((socket) => {
+        heldSockets.add(socket);
+        socket.on("close", () => heldSockets.delete(socket));
+        socket.on("error", () => undefined);
+        markConnected();
+      });
+      const fakePort = await listen(fakePostgres);
+      const port = await freePort();
+      const artifactsDir = mkdtempSync(
+        join(tmpdir(), "kintsugi-api-startup-shutdown-"),
+      );
+      const spawned = spawnRuntimeEntry(API_ENTRY, {
+        ...cleanEnv(),
+        PORT: String(port),
+        KINTSUGI_ARTIFACTS_DIR: artifactsDir,
+        KINTSUGI_SEED_DEMO: "1",
+        DATABASE_URL: `postgres://kintsugi@127.0.0.1:${fakePort}/kintsugi`,
+      });
+      try {
+        await withTimeout(
+          connected,
+          5000,
+          "demo seed never connected to the fake Postgres endpoint",
+        );
+        const started = Date.now();
+        const result = await stopWithSignal(spawned, signal, 8000);
+        const elapsed = Date.now() - started;
+        expect(result.code).toBe(0);
+        expect(result.signal).toBeNull();
+        expect(elapsed).toBeLessThan(1500);
+        expect(result.logs).toContain(`kintsugi api stopping (${signal})`);
+        expect(result.logs).not.toContain("kintsugi api listening");
+      } finally {
+        for (const socket of heldSockets) socket.destroy();
+        await new Promise<void>((resolveClose) => {
+          fakePostgres.close(() => resolveClose());
+        });
+        await killIfRunning(spawned);
+        rmSync(artifactsDir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each(["SIGTERM", "SIGINT"] as const)(
     "drains the legacy receiver entrypoint to exit 0 on %s",

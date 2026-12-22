@@ -9,6 +9,13 @@ export interface ShutdownTarget {
   close(): Promise<void>;
 }
 
+export interface StartupShutdownTarget extends ShutdownTarget {
+  readonly signal: AbortSignal;
+  readonly requested: boolean;
+  ready(stop: () => Promise<void>): void;
+  failed(): void;
+}
+
 export interface ShutdownHost {
   on(signal: ShutdownSignal, listener: () => void): unknown;
   exit(code: number): unknown;
@@ -68,6 +75,65 @@ export function installShutdownHandlers(
     };
   host.on("SIGINT", handler("SIGINT"));
   host.on("SIGTERM", handler("SIGTERM"));
+}
+
+/**
+ * Shutdown target usable before startup settles: a signal while startup is
+ * pending aborts the startup signal and waits for `ready(stop)` or `failed()`
+ * before deciding whether to drain.
+ */
+export function createStartupShutdownTarget(): StartupShutdownTarget {
+  const controller = new AbortController();
+  let state: "starting" | "ready" | "failed" = "starting";
+  let stop: (() => Promise<void>) | null = null;
+  let requested = false;
+  let closePromise: Promise<void> | null = null;
+  let wake: (() => void) | null = null;
+
+  const settle = (next: "ready" | "failed", stopFn?: () => Promise<void>): void => {
+    if (state !== "starting") return;
+    state = next;
+    stop = stopFn ?? null;
+    const resolve = wake;
+    wake = null;
+    resolve?.();
+  };
+
+  return {
+    signal: controller.signal,
+    get requested(): boolean {
+      return requested;
+    },
+    ready(stopFn: () => Promise<void>): void {
+      settle("ready", stopFn);
+    },
+    failed(): void {
+      settle("failed");
+    },
+    close(): Promise<void> {
+      if (closePromise !== null) return closePromise;
+      closePromise = (async () => {
+        requested = true;
+        let interrupted = false;
+        if (state === "starting") {
+          interrupted = true;
+          const settled = new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          controller.abort();
+          await settled;
+        }
+        if (state === "ready" && stop !== null) {
+          await stop();
+        }
+        // Yield once so the signal log write flushes before host.exit(0).
+        if (interrupted) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      })();
+      return closePromise;
+    },
+  };
 }
 
 /**

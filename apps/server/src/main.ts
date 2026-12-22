@@ -14,26 +14,47 @@ import {
   parseSeedDemoSetting,
   seedDemoWorkspace,
 } from "./runtime/migrate-seed.js";
-import { closeServer, installShutdownHandlers } from "./shutdown.js";
+import {
+  closeServer,
+  createStartupShutdownTarget,
+  installShutdownHandlers,
+} from "./shutdown.js";
+
+export interface StartApiOptions {
+  signal?: AbortSignal;
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function noopDrain(): Promise<void> {
+  return Promise.resolve();
+}
+
 export async function startApi(
   env: NodeJS.ProcessEnv = process.env,
+  options: StartApiOptions = {},
 ): Promise<() => Promise<void>> {
   const config = loadServerConfig(env);
   const logger = createLogger({ service: "api" });
+  const { signal } = options;
+  if (signal?.aborted) return noopDrain;
   if (parseSeedDemoSetting(env)) {
     try {
-      await seedDemoWorkspace({ databaseUrl: config.databaseUrl, logger });
+      await seedDemoWorkspace({
+        databaseUrl: config.databaseUrl,
+        logger,
+        signal,
+      });
     } catch (error) {
+      if (signal?.aborted) return noopDrain;
       logger.warn(`kintsugi demo workspace seed skipped: ${errorMessage(error)}`, {
         error: errorMessage(error),
       });
     }
   }
+  if (signal?.aborted) return noopDrain;
   const { appOptions, queue, pool } = composeApiDependencies({ env, logger });
   const app = createApp(appOptions);
   const server = serve({ fetch: app.fetch, port: config.port });
@@ -67,21 +88,20 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   const logger = createLogger({ service: "api" });
-  startApi().then(
-    (stop) => {
-      installShutdownHandlers(
-        { close: stop },
-        {
-          onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
-          onError: (error) => {
-            logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
-              error: errorMessage(error),
-            });
-          },
-        },
-      );
+  const lifecycle = createStartupShutdownTarget();
+  installShutdownHandlers(lifecycle, {
+    onSignal: (signal) => logger.info(`kintsugi api stopping (${signal})`),
+    onError: (error) => {
+      logger.error(`kintsugi api shutdown failed: ${errorMessage(error)}`, {
+        error: errorMessage(error),
+      });
     },
+  });
+  startApi(process.env, { signal: lifecycle.signal }).then(
+    (stop) => lifecycle.ready(stop),
     (error: unknown) => {
+      lifecycle.failed();
+      if (lifecycle.requested) return;
       logger.error(`kintsugi api startup failed: ${errorMessage(error)}`, {
         error: errorMessage(error),
       });
