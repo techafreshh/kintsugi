@@ -18,7 +18,10 @@ import type {
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
 import { DIAGNOSIS_COLUMNS, mapDiagnosis } from "./diagnosis-mappers.js";
-import { linkFailureRecurrence } from "./recurrence-repository.js";
+import {
+  emitRecurrenceAudits,
+  prepareFailureRecurrence,
+} from "./recurrence-repository.js";
 import type { TenantClient, TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -219,6 +222,20 @@ export function createPatchPlanRepository(
              WHERE id = $1`,
             [input.failureId],
           );
+          from = "patching";
+        }
+        await client.query(
+          `UPDATE failures
+           SET status = 'patched', patch_refusal_reason = NULL, updated_at = now()
+           WHERE id = $1`,
+          [input.failureId],
+        );
+        const recurrence = await prepareFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+          reconcileLater: true,
+        });
+        if (currentStatus === "diagnosed") {
           await appendAuditEvent(client, {
             tenantId: input.tenantId,
             actor: "patch",
@@ -232,14 +249,7 @@ export function createPatchPlanRepository(
               risk_level: input.riskLevel,
             },
           });
-          from = "patching";
         }
-        await client.query(
-          `UPDATE failures
-           SET status = 'patched', patch_refusal_reason = NULL, updated_at = now()
-           WHERE id = $1`,
-          [input.failureId],
-        );
         await appendAuditEvent(client, {
           tenantId: input.tenantId,
           actor: "patch",
@@ -253,11 +263,9 @@ export function createPatchPlanRepository(
             risk_level: input.riskLevel,
           },
         });
-        await linkFailureRecurrence(client, {
-          tenantId: input.tenantId,
-          failureId: input.failureId,
-          reconcileLater: true,
-        });
+        if (recurrence !== null) {
+          await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+        }
         return { status: "recorded", patch: record, failureStatus: "patched" };
       });
     },

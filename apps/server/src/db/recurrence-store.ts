@@ -182,15 +182,18 @@ export async function loadRecurrenceCurrent(
 
 export async function loadRecurrenceCandidates(
   client: TenantClient,
-  currentId: string,
+  current: { id: string; workflowId: string | null },
 ): Promise<StoredRecurrenceCandidate[]> {
+  // A matching fingerprint must share the trimmed workflow id component, so
+  // this narrows the scan to relevant history before hashing candidates.
   const result = await client.query(
     `SELECT ${CANDIDATE_COLUMNS}
      FROM failures f
      ${CANDIDATE_DIAGNOSIS_JOIN}
      WHERE f.id <> $1
+       AND COALESCE(btrim(f.workflow_id), '') = $2
      ORDER BY f.created_at ASC, f.id ASC`,
-    [currentId],
+    [current.id, (current.workflowId ?? "").trim()],
   );
   const candidates: StoredRecurrenceCandidate[] = result.rows.map((row) => ({
     ...mapFailureRow(row),
@@ -227,10 +230,10 @@ export async function loadRecurrenceCandidates(
  */
 export async function loadLaterRecurrenceMatches(
   client: TenantClient,
-  current: { id: string; createdAt: string },
+  current: { id: string; createdAt: string; workflowId: string | null },
   fingerprint: string,
   limit = 200,
-): Promise<string[]> {
+): Promise<Array<{ id: string; createdAt: string }>> {
   const result = await client.query(
     `SELECT f.id, f.status, f.workflow_id, f.payload, f.error_message,
             f.timeline, f.created_at, f.fingerprint AS stored_fingerprint,
@@ -239,11 +242,22 @@ export async function loadLaterRecurrenceMatches(
      ${CANDIDATE_DIAGNOSIS_JOIN}
      WHERE (f.created_at > $2::timestamptz
             OR (f.created_at = $2::timestamptz AND f.id > $1::uuid))
+       AND (
+         f.prior_failure_id = $1::uuid
+         OR f.fingerprint = $4
+         OR COALESCE(btrim(f.workflow_id), '') = $5
+       )
      ORDER BY f.created_at ASC, f.id ASC
      LIMIT $3`,
-    [current.id, current.createdAt, limit],
+    [
+      current.id,
+      current.createdAt,
+      limit,
+      fingerprint,
+      (current.workflowId ?? "").trim(),
+    ],
   );
-  const matches: string[] = [];
+  const matches: Array<{ id: string; createdAt: string }> = [];
   for (const row of result.rows) {
     const failure = mapFailureRow(row);
     const stored = nullableString(row.stored_fingerprint);
@@ -253,7 +267,7 @@ export async function loadLaterRecurrenceMatches(
       prior === current.id ||
       fingerprintForFailure(failure) === fingerprint
     ) {
-      matches.push(failure.id);
+      matches.push({ id: failure.id, createdAt: failure.createdAt });
     }
   }
   return matches;

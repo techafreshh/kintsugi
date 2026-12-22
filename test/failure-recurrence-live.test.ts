@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createAuditService } from "../apps/server/src/audit/index.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
-import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
+import {
+  appendAuditEvent,
+  createAuditRepository,
+} from "../apps/server/src/db/audit-repository.js";
 import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
 import { createDiagnosisRepository } from "../apps/server/src/db/diagnosis-repository.js";
 import {
@@ -19,6 +22,10 @@ import {
 } from "../apps/server/src/db/recurrence-repository.js";
 import { createFailuresRepository } from "../apps/server/src/db/repositories/failures.js";
 import { createTenant, tenantScope } from "../apps/server/src/db/tenant.js";
+import {
+  APP_ROLE,
+  TENANT_SETTING,
+} from "../apps/server/src/db/tenant-context.js";
 import type { RollbackProposal } from "../apps/server/src/failures/index.js";
 import type { TimelineNode } from "../apps/server/src/pipeline/timeline.js";
 
@@ -662,4 +669,130 @@ describeLive("failure recurrence against live Postgres", () => {
     });
     expect(await auditService().verify(tenantA)).toEqual({ valid: true });
   });
+  it("refreshes a provisional intake proposal when the prior patch lands later", async () => {
+    const PROVISIONAL_PRIOR = "44444444-4444-4444-8444-444444444491";
+    const PROVISIONAL_LATER = "44444444-4444-4444-8444-444444444492";
+    const WORKFLOW = "wf-provisional-refresh";
+
+    await seedFailure({
+      id: PROVISIONAL_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      createdAt: "2026-05-01T17:00:00.000Z",
+    });
+    await seedFailure({
+      id: PROVISIONAL_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      payload: { lastNodeExecuted: "HTTP Request", failure_class: "rate_limit" },
+      createdAt: "2026-05-01T17:10:00.000Z",
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: PROVISIONAL_LATER,
+    });
+    const initial = await failuresRepository().findDetail(
+      tenantA,
+      PROVISIONAL_LATER,
+    );
+    expect(initial?.priorFailureId).toBe(PROVISIONAL_PRIOR);
+    expect(initial?.rollbackProposal).toMatchObject({
+      patch_id: null,
+      rollback_endpoint: null,
+    });
+
+    const diagnosis = await recordDiagnosis(tenantA, PROVISIONAL_PRIOR);
+    const patch = await recordLowRiskPatch(tenantA, PROVISIONAL_PRIOR, diagnosis);
+    const refreshed = await failuresRepository().findDetail(
+      tenantA,
+      PROVISIONAL_LATER,
+    );
+    expect(refreshed?.priorFailureId).toBe(PROVISIONAL_PRIOR);
+    expect(refreshed?.rollbackProposal).toMatchObject({
+      failure_id: PROVISIONAL_LATER,
+      prior_failure_id: PROVISIONAL_PRIOR,
+      patch_id: patch,
+      target_patch_id: patch,
+      rollback_endpoint: `/api/patches/${patch}/rollback`,
+      requires_approval: true,
+    });
+    const refreshEvents = (await auditService().list(tenantA)).filter(
+      (event) =>
+        event.action === "rollback_proposed" &&
+        (event.payload as Record<string, unknown>).failure_id ===
+          PROVISIONAL_LATER &&
+        (event.payload as Record<string, unknown>).patch_id === patch,
+    );
+    expect(refreshEvents).toHaveLength(1);
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("takes failure row locks before the tenant audit lock so concurrent writes do not deadlock", async () => {
+    const LOCK_PRIOR = "44444444-4444-4444-8444-444444444481";
+    const LOCK_LATER = "44444444-4444-4444-8444-444444444482";
+    const WORKFLOW = "wf-lock-order";
+
+    await seedFailure({
+      id: LOCK_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      createdAt: "2026-05-01T16:00:00.000Z",
+    });
+    const diagnosis = await recordDiagnosis(tenantA, LOCK_PRIOR);
+    await seedFailure({
+      id: LOCK_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      timeline: null,
+      payload: { lastNodeExecuted: "HTTP Request", failure_class: "rate_limit" },
+      createdAt: "2026-05-01T16:10:00.000Z",
+    });
+
+    const blocker = await applicationPool!.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(`SET LOCAL ROLE ${APP_ROLE}`);
+      await blocker.query(
+        `SELECT set_config('${TENANT_SETTING}', $1, true)`,
+        [tenantA],
+      );
+      await blocker.query(
+        "SELECT id FROM failures WHERE id = $1 FOR UPDATE",
+        [LOCK_LATER],
+      );
+
+      const patchPromise = createPatchPlanRepository(
+        applicationPool!,
+      ).recordPatch({
+        tenantId: tenantA,
+        failureId: LOCK_PRIOR,
+        diagnosisId: diagnosis,
+        riskLevel: "low",
+        patch: { ops: [{ op: "set_retry" }] },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      // With the audit advisory lock taken before later failure row locks,
+      // this append deadlocks with recordPatch's reconcile step.
+      await appendAuditEvent(blocker, {
+        tenantId: tenantA,
+        actor: "test",
+        action: "recurrence_lock_probe",
+        payload: { failure_id: LOCK_LATER, stage: "test" },
+      });
+      await blocker.query("COMMIT");
+      const outcome = await patchPromise;
+      expect(outcome.status).toBe("recorded");
+    } finally {
+      await blocker.query("ROLLBACK").catch(() => undefined);
+      blocker.release();
+    }
+
+    const linked = await failuresRepository().findDetail(tenantA, LOCK_LATER);
+    expect(linked?.priorFailureId).toBe(LOCK_PRIOR);
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  }, 15_000);
 });

@@ -16,7 +16,10 @@ import type {
 } from "../pipeline/diagnose.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { appendAuditEvent } from "./audit-repository.js";
-import { linkFailureRecurrence } from "./recurrence-repository.js";
+import {
+  emitRecurrenceAudits,
+  prepareFailureRecurrence,
+} from "./recurrence-repository.js";
 import type { TenantPool } from "./tenant-context.js";
 import { tenantScope } from "./tenant.js";
 
@@ -166,6 +169,12 @@ export function createDiagnosisRepository(
              WHERE id = $1`,
             [input.failureId],
           );
+        }
+        const recurrence = await prepareFailureRecurrence(client, {
+          tenantId: input.tenantId,
+          failureId: input.failureId,
+        });
+        if (result.conclusive) {
           await appendAuditEvent(client, {
             tenantId: input.tenantId,
             actor: "diagnosis",
@@ -182,10 +191,9 @@ export function createDiagnosisRepository(
             },
           });
         }
-        await linkFailureRecurrence(client, {
-          tenantId: input.tenantId,
-          failureId: input.failureId,
-        });
+        if (recurrence !== null) {
+          await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+        }
         if (!result.conclusive) {
           return {
             status: "recorded",

@@ -244,3 +244,65 @@ export function decideRecurrence(
   return buildProposal(current, matching, fingerprint, resolvedNow(input.now))
     .decision;
 }
+
+export function buildRecurrenceAuditPayload(
+  action: "failure_linked" | "rollback_proposed",
+  failureId: string,
+  decision: RecurrenceDecision,
+): Record<string, unknown> {
+  const proposal = decision.rollbackProposal;
+  const priorId = decision.priorFailureId;
+  const originalId = decision.originalFailureId ?? priorId;
+  return {
+    target: failureId,
+    failure_id: failureId,
+    prior_failure_id: priorId,
+    linked_failure_id: priorId,
+    recurrence_of: priorId,
+    previous_failure_id: priorId,
+    original_failure_id: originalId,
+    first_failure_id: originalId,
+    root_failure_id: originalId,
+    linked_failure_ids: decision.linkedFailureIds,
+    fingerprint: decision.fingerprint,
+    prior_failure_status: decision.priorFailureStatus,
+    target_failure_id: proposal?.target_failure_id ?? null,
+    patch_id: proposal?.patch_id ?? null,
+    target_patch_id: proposal?.target_patch_id ?? null,
+    prior_patch_id: proposal?.prior_patch_id ?? null,
+    prior_patch_status: proposal?.prior_patch_status ?? null,
+    rollback_proposed: proposal !== null,
+    rollback_proposed_at: proposal?.proposed_at ?? null,
+    rollback_proposal: proposal,
+    stage: "recurrence",
+    action,
+    event: action,
+  };
+}
+
+export function buildUnlinkAuditPayload(
+  failureId: string,
+  fingerprint: string,
+  previousPriorFailureId: string,
+  previousProposal: RollbackProposal | null,
+): Record<string, unknown> {
+  return {
+    target: failureId,
+    failure_id: failureId,
+    previous_prior_failure_id: previousPriorFailureId,
+    prior_failure_id: null,
+    linked_failure_id: null,
+    recurrence_of: null,
+    previous_failure_id: null,
+    original_failure_id: null,
+    linked_failure_ids: [],
+    fingerprint,
+    rollback_proposed: false,
+    rollback_proposal: null,
+    previous_rollback_proposal: previousProposal,
+    rollback_withdrawn: previousProposal !== null,
+    stage: "recurrence",
+    action: "failure_unlinked",
+    event: "failure_unlinked",
+  };
+}
