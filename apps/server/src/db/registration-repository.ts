@@ -1,9 +1,10 @@
 /**
- * Registration persistence (issue #341): one admin-free transaction creates a
- * tenant through the `kintsugi_create_tenant` SECURITY DEFINER function and
- * inserts its owner under the new tenant's RLS context, appending the
- * `workspace_registered` audit event before commit; member creation and
- * session inserts run through `tenantScope`.
+ * Registration persistence (issue #341, atomic provisioning in #360): one
+ * admin-free transaction creates a tenant through the
+ * `kintsugi_create_tenant` SECURITY DEFINER function and inserts its owner and
+ * initial session under the new tenant's RLS context, appending the
+ * `workspace_registered` audit event before commit; member creation runs
+ * through `tenantScope`.
  */
 import type {
   CreateTenantOwnerOutcome,
@@ -14,7 +15,6 @@ import type {
   TenantSummary,
   UserSummary,
 } from "../auth/registration.js";
-import type { NewSessionRecord } from "../auth/service.js";
 import { appendAuditEvent } from "./audit-repository.js";
 import {
   APP_ROLE,
@@ -94,6 +94,11 @@ async function createTenantWithOwner(
         throw new Error("createTenantWithOwner returned no user");
       }
       const user = mapUser(userRow, tenant.id);
+      await client.query(
+        `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4)`,
+        [tenant.id, user.id, input.session.tokenHash, input.session.expiresAt],
+      );
       await appendAuditEvent(client, {
         tenantId: tenant.id,
         actor: user.email,
@@ -165,25 +170,11 @@ async function createUser(
   }
 }
 
-async function createSession(
-  pool: RegistrationDbPool,
-  input: NewSessionRecord,
-): Promise<void> {
-  await tenantScope(pool, input.tenantId).run(async (client) => {
-    await client.query(
-      `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
-       VALUES ($1, $2, $3, $4)`,
-      [input.tenantId, input.userId, input.tokenHash, input.expiresAt],
-    );
-  });
-}
-
 export function createRegistrationRepository(
   pool: RegistrationDbPool,
 ): RegistrationRepository {
   return {
     createTenantWithOwner: (input) => createTenantWithOwner(pool, input),
     createUser: (input) => createUser(pool, input),
-    createSession: (input) => createSession(pool, input),
   };
 }
