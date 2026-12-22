@@ -96,20 +96,6 @@ function buildRecurrenceView(
   const priorFailureId = record.priorFailureId ?? null;
   const proposal =
     priorFailureId === null ? null : (record.rollbackProposal ?? null);
-  const originalFailureId = proposal?.original_failure_id ?? priorFailureId;
-  const linkedFailureIds =
-    proposal !== null &&
-    Array.isArray(proposal.linked_failure_ids) &&
-    proposal.linked_failure_ids.length > 0
-      ? [...proposal.linked_failure_ids]
-      : priorFailureId === null
-        ? []
-        : [priorFailureId];
-  const rollbackPatchId = proposal?.patch_id ?? null;
-  const rollbackProposedAt =
-    proposal === null
-      ? null
-      : (record.rollbackProposedAt ?? proposal.proposed_at ?? null);
   const priorState = record.priorFailureState ?? null;
   const priorStatus =
     priorState !== null
@@ -119,15 +105,38 @@ function buildRecurrenceView(
     priorState !== null
       ? priorState.patchStatus
       : (proposal?.prior_patch_status ?? null);
+  const proposalView: RollbackProposal | null =
+    proposal === null
+      ? null
+      : {
+          ...proposal,
+          prior_failure_status:
+            priorStatus ?? proposal.prior_failure_status,
+          prior_patch_status: priorPatchStatus ?? proposal.prior_patch_status,
+        };
+  const originalFailureId = proposalView?.original_failure_id ?? priorFailureId;
+  const linkedFailureIds =
+    proposalView !== null &&
+    Array.isArray(proposalView.linked_failure_ids) &&
+    proposalView.linked_failure_ids.length > 0
+      ? [...proposalView.linked_failure_ids]
+      : priorFailureId === null
+        ? []
+        : [priorFailureId];
+  const rollbackPatchId = proposalView?.patch_id ?? null;
+  const rollbackProposedAt =
+    proposal === null
+      ? null
+      : (record.rollbackProposedAt ?? proposal.proposed_at ?? null);
   const priorFailure: FailurePriorSummaryView | null =
     priorFailureId === null
       ? null
       : {
           id: priorFailureId,
           status: priorStatus,
-          patch_id: proposal?.patch_id ?? null,
+          patch_id: proposalView?.patch_id ?? null,
           patch_status: priorPatchStatus,
-          fingerprint: proposal?.fingerprint ?? fingerprint,
+          fingerprint: proposalView?.fingerprint ?? fingerprint,
         };
   return {
     prior_failure_id: priorFailureId,
@@ -140,8 +149,8 @@ function buildRecurrenceView(
     linked_failure_ids: linkedFailureIds,
     fingerprint,
     prior_failure: priorFailure,
-    rollback_proposal: proposal,
-    rollback_proposed: proposal !== null,
+    rollback_proposal: proposalView,
+    rollback_proposed: proposalView !== null,
     rollback_proposed_at: rollbackProposedAt,
     rollback_patch_id: rollbackPatchId,
     rollback_target_patch_id: rollbackPatchId,

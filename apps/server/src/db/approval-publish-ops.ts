@@ -17,6 +17,10 @@ import {
   nullableString,
 } from "./patch-publish-mappers.js";
 import { loadApprovalContext } from "./patch-context-reader.js";
+import {
+  emitRecurrenceAudits,
+  prepareRecurrenceRefresh,
+} from "./recurrence-repository.js";
 import type { TenantClient } from "./tenant-context.js";
 
 export const SNAPSHOT_ELIGIBLE = new Set([
@@ -326,6 +330,10 @@ export async function markPublishedOp(
       input.snapshotVersionId,
     ],
   );
+  const recurrence = await prepareRecurrenceRefresh(client, {
+    tenantId: input.tenantId,
+    failureId: patch.failureId,
+  });
   await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
@@ -343,5 +351,8 @@ export async function markPublishedOp(
       actor: input.actor,
     },
   });
+  if (recurrence !== null) {
+    await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+  }
   return okOrMissing(await loadApprovalContext(client, input.patchId));
 }

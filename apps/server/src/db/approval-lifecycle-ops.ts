@@ -18,6 +18,10 @@ import {
 } from "./approval-publish-ops.js";
 import { appendAuditEvent } from "./audit-repository.js";
 import { loadApprovalContext } from "./patch-context-reader.js";
+import {
+  emitRecurrenceAudits,
+  prepareRecurrenceRefresh,
+} from "./recurrence-repository.js";
 import type { TenantClient } from "./tenant-context.js";
 
 const ROLLBACK_ELIGIBLE = new Set(["published", "verified"]);
@@ -106,6 +110,10 @@ export async function markRolledBackOp(
       WHERE id = $1`,
     [approvalId, input.rolledBackAt, input.publishedVersionId],
   );
+  const recurrence = await prepareRecurrenceRefresh(client, {
+    tenantId: input.tenantId,
+    failureId: patch.failureId,
+  });
   await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
@@ -124,6 +132,9 @@ export async function markRolledBackOp(
       actor: input.actor,
     },
   });
+  if (recurrence !== null) {
+    await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+  }
   return okOrMissing(await loadApprovalContext(client, input.patchId));
 }
 
@@ -163,6 +174,10 @@ export async function markSentBackOp(
     actor: input.actor,
     decidedAt: new Date().toISOString(),
   });
+  const recurrence = await prepareRecurrenceRefresh(client, {
+    tenantId: input.tenantId,
+    failureId: patch.failureId,
+  });
   await appendAuditEvent(client, {
     tenantId: input.tenantId,
     actor: input.actor,
@@ -182,6 +197,9 @@ export async function markSentBackOp(
       actor: input.actor,
     },
   });
+  if (recurrence !== null) {
+    await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+  }
   return okOrMissing(await loadApprovalContext(client, input.patchId));
 }
 
@@ -235,6 +253,10 @@ async function markClosedStateOp(
     actor: input.actor,
     decidedAt: new Date().toISOString(),
   });
+  const recurrence = await prepareRecurrenceRefresh(client, {
+    tenantId: input.tenantId,
+    failureId: patch.failureId,
+  });
   const payload: Record<string, unknown> = {
     failure_id: patch.failureId,
     patch_id: input.patchId,
@@ -253,6 +275,9 @@ async function markClosedStateOp(
     action: config.auditAction,
     payload,
   });
+  if (recurrence !== null) {
+    await emitRecurrenceAudits(client, input.tenantId, recurrence.audits);
+  }
   return okOrMissing(await loadApprovalContext(client, input.patchId));
 }
 

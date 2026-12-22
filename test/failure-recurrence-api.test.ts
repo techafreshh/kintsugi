@@ -159,6 +159,11 @@ describe("failure recurrence serialization", () => {
       auditEvents: [],
       traces: [],
     });
+    const liveProposal: RollbackProposal = {
+      ...proposal(),
+      prior_failure_status: "verified",
+      prior_patch_status: "rolled_back",
+    };
     expect(detail).toMatchObject({
       prior_failure: {
         id: PRIOR_ID,
@@ -167,6 +172,7 @@ describe("failure recurrence serialization", () => {
         patch_status: "rolled_back",
         fingerprint: FINGERPRINT,
       },
+      rollback_proposal: liveProposal,
       recurrence: {
         prior_failure: {
           id: PRIOR_ID,
@@ -175,15 +181,15 @@ describe("failure recurrence serialization", () => {
           patch_status: "rolled_back",
           fingerprint: FINGERPRINT,
         },
+        rollback_proposal: liveProposal,
       },
-      rollback_proposal: proposal(),
     });
     expect(
       (detail.rollback_proposal as RollbackProposal).prior_failure_status,
-    ).toBe("patched");
+    ).toBe("verified");
     expect(
       (detail.rollback_proposal as RollbackProposal).prior_patch_status,
-    ).toBe("published");
+    ).toBe("rolled_back");
 
     const listEntry = serializeFailureListEntry({
       failure: record,
@@ -199,7 +205,8 @@ describe("failure recurrence serialization", () => {
       status: "verified",
       patch_status: "rolled_back",
     });
-    expect(listEntry.rollback_proposal).toEqual(proposal());
+    expect(listEntry.rollback_proposal).toEqual(liveProposal);
+    expect(listEntry.recurrence.rollback_proposal).toEqual(liveProposal);
   });
 
   it("suppresses an orphaned rollback proposal when prior failure id is null", () => {
