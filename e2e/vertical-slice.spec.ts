@@ -173,22 +173,26 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     await page.locator("#login-tenant-slug").fill(state.login.tenantSlug);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const loginResponse = await loginResponsePromise;
-    const auth = await jsonBody<{
-      tenant_id: string;
-      user_id: string;
-      role: string;
-    }>(loginResponse, 200, "POST /api/auth/login");
-    expect(auth).toMatchObject({
-      tenant_id: state.login.tenantId,
-      user_id: state.login.userId,
-      role: "owner",
-    });
+    expect(loginResponse.status(), "POST /api/auth/login status").toBe(200);
 
     await page.waitForURL(
       (url) =>
         url.origin === state.gatewayOrigin &&
         (url.pathname === "/app" || url.pathname === "/app/"),
     );
+    // Read the authenticated identity after the login redirect: the login
+    // response body can already be evicted once the client navigates to /app.
+    const meResponse = await page.request.get(`${state.baseUrl}/api/auth/me`);
+    const auth = await jsonBody<{
+      tenant_id: string;
+      user_id: string;
+      role: string;
+    }>(meResponse, 200, "GET /api/auth/me");
+    expect(auth).toMatchObject({
+      tenant_id: state.login.tenantId,
+      user_id: state.login.userId,
+      role: "owner",
+    });
     await expect(
       page.getByRole("navigation", { name: "Primary", exact: true }),
     ).toBeVisible();

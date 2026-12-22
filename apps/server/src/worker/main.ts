@@ -39,6 +39,7 @@ import {
   VERIFY_PROD_QUEUE,
 } from "../queue/contracts.js";
 import {
+  createLocalRunnerClient,
   createReplayService,
   createRunnerClient,
   createRunnerStrategies,
@@ -137,12 +138,13 @@ export async function startWorker(
     artifactReader,
   });
   const runnerConfig = loadRunnerClientConfig(env);
-  const runnerStrategies = runnerConfig.url === ""
-    ? []
-    : createRunnerStrategies({
-        client: createRunnerClient({ env }),
-        artifactReader,
-      });
+  const runnerClient = runnerConfig.url === ""
+    ? createLocalRunnerClient({ env })
+    : createRunnerClient({ env });
+  const runnerStrategies = createRunnerStrategies({
+    client: runnerClient,
+    artifactReader,
+  });
   const replayService = createReplayService({
     repository: createReplayRepository(appPool),
     artifacts: {

@@ -17,6 +17,9 @@
       "@kintsugi/core": [
         "packages/core/src/index.ts"
       ],
+      "@kintsugi/runner": [
+        "runner/src/index.ts"
+      ],
       "@/*": [
         "apps/web/*",
         "apps/web/*.ts"

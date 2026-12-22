@@ -5,7 +5,7 @@
  * they become canonical error reports that keep fallback provenance logs.
  */
 import type { BackendExecutionResult, RunnerBackend } from "./backend.js";
-import { createDockerBackend, type DockerBackendOptions } from "./docker-backend.js";
+import type { DockerBackendOptions } from "./docker-backend.js";
 import {
   loadRunnerConfig,
   resolveJobLimits,
@@ -115,12 +115,6 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   const config: RunnerConfig = { ...loadRunnerConfig(env), ...(options.config ?? {}) };
   const clock = options.clock ?? options.now ?? (() => new Date());
   const localBackend = options.localBackend ?? createLocalBackend({ config });
-  const dockerBackend = options.dockerBackend ?? createDockerBackend({
-    ...(options.dockerOptions ?? {}),
-    config,
-    env,
-    commandRunner: options.commandRunner,
-  });
   const injectedBackend =
     isRecord(options.backend) && options.backend !== null
       ? (options.backend as unknown as RunnerBackend)
@@ -131,20 +125,41 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       ? options.backend
       : config.backend;
 
+  let dockerBackendPromise: Promise<RunnerBackend> | null = null;
+
+  function loadDockerBackend(): Promise<RunnerBackend> {
+    if (dockerBackendPromise === null) {
+      const injectedDocker = options.dockerBackend;
+      dockerBackendPromise = injectedDocker !== undefined
+        ? Promise.resolve(injectedDocker)
+        : import("./docker-backend.js").then(({ createDockerBackend }) =>
+            createDockerBackend({
+              ...(options.dockerOptions ?? {}),
+              config,
+              env,
+              commandRunner: options.commandRunner,
+            }),
+          );
+    }
+    return dockerBackendPromise;
+  }
+
   async function selectBackend(): Promise<RunnerBackend> {
     if (injectedBackend !== null) return injectedBackend;
     if (requestedKind === "local") return localBackend;
-    if (requestedKind === "docker") return dockerBackend;
+    if (requestedKind === "docker") return loadDockerBackend();
     if (requestedKind === "auto") {
+      let dockerBackend: RunnerBackend | null = null;
       let available = false;
       try {
+        dockerBackend = await loadDockerBackend();
         available = typeof dockerBackend.preflight === "function"
           ? await dockerBackend.preflight()
           : false;
       } catch {
         available = false;
       }
-      return available ? dockerBackend : localBackend;
+      return available && dockerBackend !== null ? dockerBackend : localBackend;
     }
     return localBackend;
   }

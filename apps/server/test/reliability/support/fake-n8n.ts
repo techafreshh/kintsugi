@@ -54,6 +54,8 @@ export interface FakeN8nOptions {
   publishDelayMs?: number;
   evaluationTrigger?: boolean;
   failure?: FakeN8nFailureOptions;
+  workflow?: UnknownRecord;
+  execution?: UnknownRecord;
 }
 
 export interface FakeN8n {
@@ -331,11 +333,13 @@ export async function startFakeN8n(
   let activeVersionId = "v1";
   let publishedVersionId: string | null = null;
   let publicationStatus = "not_published";
-  let liveWorkflow: UnknownRecord = createWorkflowFixture(
-    workflowId,
-    "v1",
-    options.evaluationTrigger === true,
-  );
+  let liveWorkflow: UnknownRecord = options.workflow !== undefined
+    ? options.workflow
+    : createWorkflowFixture(
+        workflowId,
+        "v1",
+        options.evaluationTrigger === true,
+      );
   versions.set("v1", liveWorkflow);
 
   function currentWorkflow(): UnknownRecord {
@@ -447,11 +451,10 @@ export async function startFakeN8n(
         waiter?.(executionId);
         await gate;
       }
-      respond(
-        res,
-        200,
-        createExecutionFixture(executionId, workflowId, options.failure),
-      );
+      const execution = options.execution !== undefined
+        ? { ...options.execution, id: executionId, workflowId }
+        : createExecutionFixture(executionId, workflowId, options.failure);
+      respond(res, 200, execution);
       return;
     }
 
