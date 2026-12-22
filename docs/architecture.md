@@ -61,8 +61,10 @@ approval and publish; a follow-up successful execution marks the failure
 `verified` with MTTR. A new failure whose deterministic fingerprint matches an
 earlier failure links to the most recent prior failure and appends
 `failure_linked` and `rollback_proposed` audit events with an advisory rollback
-proposal targeting the prior patch; the proposal never mutates prior rows or
-calls n8n, and rollback still requires human approval. Every transition is
+proposal targeting the prior patch; finalizing a fingerprint or recording a
+patch re-evaluates later same-fingerprint failures so reversed completion order
+still links them. The proposal never mutates prior rows or calls n8n, and
+rollback still requires human approval. Every transition is
 written to the hash-chained audit log.
 
 ## Lifecycle

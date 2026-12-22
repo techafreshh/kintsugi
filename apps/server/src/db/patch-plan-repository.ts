@@ -256,6 +256,7 @@ export function createPatchPlanRepository(
         await linkFailureRecurrence(client, {
           tenantId: input.tenantId,
           failureId: input.failureId,
+          reconcileLater: true,
         });
         return { status: "recorded", patch: record, failureStatus: "patched" };
       });

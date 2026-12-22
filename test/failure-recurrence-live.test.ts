@@ -78,6 +78,8 @@ interface SeedFailureOptions {
   workflowId?: string;
   status?: string;
   timeline?: TimelineNode[] | null;
+  payload?: unknown;
+  errorMessage?: string;
   createdAt: string;
 }
 
@@ -112,8 +114,8 @@ describeLive("failure recurrence against live Postgres", () => {
           options.workflowId ?? "wf-accept-001",
           `exec-${options.id.slice(-4)}-${suffix}`,
           options.status ?? "diagnosing",
-          JSON.stringify(PAYLOAD),
-          "429 Too Many Requests",
+          JSON.stringify(options.payload ?? PAYLOAD),
+          options.errorMessage ?? "429 Too Many Requests",
           options.timeline === undefined || options.timeline === null
             ? null
             : JSON.stringify(options.timeline),
@@ -451,5 +453,161 @@ describeLive("failure recurrence against live Postgres", () => {
     expect(linked?.priorFailureId).not.toBeNull();
     expect(linked?.rollbackProposal).not.toBeNull();
     expect(linked?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("reconciles a later failure when an earlier fingerprint finalizes after it", async () => {
+    const REVERSE_EARLIER = "44444444-4444-4444-8444-444444444451";
+    const REVERSE_LATER = "44444444-4444-4444-8444-444444444452";
+    const WORKFLOW = "wf-reverse-order";
+
+    await seedFailure({
+      id: REVERSE_EARLIER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      payload: { lastNodeExecuted: "HTTP Request" },
+      createdAt: "2026-05-01T13:00:00.000Z",
+    });
+    await seedFailure({
+      id: REVERSE_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      timeline: TIMELINE,
+      createdAt: "2026-05-01T13:10:00.000Z",
+    });
+    await recordDiagnosis(tenantA, REVERSE_LATER);
+
+    const unlinked = await failuresRepository().findDetail(
+      tenantA,
+      REVERSE_LATER,
+    );
+    expect(unlinked?.priorFailureId ?? null).toBeNull();
+    expect(unlinked?.rollbackProposal ?? null).toBeNull();
+
+    const captured = await createCaptureRepository(
+      applicationPool!,
+    ).completeCapture({
+      tenantId: tenantA,
+      failureId: REVERSE_EARLIER,
+      payload: { lastNodeExecuted: "HTTP Request" },
+      errorMessage: "429 Too Many Requests",
+      payloadObjectKey: `tenant/${tenantA}/${REVERSE_EARLIER}-payload`,
+      timeline: TIMELINE,
+      timelineObjectKey: `tenant/${tenantA}/${REVERSE_EARLIER}-timeline`,
+      executionObjectKey: `tenant/${tenantA}/${REVERSE_EARLIER}-execution`,
+      workflowObjectKey: null,
+      workflowId: WORKFLOW,
+    });
+    expect(captured).toBe(true);
+    const reverseDiagnosis = await recordDiagnosis(tenantA, REVERSE_EARLIER);
+    const reversePatch = await recordLowRiskPatch(
+      tenantA,
+      REVERSE_EARLIER,
+      reverseDiagnosis,
+    );
+
+    const linked = await failuresRepository().findDetail(
+      tenantA,
+      REVERSE_LATER,
+    );
+    expect(linked?.priorFailureId).toBe(REVERSE_EARLIER);
+    expect(linked?.rollbackProposal).toMatchObject({
+      failure_id: REVERSE_LATER,
+      prior_failure_id: REVERSE_EARLIER,
+      patch_id: reversePatch,
+      target_patch_id: reversePatch,
+      requires_approval: true,
+    });
+    const linkedEvents = (linked?.auditEvents ?? []).filter(
+      (event) =>
+        event.action === "failure_linked" &&
+        (event.payload as Record<string, unknown>).failure_id === REVERSE_LATER,
+    );
+    expect(linkedEvents).toHaveLength(1);
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
+  it("does not thrash link events when pre-diagnosis fingerprints change", async () => {
+    const BURST_PRIOR = "44444444-4444-4444-8444-444444444461";
+    const BURST_LATER = "44444444-4444-4444-8444-444444444462";
+    const WORKFLOW = "wf-burst-order";
+
+    await seedFailure({
+      id: BURST_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      timeline: TIMELINE,
+      createdAt: "2026-05-01T14:00:00.000Z",
+    });
+    const priorDiagnosis = await recordDiagnosis(tenantA, BURST_PRIOR);
+    const priorPatch = await recordLowRiskPatch(
+      tenantA,
+      BURST_PRIOR,
+      priorDiagnosis,
+    );
+
+    await seedFailure({
+      id: BURST_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      timeline: null,
+      payload: {
+        lastNodeExecuted: "HTTP Request",
+        failure_class: "rate_limit",
+      },
+      createdAt: "2026-05-01T14:10:00.000Z",
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: BURST_LATER,
+    });
+    const countFor = async (action: string) =>
+      (await auditService().list(tenantA)).filter(
+        (event) =>
+          event.action === action &&
+          (event.payload as Record<string, unknown>).failure_id === BURST_LATER,
+      ).length;
+    expect(await countFor("failure_linked")).toBe(1);
+    expect(await countFor("rollback_proposed")).toBe(1);
+
+    await createCaptureRepository(applicationPool!).completeCapture({
+      tenantId: tenantA,
+      failureId: BURST_LATER,
+      payload: {
+        lastNodeExecuted: "HTTP Request",
+        failure_class: "network_error",
+      },
+      errorMessage: "429 Too Many Requests",
+      payloadObjectKey: `tenant/${tenantA}/${BURST_LATER}-payload`,
+      timeline: TIMELINE,
+      timelineObjectKey: `tenant/${tenantA}/${BURST_LATER}-timeline`,
+      executionObjectKey: `tenant/${tenantA}/${BURST_LATER}-execution`,
+      workflowObjectKey: null,
+      workflowId: WORKFLOW,
+    });
+    const midCapture = await failuresRepository().findDetail(
+      tenantA,
+      BURST_LATER,
+    );
+    expect(midCapture?.priorFailureId).toBe(BURST_PRIOR);
+    expect(await countFor("failure_linked")).toBe(1);
+    expect(await countFor("rollback_proposed")).toBe(1);
+
+    await recordDiagnosis(tenantA, BURST_LATER);
+    const finalized = await failuresRepository().findDetail(
+      tenantA,
+      BURST_LATER,
+    );
+    expect(finalized?.priorFailureId).toBe(BURST_PRIOR);
+    expect(finalized?.rollbackProposal).toMatchObject({
+      patch_id: priorPatch,
+      fingerprint: finalized?.fingerprint,
+    });
+    expect(await countFor("failure_linked")).toBe(1);
+    expect(await countFor("rollback_proposed")).toBe(1);
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
   });
 });
