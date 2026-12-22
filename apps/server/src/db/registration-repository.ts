@@ -16,6 +16,7 @@ import type {
   UserSummary,
 } from "../auth/registration.js";
 import { appendAuditEvent } from "./audit-repository.js";
+import { insertSession } from "./session-writer.js";
 import {
   APP_ROLE,
   TENANT_SETTING,
@@ -94,11 +95,12 @@ async function createTenantWithOwner(
         throw new Error("createTenantWithOwner returned no user");
       }
       const user = mapUser(userRow, tenant.id);
-      await client.query(
-        `INSERT INTO sessions (tenant_id, user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3, $4)`,
-        [tenant.id, user.id, input.session.tokenHash, input.session.expiresAt],
-      );
+      await insertSession(client, {
+        tenantId: tenant.id,
+        userId: user.id,
+        tokenHash: input.session.tokenHash,
+        expiresAt: input.session.expiresAt,
+      });
       await appendAuditEvent(client, {
         tenantId: tenant.id,
         actor: user.email,
