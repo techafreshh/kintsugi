@@ -65,12 +65,12 @@ describe("probeInstance", () => {
     expect(JSON.stringify(result)).not.toContain(API_KEY);
   });
 
-  it("parses scopes from the x-n8n-scopes header and defaults when absent", async () => {
+  it("parses scopes from the x-n8n-scopes header and preserves empty scope sets", async () => {
     const withHeader = await probeInstance({
       baseUrl: "https://acme.app.n8n.cloud",
       apiKey: API_KEY,
       fetchFn: (async () =>
-        new Response("{}", {
+        new Response('{"scopes":["workflow:write"]}', {
           status: 200,
           headers: { "x-n8n-scopes": "workflow:read, workflow:execute" },
         })) as unknown as typeof fetch,
@@ -79,13 +79,22 @@ describe("probeInstance", () => {
     expect(withHeader.deploymentType).toBe("cloud");
     expect(withHeader.scopes).toEqual(["workflow:read", "workflow:execute"]);
 
-    const defaulted = await probeInstance({
+    const explicitEmpty = await probeInstance({
+      baseUrl: "http://127.0.0.1:5678",
+      apiKey: API_KEY,
+      fetchFn: (async () =>
+        new Response('{"data":[],"scopes":[]}', { status: 200 })) as unknown as typeof fetch,
+    });
+    expect(explicitEmpty.ok).toBe(true);
+    expect(explicitEmpty.scopes).toEqual([]);
+
+    const absent = await probeInstance({
       baseUrl: "http://127.0.0.1:5678",
       apiKey: API_KEY,
       fetchFn: (async () => new Response('{"data":[]}', { status: 200 })) as unknown as typeof fetch,
     });
-    expect(defaulted.ok).toBe(true);
-    expect(defaulted.scopes).toEqual(["workflows:read"]);
+    expect(absent.ok).toBe(true);
+    expect(absent.scopes).toEqual([]);
   });
 
   it("returns ok:false without leaking the key on non-2xx, network errors, and timeout", async () => {

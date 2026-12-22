@@ -37,7 +37,10 @@ import {
   lastEventBadgeVariant,
   lastEventStatusLabel,
   lastEventTimestampLabel,
+  scopeBadgeLabel,
+  scopeState,
   scopeSummary,
+  scopeWarning,
   statusBadgeVariantFor,
   statusLabel,
 } from "../apps/web/features/instances/format.js";
@@ -329,6 +332,52 @@ describe("instance presentation", () => {
     expect(deploymentBadgeVariant("self_hosted")).toBe("outline");
     expect(scopeSummary(["workflow:read"])).toBe("workflow:read");
     expect(scopeSummary([])).toBe("—");
+  });
+
+  it("classifies recorded, empty, and full-access scope sets", () => {
+    expect(scopeState(["workflow:read", "workflow:execute"])).toBe("recorded");
+    expect(scopeState([])).toBe("empty");
+    expect(scopeState([" ", ""])).toBe("empty");
+    for (const token of [
+      "*",
+      "all",
+      "ALL",
+      "full-access",
+      "full_access",
+      "fullaccess",
+      "unrestricted",
+      " Unrestricted ",
+    ]) {
+      expect(scopeState(["workflow:read", token]), token).toBe("full_access");
+    }
+    expect(scopeState(["workflow:read", "workflow:execute"])).not.toBe(
+      "full_access",
+    );
+
+    expect(scopeWarning(["workflow:read"])).toBeNull();
+    expect(scopeWarning(["workflow:read", "workflow:execute"])).toBeNull();
+
+    const emptyWarning = scopeWarning([]);
+    expect(emptyWarning).not.toBeNull();
+    expect(emptyWarning?.state).toBe("empty");
+    expect(emptyWarning?.title).toBe("No scopes recorded");
+    const emptyText = JSON.stringify(emptyWarning);
+    expect(emptyText).toContain("No scopes recorded");
+    expect(emptyText).toContain("older instance");
+    expect(emptyText).toContain("full-access API key");
+    expect(emptyText).toContain("scoped n8n API key");
+
+    const fullAccessWarning = scopeWarning(["*"]);
+    expect(fullAccessWarning).not.toBeNull();
+    expect(fullAccessWarning?.state).toBe("full_access");
+    const fullAccessText = JSON.stringify(fullAccessWarning);
+    expect(fullAccessText).toContain("full-access API key");
+    expect(fullAccessText).toContain("least-privilege");
+    expect(fullAccessText).toContain("scoped n8n API key");
+
+    expect(scopeBadgeLabel(["workflow:read"])).toBe("Scopes recorded");
+    expect(scopeBadgeLabel([])).toBe("No scopes recorded");
+    expect(scopeBadgeLabel(["all"])).toBe("Full-access API key");
   });
 
   it("formats last checked and last event presentation", () => {

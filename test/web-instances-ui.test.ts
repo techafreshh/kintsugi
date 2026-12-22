@@ -88,6 +88,12 @@ describe("instances route and UI contracts", () => {
     expect(row).toContain("disabled={anyPending}");
     expect(row).toContain("aria-live=\"polite\"");
     expect(row).toContain("This instance is disconnected.");
+    expect(row).toContain('label="Scopes"');
+    expect(row).toContain("scopeWarning");
+    expect(row).toContain("scopeBadgeLabel");
+    expect(row).toContain("data-scope-state");
+    expect(row).toContain('variant="warning"');
+    expect(row).toContain("Not recorded");
     expect(row).toContain("flex-col gap-2 sm:flex-row");
     expect(row).toContain("w-full sm:w-auto");
     expect(row).toContain("min-w-0");
@@ -99,6 +105,9 @@ describe("instances route and UI contracts", () => {
     expect(format).toContain("statusBadgeVariantFor");
     expect(format).toContain("healthBadgeVariant");
     expect(format).toContain("deploymentBadgeVariant");
+    expect(format).toContain("scopeState");
+    expect(format).toContain("scopeWarning");
+    expect(format).toContain("scopeBadgeLabel");
 
     const states = read(`${featureDir}/instances-states.tsx`);
     expect(states).toContain("<Skeleton");
