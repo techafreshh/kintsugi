@@ -221,12 +221,27 @@ describe("instances route and UI contracts", () => {
     expect(client).toContain("/api/failures");
     expect(client).not.toContain("/hooks/");
     const errorWorkflow = read(`${featureDir}/error-workflow.ts`);
-    expect(errorWorkflow).toContain("n8n-nodes-base.errorTrigger");
-    expect(errorWorkflow).toContain("n8n-nodes-base.httpRequest");
-    expect(errorWorkflow).toContain("x-kintsugi-secret");
-    expect(errorWorkflow).toContain("method: \"POST\"");
-    expect(errorWorkflow).toContain("url: hookUrl");
-    expect(errorWorkflow).toContain("kintsugi-error-workflow.json");
+    expect(errorWorkflow).toContain('from "@kintsugi/shared"');
+    expect(errorWorkflow).toContain("buildErrorWorkflow");
+    expect(errorWorkflow).toContain("serializeErrorWorkflow");
+    expect(errorWorkflow).not.toContain("n8n-nodes-base.errorTrigger");
+    expect(errorWorkflow).not.toContain("n8n-nodes-base.httpRequest");
+    expect(errorWorkflow).not.toContain("x-kintsugi-secret");
+  });
+
+  it("owns the Error Workflow JSON shape once in @kintsugi/shared", () => {
+    const shared = read("packages/shared/src/error-workflow.ts");
+    expect(shared).toContain("n8n-nodes-base.errorTrigger");
+    expect(shared).toContain("n8n-nodes-base.httpRequest");
+    expect(shared).toContain("x-kintsugi-secret");
+    expect(shared).toContain("method: \"POST\"");
+    expect(shared).toContain("url: hookUrl");
+    expect(shared).toContain("kintsugi-error-workflow.json");
+    const serverAdapter = read("apps/server/src/instances/error-workflow.ts");
+    expect(serverAdapter).toContain('from "@kintsugi/shared"');
+    expect(serverAdapter).not.toContain("n8n-nodes-base.errorTrigger");
+    expect(serverAdapter).not.toContain("n8n-nodes-base.httpRequest");
+    expect(serverAdapter).not.toContain("x-kintsugi-secret");
   });
 
   it("keeps responsive layout classes and the Instances nav active path", () => {

@@ -14,7 +14,7 @@ COPY apps/web/package.json apps/web/
 COPY runner/package.json runner/
 RUN npm ci
 COPY . .
-RUN npm run build -w @kintsugi/web
+RUN npm run build -w @kintsugi/shared && npm run build -w @kintsugi/web
 
 FROM node:22.23.4-slim AS runtime
 ENV NODE_ENV=production
