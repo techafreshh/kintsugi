@@ -9,6 +9,7 @@ import { isValidSpanId, isValidTraceId, normalizeTracestate } from "@kintsugi/sh
 import { loadTracingConfig, type TracingConfig } from "./config.js";
 import {
   currentSpanContext,
+  runWithSpanContext,
   type ActiveSpanContext,
 } from "./context.js";
 import {
@@ -272,7 +273,9 @@ export function createTelemetry(options: TelemetryOptions = {}): Telemetry {
           if (config.exporter === "none") return;
           if (options.onSpan !== undefined) {
             try {
-              options.onSpan(record);
+              // Run under the ending span so span logs carry its own ids even
+              // when a parent span context is active.
+              runWithSpanContext(context, () => options.onSpan!(record));
             } catch {
               // Observability callbacks must never affect caller behavior.
             }

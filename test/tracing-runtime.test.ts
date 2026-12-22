@@ -416,6 +416,36 @@ describe("span logs and HTTP trace helpers", () => {
     });
   });
 
+  it("logs child span ids when ending inside an ambient parent context", () => {
+    const captured = captureLogger("api");
+    const telemetry = createTelemetry({
+      env: {},
+      serviceName: "api",
+      onSpan: createSpanLogEmitter(captured.logger),
+    });
+    const parent = telemetry.startSpan({ name: "parent" });
+    const child = runWithSpanContext(parent.context, () =>
+      telemetry.startSpan({ name: "child" }),
+    );
+    runWithSpanContext(parent.context, () => {
+      child.end();
+      parent.end();
+    });
+    const spanLogs = captured.records().filter((record) => record.msg === "span");
+    expect(spanLogs).toHaveLength(2);
+    const childLog = spanLogs.find((record) => record.name === "child");
+    const parentLog = spanLogs.find((record) => record.name === "parent");
+    expect(childLog).toMatchObject({
+      trace_id: child.context.traceId,
+      span_id: child.context.spanId,
+      parent_span_id: parent.context.spanId,
+    });
+    expect(parentLog).toMatchObject({
+      trace_id: parent.context.traceId,
+      span_id: parent.context.spanId,
+    });
+  });
+
   it("masks hook tokens and strips query strings/control characters", () => {
     expect(spanPath("/hooks/secret-token-123?x=1")).toBe("/hooks/:token");
     expect(spanPath("/healthz?verbose=1")).toBe("/healthz");
@@ -572,13 +602,18 @@ describe("API request tracing", () => {
     expect(emitted[0]?.endTimeUnixNano).toMatch(/^\d+$/);
   });
 
-  it("starts a fresh valid trace for invalid traceparent and drops invalid tracestate", async () => {
-    const telemetry = createTelemetry({ env: {}, serviceName: "api" });
+  it("starts a fresh valid trace for invalid traceparent and drops tracestate", async () => {
+    const emitted: SpanRecord[] = [];
+    const telemetry = createTelemetry({
+      env: {},
+      serviceName: "api",
+      onSpan: (record) => emitted.push(record),
+    });
     const app = createApp({ telemetry });
     const invalidTraceparent = await app.request("/healthz", {
       headers: {
         traceparent: "not-a-traceparent",
-        tracestate: "x".repeat(600),
+        tracestate: "vendor=abc",
       },
     });
     expect(invalidTraceparent.status).toBe(200);
@@ -592,6 +627,14 @@ describe("API request tracing", () => {
       `00-${traceId}-${spanId}-01`,
     );
     expect(invalidTraceparent.headers.get("tracestate")).toBeNull();
+    expect(emitted[0]?.tracestate).toBeUndefined();
+
+    const missingTraceparent = await app.request("/healthz", {
+      headers: { tracestate: "vendor=abc" },
+    });
+    expect(missingTraceparent.status).toBe(200);
+    expect(missingTraceparent.headers.get("tracestate")).toBeNull();
+    expect(emitted[1]?.tracestate).toBeUndefined();
 
     const second = await app.request("/healthz");
     expect(second.headers.get("x-trace-id")).not.toBe(traceId);

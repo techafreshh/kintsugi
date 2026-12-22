@@ -76,9 +76,10 @@ export function startHttpTrace(
     TRACEPARENT_HEADER,
   );
   const parsed = parseTraceparent(incomingTraceparent);
-  const incomingTracestate = normalizeTracestate(
-    readTraceHeader(request.headers, TRACESTATE_HEADER),
-  );
+  // W3C Trace Context: tracestate is only meaningful alongside a valid traceparent.
+  const incomingTracestate = parsed
+    ? normalizeTracestate(readTraceHeader(request.headers, TRACESTATE_HEADER))
+    : undefined;
   const span = telemetry.startSpan({
     name: `${method} ${path}`,
     kind: "server",
