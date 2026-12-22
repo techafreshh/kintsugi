@@ -162,6 +162,69 @@ describe("parseRecurrence and failure detail recurrence", () => {
     });
   });
 
+  it("preserves a proposed rollback with no eligible target patch", () => {
+    const parsed = parseRecurrence({
+      id: FAILURE_ID,
+      prior_failure_id: PRIOR_ID,
+      original_failure_id: ORIGINAL_ID,
+      linked_failure_ids: [PRIOR_ID, ORIGINAL_ID],
+      rollback_proposed: true,
+      rollback_proposed_at: "2026-05-01T12:00:00.000Z",
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
+      rollback_proposal: {
+        status: "proposed",
+        action: "rollback",
+        reason: "recurrence",
+        failure_id: FAILURE_ID,
+        prior_failure_id: PRIOR_ID,
+        original_failure_id: ORIGINAL_ID,
+        linked_failure_ids: [PRIOR_ID, ORIGINAL_ID],
+        target_failure_id: PRIOR_ID,
+        prior_failure_status: "dismissed",
+        patch_id: null,
+        target_patch_id: null,
+        prior_patch_id: null,
+        prior_patch_status: null,
+        fingerprint: FINGERPRINT,
+        rollback_endpoint: null,
+        proposed_at: "2026-05-01T12:00:00.000Z",
+        created_at: "2026-05-01T12:00:00.000Z",
+        requires_approval: true,
+        message: `Recurring failure matches prior failure ${PRIOR_ID}; no prior patch is available for rollback.`,
+      },
+    });
+    expect(parsed).toEqual({
+      priorFailureId: PRIOR_ID,
+      originalFailureId: ORIGINAL_ID,
+      linkedFailureIds: [PRIOR_ID, ORIGINAL_ID],
+      fingerprint: FINGERPRINT,
+      rollbackProposed: true,
+      rollbackProposedAt: "2026-05-01T12:00:00.000Z",
+      rollbackPatchId: null,
+      rollbackProposal: {
+        status: "proposed",
+        action: "rollback",
+        reason: "recurrence",
+        failureId: FAILURE_ID,
+        priorFailureId: PRIOR_ID,
+        originalFailureId: ORIGINAL_ID,
+        linkedFailureIds: [PRIOR_ID, ORIGINAL_ID],
+        targetFailureId: PRIOR_ID,
+        priorFailureStatus: "dismissed",
+        patchId: null,
+        targetPatchId: null,
+        priorPatchId: null,
+        priorPatchStatus: null,
+        fingerprint: FINGERPRINT,
+        rollbackEndpoint: null,
+        proposedAt: "2026-05-01T12:00:00.000Z",
+        requiresApproval: true,
+        message: `Recurring failure matches prior failure ${PRIOR_ID}; no prior patch is available for rollback.`,
+      },
+    });
+  });
+
   it("returns null when no recurrence fields are present and tolerates garbage", () => {
     expect(parseRecurrence(null)).toBeNull();
     expect(parseRecurrence("nope")).toBeNull();
@@ -236,6 +299,9 @@ describe("failure detail recurrence UI wiring", () => {
     expect(card).toContain("priorFailureStatus");
     expect(card).toContain("approvalsPath");
     expect(card).toContain("formatTimestamp");
+    expect(card).toContain("targetPatchId !== null");
+    expect(card).toContain("No prior patch is available to roll back");
+    expect(card).toContain("proposal.rollbackEndpoint !== null");
     expect(card).not.toContain("fetch(");
 
     const page = read(`${detailDir}/failure-detail-page.tsx`);

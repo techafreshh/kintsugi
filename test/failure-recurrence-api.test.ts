@@ -148,7 +148,7 @@ describe("failure recurrence serialization", () => {
 
   it("prefers live prior failure and patch state over the stored proposal snapshot", () => {
     const record = failureRecord({
-      priorFailureState: { status: "verified", patchStatus: "rolled_back" },
+      priorFailureState: { status: "verified", patchStatus: "verified" },
     });
     const detail = serializeFailureDetail({
       failure: record,
@@ -162,14 +162,14 @@ describe("failure recurrence serialization", () => {
     const liveProposal: RollbackProposal = {
       ...proposal(),
       prior_failure_status: "verified",
-      prior_patch_status: "rolled_back",
+      prior_patch_status: "verified",
     };
     expect(detail).toMatchObject({
       prior_failure: {
         id: PRIOR_ID,
         status: "verified",
         patch_id: PATCH_ID,
-        patch_status: "rolled_back",
+        patch_status: "verified",
         fingerprint: FINGERPRINT,
       },
       rollback_proposal: liveProposal,
@@ -178,7 +178,7 @@ describe("failure recurrence serialization", () => {
           id: PRIOR_ID,
           status: "verified",
           patch_id: PATCH_ID,
-          patch_status: "rolled_back",
+          patch_status: "verified",
           fingerprint: FINGERPRINT,
         },
         rollback_proposal: liveProposal,
@@ -189,7 +189,7 @@ describe("failure recurrence serialization", () => {
     ).toBe("verified");
     expect(
       (detail.rollback_proposal as RollbackProposal).prior_patch_status,
-    ).toBe("rolled_back");
+    ).toBe("verified");
 
     const listEntry = serializeFailureListEntry({
       failure: record,
@@ -198,12 +198,12 @@ describe("failure recurrence serialization", () => {
     expect(listEntry.prior_failure).toMatchObject({
       id: PRIOR_ID,
       status: "verified",
-      patch_status: "rolled_back",
+      patch_status: "verified",
     });
     expect(listEntry.recurrence.prior_failure).toMatchObject({
       id: PRIOR_ID,
       status: "verified",
-      patch_status: "rolled_back",
+      patch_status: "verified",
     });
     expect(listEntry.rollback_proposal).toEqual(liveProposal);
     expect(listEntry.recurrence.rollback_proposal).toEqual(liveProposal);

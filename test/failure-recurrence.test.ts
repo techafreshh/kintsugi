@@ -7,6 +7,7 @@ import {
 import {
   decideRecurrence,
   fingerprintForFailure,
+  isTerminalPatchStatus,
 } from "../apps/server/src/failures/recurrence.js";
 
 /**
@@ -254,6 +255,166 @@ describe("decideRecurrence", () => {
       target_failure_id: prior.id,
       rollback_endpoint: null,
     });
+  });
+
+  it.each(["rejected", "dismissed", "rolled_back"])(
+    "excludes a terminal %s prior patch from rollback targeting",
+    (status) => {
+      const prior = candidate({
+        id: "00000000-0000-4000-8000-000000000030",
+        status: "patched",
+        createdAt: "2026-05-01T08:00:00.000Z",
+        patches: [
+          {
+            id: "patch-terminal",
+            failureId: "00000000-0000-4000-8000-000000000030",
+            status,
+            createdAt: "2026-05-01T08:30:00.000Z",
+          },
+        ],
+      });
+      const current = failure({
+        id: "00000000-0000-4000-8000-000000000031",
+        createdAt: "2026-05-01T11:00:00.000Z",
+      });
+      const decision = decideRecurrence({
+        current,
+        candidates: [prior],
+        now: NOW,
+      });
+      expect(decision.priorFailureId).toBe(prior.id);
+      expect(decision.originalFailureId).toBe(prior.id);
+      expect(decision.linkedFailureIds).toEqual([prior.id]);
+      expect(decision.rollbackProposal).toEqual({
+        status: "proposed",
+        action: "rollback",
+        reason: "recurrence",
+        failure_id: current.id,
+        prior_failure_id: prior.id,
+        original_failure_id: prior.id,
+        linked_failure_ids: [prior.id],
+        target_failure_id: prior.id,
+        prior_failure_status: "patched",
+        patch_id: null,
+        target_patch_id: null,
+        prior_patch_id: null,
+        prior_patch_status: null,
+        fingerprint: fingerprintForFailure(current),
+        rollback_endpoint: null,
+        proposed_at: NOW,
+        created_at: NOW,
+        requires_approval: true,
+        message: `Recurring failure matches prior failure ${prior.id}; no prior patch is available for rollback.`,
+      });
+    },
+  );
+
+  it("selects an older active patch when the newest prior patch is terminal", () => {
+    const older = candidate({
+      id: "00000000-0000-4000-8000-000000000040",
+      createdAt: "2026-05-01T08:00:00.000Z",
+      patches: [
+        {
+          id: "patch-active",
+          failureId: "00000000-0000-4000-8000-000000000040",
+          status: "awaiting_approval",
+          createdAt: "2026-05-01T09:00:00.000Z",
+        },
+      ],
+    });
+    const newer = candidate({
+      id: "00000000-0000-4000-8000-000000000041",
+      createdAt: "2026-05-01T09:00:00.000Z",
+      patches: [
+        {
+          id: "patch-terminal",
+          failureId: "00000000-0000-4000-8000-000000000041",
+          status: "rolled_back",
+          createdAt: "2026-05-01T09:30:00.000Z",
+        },
+      ],
+    });
+    const current = failure({
+      id: "00000000-0000-4000-8000-000000000042",
+      createdAt: "2026-05-01T11:00:00.000Z",
+    });
+    const decision = decideRecurrence({
+      current,
+      candidates: [older, newer],
+      now: NOW,
+    });
+    expect(decision.priorFailureId).toBe(newer.id);
+    expect(decision.originalFailureId).toBe(older.id);
+    expect(decision.rollbackProposal).toMatchObject({
+      prior_failure_id: newer.id,
+      target_failure_id: older.id,
+      patch_id: "patch-active",
+      target_patch_id: "patch-active",
+      prior_patch_id: "patch-active",
+      prior_patch_status: "awaiting_approval",
+      rollback_endpoint: "/api/patches/patch-active/rollback",
+    });
+  });
+
+  it("normalizes patch status spelling for terminal and priority rules", () => {
+    for (const variant of [
+      "Rejected",
+      " DISMISSED ",
+      "rolled-back",
+      "Rolled Back",
+    ]) {
+      expect(isTerminalPatchStatus(variant), variant).toBe(true);
+      const prior = candidate({
+        id: "00000000-0000-4000-8000-000000000050",
+        createdAt: "2026-05-01T08:00:00.000Z",
+        patches: [
+          {
+            id: "patch-variant",
+            failureId: "00000000-0000-4000-8000-000000000050",
+            status: variant,
+            createdAt: "2026-05-01T08:30:00.000Z",
+          },
+        ],
+      });
+      const current = failure({
+        id: "00000000-0000-4000-8000-000000000051",
+        createdAt: "2026-05-01T11:00:00.000Z",
+      });
+      expect(
+        decideRecurrence({ current, candidates: [prior], now: NOW })
+          .rollbackProposal?.patch_id,
+        variant,
+      ).toBeNull();
+    }
+
+    expect(isTerminalPatchStatus("sent_back")).toBe(false);
+    expect(isTerminalPatchStatus("Published")).toBe(false);
+    const prior = candidate({
+      id: "00000000-0000-4000-8000-000000000060",
+      createdAt: "2026-05-01T08:00:00.000Z",
+      patches: [
+        {
+          id: "patch-hyphen",
+          failureId: "00000000-0000-4000-8000-000000000060",
+          status: "PATCH-READY",
+          createdAt: "2026-05-01T08:30:00.000Z",
+        },
+        {
+          id: "patch-other",
+          failureId: "00000000-0000-4000-8000-000000000060",
+          status: "other",
+          createdAt: "2026-05-01T09:00:00.000Z",
+        },
+      ],
+    });
+    const current = failure({
+      id: "00000000-0000-4000-8000-000000000061",
+      createdAt: "2026-05-01T11:00:00.000Z",
+    });
+    expect(
+      decideRecurrence({ current, candidates: [prior], now: NOW })
+        .rollbackProposal?.patch_id,
+    ).toBe("patch-hyphen");
   });
 
   it("returns the same deterministic proposal timestamps for a fixed now", () => {

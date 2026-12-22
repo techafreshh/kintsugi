@@ -115,9 +115,23 @@ const PATCH_PRIORITY: Readonly<Record<string, number>> = {
   patched: 2,
 };
 
+const TERMINAL_PATCH_STATUSES: ReadonlySet<string> = new Set([
+  "rejected",
+  "dismissed",
+  "rolled_back",
+]);
+
+function normalizePatchStatus(status: string): string {
+  return status.trim().toLowerCase().replace(/[-\s]+/g, "_");
+}
+
+/** Terminal patches cannot be rolled back, so they are never rollback targets. */
+export function isTerminalPatchStatus(status: string): boolean {
+  return TERMINAL_PATCH_STATUSES.has(normalizePatchStatus(status));
+}
+
 function patchPriority(status: string): number {
-  const normalized = status.trim().toLowerCase();
-  return PATCH_PRIORITY[normalized] ?? 3;
+  return PATCH_PRIORITY[normalizePatchStatus(status)] ?? 3;
 }
 
 interface RankedPatch {
@@ -157,6 +171,7 @@ function selectTargetPatch(
   const ranked: RankedPatch[] = [];
   for (const failure of matching) {
     for (const patch of failure.patches ?? []) {
+      if (isTerminalPatchStatus(patch.status)) continue;
       ranked.push({ patch, failure });
     }
   }
@@ -279,6 +294,54 @@ export function buildRecurrenceAuditPayload(
     action,
     event: action,
   };
+}
+
+/** True when a status seam withdrew the targeted patch without changing the link. */
+export function isProposalTargetWithdrawal(
+  existing: RollbackProposal | null,
+  next: RollbackProposal | null,
+): boolean {
+  if (existing === null || next === null) return false;
+  return (
+    existing.patch_id !== null &&
+    next.patch_id === null &&
+    existing.prior_failure_id === next.prior_failure_id &&
+    existing.original_failure_id === next.original_failure_id
+  );
+}
+
+export function proposalTargetIdentity(proposal: RollbackProposal | null): string {
+  if (proposal === null) return "";
+  return [
+    proposal.prior_failure_id ?? "",
+    proposal.original_failure_id ?? "",
+    proposal.target_failure_id ?? "",
+    proposal.patch_id ?? "",
+    proposal.target_patch_id ?? "",
+  ].join("|");
+}
+
+export function proposalStorageSignature(proposal: RollbackProposal | null): string {
+  if (proposal === null) return "";
+  return [
+    proposalSignature(proposal),
+    proposal.target_patch_id ?? "",
+    proposal.target_failure_id ?? "",
+    proposal.message ?? "",
+    proposal.rollback_endpoint ?? "",
+  ].join("|");
+}
+
+export function proposalSignature(proposal: RollbackProposal): string {
+  return [
+    proposal.prior_failure_id ?? "",
+    proposal.original_failure_id ?? "",
+    proposal.patch_id ?? "",
+    proposal.prior_failure_status ?? "",
+    proposal.prior_patch_status ?? "",
+    proposal.fingerprint ?? "",
+    (proposal.linked_failure_ids ?? []).join(","),
+  ].join("|");
 }
 
 export function buildUnlinkAuditPayload(
