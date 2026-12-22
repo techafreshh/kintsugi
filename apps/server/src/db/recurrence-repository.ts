@@ -11,6 +11,9 @@ import {
   buildUnlinkAuditPayload,
   decideRecurrence,
   fingerprintForFailure,
+  isProposalTargetWithdrawal,
+  proposalStorageSignature,
+  proposalTargetIdentity,
   type RecurrenceDecision,
   type RecurrenceFailure,
   type RollbackProposal,
@@ -68,40 +71,6 @@ function pushSorted(
   if (queue.some((existing) => existing.id === entry.id)) return;
   queue.push(entry);
   queue.sort(compareQueueEntries);
-}
-
-function proposalTargetIdentity(proposal: RollbackProposal | null): string {
-  if (proposal === null) return "";
-  return [
-    proposal.prior_failure_id ?? "",
-    proposal.original_failure_id ?? "",
-    proposal.target_failure_id ?? "",
-    proposal.patch_id ?? "",
-    proposal.target_patch_id ?? "",
-  ].join("|");
-}
-
-function proposalStorageSignature(proposal: RollbackProposal | null): string {
-  if (proposal === null) return "";
-  return [
-    proposalSignature(proposal),
-    proposal.target_patch_id ?? "",
-    proposal.target_failure_id ?? "",
-    proposal.message ?? "",
-    proposal.rollback_endpoint ?? "",
-  ].join("|");
-}
-
-function proposalSignature(proposal: RollbackProposal): string {
-  return [
-    proposal.prior_failure_id ?? "",
-    proposal.original_failure_id ?? "",
-    proposal.patch_id ?? "",
-    proposal.prior_failure_status ?? "",
-    proposal.prior_patch_status ?? "",
-    proposal.fingerprint ?? "",
-    (proposal.linked_failure_ids ?? []).join(","),
-  ].join("|");
 }
 
 interface ApplyRecurrenceResult {
@@ -167,18 +136,28 @@ async function applyRecurrenceForFailure(
     nextProposal = decision.rollbackProposal;
   }
 
+  const targetWithdrawn = isProposalTargetWithdrawal(
+    existingProposal,
+    nextProposal,
+  );
   const sameProposalTarget =
-    existingProposal !== null &&
-    nextProposal !== null &&
-    proposalTargetIdentity(existingProposal) ===
-      proposalTargetIdentity(nextProposal);
+    targetWithdrawn ||
+    (existingProposal !== null &&
+      nextProposal !== null &&
+      proposalTargetIdentity(existingProposal) ===
+        proposalTargetIdentity(nextProposal));
   const nextProposedAt =
     nextProposal === null
       ? null
       : existingProposedAt !== null && sameProposalTarget
         ? existingProposedAt
         : nextProposal.proposed_at;
-  if (nextProposal !== null && sameProposalTarget && nextProposedAt !== null) {
+  if (
+    nextProposal !== null &&
+    sameProposalTarget &&
+    existingProposal !== null &&
+    nextProposedAt !== null
+  ) {
     // Keep the stored JSON timestamps aligned with the preserved column.
     nextProposal = {
       ...nextProposal,
@@ -194,6 +173,7 @@ async function applyRecurrenceForFailure(
   const linkCleared = existingPriorId !== null && nextPriorId === null;
   const proposalChanged =
     nextProposal !== null &&
+    !targetWithdrawn &&
     (existingProposal === null ||
       proposalTargetIdentity(existingProposal) !==
         proposalTargetIdentity(nextProposal));

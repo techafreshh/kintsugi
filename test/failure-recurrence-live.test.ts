@@ -1117,7 +1117,11 @@ describeLive("failure recurrence against live Postgres", () => {
     const afterRollback = await readStoredProposal(tenantA, SEAM_LATER);
     expect(afterRollback.proposal).toMatchObject({
       prior_failure_status: "rolled_back",
-      prior_patch_status: "rolled_back",
+      prior_patch_status: null,
+      patch_id: null,
+      target_patch_id: null,
+      prior_patch_id: null,
+      rollback_endpoint: null,
       proposed_at: originalProposedAt,
       created_at: originalCreatedAt,
     });
@@ -1127,23 +1131,22 @@ describeLive("failure recurrence against live Postgres", () => {
       prior_failure: {
         id: SEAM_PRIOR,
         status: "rolled_back",
-        patch_id: patchId,
-        patch_status: "rolled_back",
+        patch_id: null,
+        patch_status: null,
       },
+      rollback_proposed: true,
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
       rollback_proposal: {
         prior_failure_status: "rolled_back",
-        prior_patch_status: "rolled_back",
+        prior_patch_status: null,
       },
       recurrence: {
         prior_failure: {
           id: SEAM_PRIOR,
           status: "rolled_back",
-          patch_id: patchId,
-          patch_status: "rolled_back",
-        },
-        rollback_proposal: {
-          prior_failure_status: "rolled_back",
-          prior_patch_status: "rolled_back",
+          patch_id: null,
+          patch_status: null,
         },
       },
     });
@@ -1227,7 +1230,11 @@ describeLive("failure recurrence against live Postgres", () => {
     const dismissAfter = await readStoredProposal(tenantA, DISMISS_LATER);
     expect(dismissAfter.proposal).toMatchObject({
       prior_failure_status: "dismissed",
-      prior_patch_status: "dismissed",
+      prior_patch_status: null,
+      patch_id: null,
+      target_patch_id: null,
+      prior_patch_id: null,
+      rollback_endpoint: null,
       proposed_at: dismissBefore.proposal?.proposed_at,
       created_at: dismissBefore.proposal?.created_at,
     });
@@ -1237,22 +1244,21 @@ describeLive("failure recurrence against live Postgres", () => {
       prior_failure: {
         id: DISMISS_PRIOR,
         status: "dismissed",
-        patch_id: dismissPatchId,
-        patch_status: "dismissed",
+        patch_id: null,
+        patch_status: null,
       },
+      rollback_proposed: true,
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
       rollback_proposal: {
         prior_failure_status: "dismissed",
-        prior_patch_status: "dismissed",
+        prior_patch_status: null,
       },
       recurrence: {
         prior_failure: {
           id: DISMISS_PRIOR,
           status: "dismissed",
-          patch_status: "dismissed",
-        },
-        rollback_proposal: {
-          prior_failure_status: "dismissed",
-          prior_patch_status: "dismissed",
+          patch_status: null,
         },
       },
     });
