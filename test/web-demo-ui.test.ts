@@ -38,7 +38,6 @@ const FEATURE_FILES = [
   "types.ts",
   "parse.ts",
   "client.ts",
-  "demo-public-shell.tsx",
   "demo-banner.tsx",
   "demo-states.tsx",
   "demo-failures-table.tsx",
@@ -195,7 +194,12 @@ describe("demo route and feature contracts", () => {
     expect(page).toContain('"use client"');
     expect(page).toContain("fetchDemoOverview");
     expect(page).toContain("fetchDemoDetail");
-    expect(page).toContain("<DemoPublicShell");
+    expect(page).toContain("<PublicShell>");
+    expect(page).toContain("</PublicShell>");
+    expect(page).toContain('from "@/components/ui/badge"');
+    expect(page).toContain("<Badge");
+    expect(page).toContain("Read-only");
+    expect(page).toContain("Public demo");
     expect(page).toContain("<DemoBanner />");
     expect(page).toContain("<DemoFailuresTable");
     expect(page).toContain("<DemoDetailPreview");
@@ -212,29 +216,22 @@ describe("demo route and feature contracts", () => {
 
     const banner = read(`${FEATURE_DIR}/demo-banner.tsx`);
     expect(banner).toContain('from "@/components/ui/alert"');
-    expect(banner).toContain('from "@/components/ui/badge"');
     expect(banner).toContain("<Alert");
     expect(banner).toContain('variant="info"');
     expect(banner).toContain("<AlertTitle>Demo data</AlertTitle>");
     expect(banner).toContain("<AlertDescription>");
-    expect(banner).toContain("<Badge");
-    expect(banner).toContain("Read-only");
-    expect(banner).toContain("Public demo");
   });
 
-  it("uses a public marketing/demo shell, not the authenticated app shell", () => {
-    const shell = read(`${FEATURE_DIR}/demo-public-shell.tsx`);
-    expect(shell).toContain('from "next/link"');
-    expect(shell).toContain('from "@/components/ui/badge"');
-    expect(shell).toContain("Public demo");
-    expect(shell).toContain('href="/login"');
-    expect(shell).toContain("Sign in");
-    expect(shell).toContain('id="main-content"');
-    expect(shell).toContain("Skip to main content");
-    expect(shell).toContain("min-w-0");
-    expect(shell).not.toMatch(
+  it("uses the shared public shell with public navigation, not the authenticated app shell", () => {
+    const page = read(`${FEATURE_DIR}/demo-page.tsx`);
+    expect(page).toContain('from "@/components/public-shell"');
+    expect(page).toContain("<PublicShell>");
+    expect(page).toContain("</PublicShell>");
+    expect(page).not.toContain("DemoPublicShell");
+    expect(page).not.toMatch(
       /\b(AppShell|AuthGate|AuthProvider|TenantContext|ShellNav)\b/,
     );
+    expect(existsSync(`${FEATURE_DIR}/demo-public-shell.tsx`)).toBe(false);
   });
 
   it("ships loading, empty, not-found, error, and responsive table states", () => {
@@ -583,13 +580,17 @@ describe("public /demo static hosting", () => {
     expect(await trailing.text()).toContain("Demo data");
   });
 
-  it("keeps the built /demo export free of auth gates and includes Demo data", () => {
+  it("keeps the built /demo export free of auth gates with public navigation and Demo data", () => {
     const built = "apps/web/out/demo/index.html";
     if (existsSync(built)) {
       const html = read(built);
       expect(html).toContain("Demo data");
       expect(html).toContain("Public demo");
       expect(html).not.toContain("AuthGate");
+      expect(html).toContain('aria-label="Public"');
+      for (const label of ["Sign in", "Demo", "Benchmark", "Docs"]) {
+        expect(html).toContain(`>${label}</a>`);
+      }
     }
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("issue #109");

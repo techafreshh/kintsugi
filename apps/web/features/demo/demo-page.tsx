@@ -2,10 +2,11 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PublicShell } from "@/components/public-shell";
+import { Badge } from "@/components/ui/badge";
 import { DemoBanner } from "./demo-banner";
 import { DemoDetailPreview } from "./demo-detail-preview";
 import { DemoFailuresTable } from "./demo-failures-table";
-import { DemoPublicShell } from "./demo-public-shell";
 import {
   DemoDetailLoadingState,
   DemoEmptyState,
@@ -130,9 +131,24 @@ export function DemoPage(): React.ReactElement {
       : NO_FAILURES;
 
   return (
-    <DemoPublicShell>
+    <PublicShell>
       <div className="flex min-w-0 flex-col gap-4">
         <DemoBanner />
+        <header className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              Public demo
+            </h1>
+            <Badge variant="outline" size="sm" className="font-mono">
+              Read-only
+            </Badge>
+          </div>
+          <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+            Inspect sample failures from a demo n8n workspace, then select one
+            to preview its execution timeline, diagnosis, patch diff, and
+            replay report.
+          </p>
+        </header>
         {overviewState.status === "loading" ? (
           <DemoLoadingState />
         ) : overviewState.status === "not_found" ? (
@@ -174,6 +190,6 @@ export function DemoPage(): React.ReactElement {
           </div>
         )}
       </div>
-    </DemoPublicShell>
+    </PublicShell>
   );
 }
