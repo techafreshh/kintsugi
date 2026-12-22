@@ -106,6 +106,8 @@ class MemoryCaptureRepository implements CaptureRepository {
   readonly claims: CaptureClaimInput[] = [];
   private readonly rows = new Map<string, string>();
 
+  async recordClaimAudit(): Promise<void> {}
+
   async claim(input: CaptureClaimInput): Promise<CaptureClaim> {
     this.claims.push(input);
     const key = `${input.instanceId}:${input.executionId}`;

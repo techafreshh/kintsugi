@@ -6,12 +6,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool as PgPool } from "pg";
 import { createApp } from "../apps/server/src/app.js";
 import { ArtifactStore } from "../apps/server/src/artifacts/store.js";
+import { createAuditService } from "../apps/server/src/audit/service.js";
 import { createAuthService } from "../apps/server/src/auth/service.js";
 import {
   createCaptureEnqueuer,
+  createTestFailureService,
   createWebhookCaptureService,
+  TEST_FAILURE_WORKFLOW_ID,
 } from "../apps/server/src/capture/index.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
+import { createAuditRepository } from "../apps/server/src/db/audit-repository.js";
 import { createAuthRepository } from "../apps/server/src/db/auth-repository.js";
 import { createCaptureRepository } from "../apps/server/src/db/capture-repository.js";
 import { createInstanceRepository } from "../apps/server/src/db/instance-repository.js";
@@ -351,5 +355,131 @@ describeLive("capture hook against live Postgres", () => {
         [CAPTURE_QUEUE],
       ),
     ).toBe(1);
+  }, 30_000);
+
+  it("leaves no failure row or audit event when a test-failure capture is compensated", async () => {
+    const store = new ArtifactStore({ root: artifactsRoot });
+    let failStore = false;
+    let failEnqueue = false;
+    const artifacts = {
+      store: (input: {
+        tenantId: string;
+        id: string;
+        data: string;
+        contentType: string;
+      }) => {
+        if (failStore) throw new Error("store failed");
+        return store.store(input);
+      },
+      delete: (tenantId: string, id: string) => store.delete(tenantId, id),
+    };
+    const enqueue = {
+      enqueue: async (job: unknown) => {
+        if (failEnqueue) throw new Error("enqueue failed");
+        return job;
+      },
+    };
+    const auditService = createAuditService({
+      repository: createAuditRepository(applicationPool!),
+    });
+    const service = createTestFailureService({
+      resolveInstance: async (tenant, id) =>
+        tenant === tenantId && id === instanceId
+          ? { id: instanceId, tenantId, status: "active" }
+          : null,
+      repository: createCaptureRepository(applicationPool!),
+      artifacts,
+      enqueue,
+    });
+    const testFailureCount = async (): Promise<number> =>
+      tenantScope(applicationPool!, tenantId).run(async (client) => {
+        const result = await client.query(
+          `SELECT count(*)::int AS count
+           FROM failures
+           WHERE execution_id LIKE $1`,
+          ["kintsugi-test-%"],
+        );
+        return Number(result.rows[0]?.count ?? 0);
+      });
+    const testFailureAuditCount = async (): Promise<number> =>
+      tenantScope(applicationPool!, tenantId).run(async (client) => {
+        const result = await client.query(
+          `SELECT count(*)::int AS count
+           FROM audit_events
+           WHERE action = $1`,
+          ["test_failure_created"],
+        );
+        return Number(result.rows[0]?.count ?? 0);
+      });
+    const failuresBefore = await testFailureCount();
+    const auditsBefore = await testFailureAuditCount();
+
+    failStore = true;
+    await expect(
+      service.create(tenantId, instanceId, "user-live"),
+    ).rejects.toThrow("store failed");
+    expect(await testFailureCount()).toBe(failuresBefore);
+    expect(await testFailureAuditCount()).toBe(auditsBefore);
+    expect(await auditService.verify(tenantId)).toEqual({ valid: true });
+
+    failStore = false;
+    failEnqueue = true;
+    await expect(
+      service.create(tenantId, instanceId, "user-live"),
+    ).rejects.toThrow("enqueue failed");
+    expect(await testFailureCount()).toBe(failuresBefore);
+    expect(await testFailureAuditCount()).toBe(auditsBefore);
+    expect(await auditService.verify(tenantId)).toEqual({ valid: true });
+
+    failEnqueue = false;
+    const created = await service.create(tenantId, instanceId, "user-live");
+    expect(created.status).toBe("ok");
+    if (created.status !== "ok") throw new Error("expected ok result");
+    expect(created.created).toBe(true);
+    expect(await testFailureCount()).toBe(failuresBefore + 1);
+    expect(await testFailureAuditCount()).toBe(auditsBefore + 1);
+
+    const failureRow = await tenantScope(applicationPool!, tenantId).run(
+      async (client) => {
+        const query = await client.query(
+          `SELECT id, execution_id
+           FROM failures
+           WHERE id = $1`,
+          [created.failureId],
+        );
+        return query.rows[0] ?? null;
+      },
+    );
+    expect(failureRow).not.toBeNull();
+
+    const auditRows = await tenantScope(applicationPool!, tenantId).run(
+      async (client) => {
+        const query = await client.query(
+          `SELECT actor, action, target, payload
+           FROM audit_events
+           WHERE action = $1 AND payload->>'failure_id' = $2`,
+          ["test_failure_created", created.failureId],
+        );
+        return query.rows;
+      },
+    );
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]).toMatchObject({
+      actor: "user-live",
+      action: "test_failure_created",
+      target: created.failureId,
+      payload: {
+        failure_id: created.failureId,
+        instance_id: instanceId,
+        execution_id: failureRow?.execution_id,
+        workflow_id: TEST_FAILURE_WORKFLOW_ID,
+        synthetic: true,
+        action: "create_test_failure",
+        event: "test_failure_created",
+        stage: "capture",
+        actor: "user-live",
+      },
+    });
+    expect(await auditService.verify(tenantId)).toEqual({ valid: true });
   }, 30_000);
 });

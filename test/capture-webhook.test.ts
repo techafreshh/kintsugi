@@ -20,6 +20,7 @@ import {
   type CaptureArtifactInput,
   type CaptureArtifactWriter,
   type CaptureClaim,
+  type CaptureClaimAudit,
   type CaptureClaimInput,
   type CaptureEnqueuer,
   type CaptureHookAuthenticator,
@@ -73,7 +74,9 @@ const instancesStub: InstanceService = {
 
 class MemoryCaptureRepository implements CaptureRepository {
   claims: CaptureClaimInput[] = [];
+  audits: Array<{ tenantId: string; audit: CaptureClaimAudit }> = [];
   deleted: string[] = [];
+  failAudit = false;
   private readonly rows = new Map<string, string>();
 
   get size(): number {
@@ -89,6 +92,14 @@ class MemoryCaptureRepository implements CaptureRepository {
     }
     this.rows.set(key, input.failureId);
     return { created: true, failureId: input.failureId };
+  }
+
+  async recordClaimAudit(
+    tenantId: string,
+    audit: CaptureClaimAudit,
+  ): Promise<void> {
+    if (this.failAudit) throw new Error("audit failed");
+    this.audits.push({ tenantId, audit });
   }
 
   async deleteFailure(tenantId: string, failureId: string): Promise<void> {
@@ -299,22 +310,27 @@ describe("webhook capture route", () => {
       workflowId: "wf-1",
       errorMessage: "boom",
     });
-    expect(repository.claims[0]?.audit).toEqual({
-      actor: "webhook",
-      action: "failure_captured",
-      payload: {
-        action: "capture_failure",
-        event: "failure_captured",
-        stage: "capture",
-        actor: "webhook",
-        source: "webhook",
-        failure_id: "failure-1",
-        instance_id: INSTANCE_A,
-        execution_id: "exec-1",
-        workflow_id: "wf-1",
+    expect(repository.audits).toEqual([
+      {
+        tenantId: TENANT_A,
+        audit: {
+          actor: "webhook",
+          action: "failure_captured",
+          payload: {
+            action: "capture_failure",
+            event: "failure_captured",
+            stage: "capture",
+            actor: "webhook",
+            source: "webhook",
+            failure_id: "failure-1",
+            instance_id: INSTANCE_A,
+            execution_id: "exec-1",
+            workflow_id: "wf-1",
+          },
+        },
       },
-    });
-    const serializedAudit = JSON.stringify(repository.claims[0]?.audit);
+    ]);
+    const serializedAudit = JSON.stringify(repository.audits[0]?.audit);
     expect(serializedAudit).not.toContain(SECRET);
     expect(serializedAudit).not.toContain(TOKEN);
     expect(artifacts.files.get(artifactKey)).toEqual({
@@ -365,6 +381,7 @@ describe("webhook capture route", () => {
     });
 
     expect(repository.claims).toHaveLength(2);
+    expect(repository.audits).toHaveLength(1);
     expect(artifacts.files.size).toBe(1);
     expect(artifacts.files.get(`tenant/${TENANT_A}/failure-1`)?.data).toBe(
       rawBody,
@@ -393,6 +410,7 @@ describe("webhook capture route", () => {
       expect(await res.json()).toEqual({ error: "invalid_request" });
     }
     expect(repository.claims).toHaveLength(0);
+    expect(repository.audits).toHaveLength(0);
     expect(artifacts.files.size).toBe(0);
     expect(enqueuer.jobs).toHaveLength(0);
   });
@@ -546,6 +564,7 @@ describe("webhook capture route", () => {
     expect(await storeFailed.json()).toEqual({ error: "internal_error" });
     expect(repository.deleted).toEqual([`${TENANT_A}:failure-1`]);
     expect(repository.size).toBe(0);
+    expect(repository.audits).toHaveLength(0);
     expect(enqueuer.jobs).toHaveLength(0);
 
     artifacts.failStore = false;
@@ -557,6 +576,7 @@ describe("webhook capture route", () => {
     expect(artifacts.files.size).toBe(0);
     expect(repository.deleted).toContain(`${TENANT_A}:failure-2`);
     expect(repository.size).toBe(0);
+    expect(repository.audits).toHaveLength(0);
 
     enqueuer.fail = false;
     const retried = await postHook(app, `/hooks/${TOKEN}`, body, {
@@ -568,6 +588,42 @@ describe("webhook capture route", () => {
       failure_id: "failure-3",
       created: true,
     });
+    expect(artifacts.files.size).toBe(1);
+    expect(enqueuer.jobs).toHaveLength(1);
+    expect(repository.audits).toHaveLength(1);
+    expect(repository.audits[0]).toMatchObject({
+      tenantId: TENANT_A,
+      audit: {
+        actor: "webhook",
+        action: "failure_captured",
+        payload: {
+          failure_id: "failure-3",
+          instance_id: INSTANCE_A,
+          execution_id: "exec-compensate",
+          workflow_id: null,
+        },
+      },
+    });
+  });
+
+  it("keeps a durable capture when the best-effort claim audit append fails", async () => {
+    const { app, repository, artifacts, enqueuer } = makeHarness();
+    repository.failAudit = true;
+    const res = await postHook(
+      app,
+      `/hooks/${TOKEN}`,
+      JSON.stringify({ execution_id: "exec-audit-failure" }),
+      { "x-kintsugi-secret": SECRET },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      failure_id: "failure-1",
+      created: true,
+    });
+    expect(repository.size).toBe(1);
+    expect(repository.deleted).toHaveLength(0);
+    expect(repository.audits).toHaveLength(0);
     expect(artifacts.files.size).toBe(1);
     expect(enqueuer.jobs).toHaveLength(1);
   });

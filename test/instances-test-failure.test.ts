@@ -19,6 +19,7 @@ import {
   type CaptureArtifactInput,
   type CaptureArtifactWriter,
   type CaptureClaim,
+  type CaptureClaimAudit,
   type CaptureClaimInput,
   type CaptureEnqueuer,
   type CaptureJob,
@@ -52,6 +53,7 @@ const FAILURE_ID = "55555555-5555-4555-8555-555555555555";
 
 class MemoryRepository implements CaptureRepository {
   claims: CaptureClaimInput[] = [];
+  audits: Array<{ tenantId: string; audit: CaptureClaimAudit }> = [];
   deleted: string[] = [];
   existing = new Map<string, string>();
   failDelete = false;
@@ -65,6 +67,13 @@ class MemoryRepository implements CaptureRepository {
     }
     this.existing.set(key, input.failureId);
     return { created: true, failureId: input.failureId };
+  }
+
+  async recordClaimAudit(
+    tenantId: string,
+    audit: CaptureClaimAudit,
+  ): Promise<void> {
+    this.audits.push({ tenantId, audit });
   }
 
   async deleteFailure(tenantId: string, failureId: string): Promise<void> {
@@ -206,21 +215,26 @@ describe("createTestFailureService", () => {
       execution: { id: `kintsugi-test-${EXEC_ID}`, status: "error" },
       workflow: { id: TEST_FAILURE_WORKFLOW_ID },
     });
-    expect(claim.audit).toEqual({
-      actor: "api",
-      action: "test_failure_created",
-      payload: {
-        failure_id: FAILURE_ID,
-        instance_id: INSTANCE_ID,
-        execution_id: `kintsugi-test-${EXEC_ID}`,
-        workflow_id: TEST_FAILURE_WORKFLOW_ID,
-        synthetic: true,
-        action: "create_test_failure",
-        event: "test_failure_created",
-        stage: "capture",
-        actor: "api",
+    expect(repository.audits).toEqual([
+      {
+        tenantId: TENANT_A,
+        audit: {
+          actor: "api",
+          action: "test_failure_created",
+          payload: {
+            failure_id: FAILURE_ID,
+            instance_id: INSTANCE_ID,
+            execution_id: `kintsugi-test-${EXEC_ID}`,
+            workflow_id: TEST_FAILURE_WORKFLOW_ID,
+            synthetic: true,
+            action: "create_test_failure",
+            event: "test_failure_created",
+            stage: "capture",
+            actor: "api",
+          },
+        },
       },
-    });
+    ]);
 
     expect(artifacts.stored).toHaveLength(1);
     expect(artifacts.stored[0]).toMatchObject({
@@ -257,14 +271,17 @@ describe("createTestFailureService", () => {
       failureId: FAILURE_ID,
       created: true,
     });
-    expect(repository.claims[0]?.audit).toMatchObject({
-      actor: USER_A,
-      action: "test_failure_created",
-      payload: {
-        failure_id: FAILURE_ID,
-        instance_id: INSTANCE_ID,
+    expect(repository.audits[0]).toMatchObject({
+      tenantId: TENANT_A,
+      audit: {
         actor: USER_A,
-        event: "test_failure_created",
+        action: "test_failure_created",
+        payload: {
+          failure_id: FAILURE_ID,
+          instance_id: INSTANCE_ID,
+          actor: USER_A,
+          event: "test_failure_created",
+        },
       },
     });
   });
@@ -303,6 +320,7 @@ describe("createTestFailureService", () => {
       status: "not_found",
     });
     expect(repository.claims).toHaveLength(0);
+    expect(repository.audits).toHaveLength(0);
     expect(artifacts.stored).toHaveLength(0);
     expect(enqueuer.jobs).toHaveLength(0);
 
@@ -315,6 +333,7 @@ describe("createTestFailureService", () => {
       status: "not_found",
     });
     expect(crossTenant.repository.claims).toHaveLength(0);
+    expect(crossTenant.repository.audits).toHaveLength(0);
   });
 
   it("returns inactive without claiming or enqueueing for disconnected instances", async () => {
@@ -327,11 +346,12 @@ describe("createTestFailureService", () => {
       status: "inactive",
     });
     expect(repository.claims).toHaveLength(0);
+    expect(repository.audits).toHaveLength(0);
     expect(artifacts.stored).toHaveLength(0);
     expect(enqueuer.jobs).toHaveLength(0);
   });
 
-  it("compensates artifact and failure row when enqueue fails", async () => {
+  it("compensates artifact and failure row when enqueue fails without recording an audit", async () => {
     const { service, repository, artifacts, enqueuer } = makeDomain();
     enqueuer.fail = true;
     await expect(service.create(TENANT_A, INSTANCE_ID)).rejects.toThrow(
@@ -339,6 +359,18 @@ describe("createTestFailureService", () => {
     );
     expect(artifacts.deleted).toEqual([`${TENANT_A}:${FAILURE_ID}`]);
     expect(repository.deleted).toEqual([`${TENANT_A}:${FAILURE_ID}`]);
+    expect(repository.audits).toHaveLength(0);
+  });
+
+  it("compensates artifact and failure row when artifact storage fails without recording an audit", async () => {
+    const { service, repository, artifacts } = makeDomain();
+    artifacts.failStore = true;
+    await expect(service.create(TENANT_A, INSTANCE_ID)).rejects.toThrow(
+      "store failed",
+    );
+    expect(artifacts.deleted).toEqual([`${TENANT_A}:${FAILURE_ID}`]);
+    expect(repository.deleted).toEqual([`${TENANT_A}:${FAILURE_ID}`]);
+    expect(repository.audits).toHaveLength(0);
   });
 
   it("preserves the original enqueue error even when compensation cleanup fails", async () => {
@@ -351,6 +383,7 @@ describe("createTestFailureService", () => {
     );
     expect(artifacts.deleted).toEqual([`${TENANT_A}:${FAILURE_ID}`]);
     expect(repository.deleted).toEqual([]);
+    expect(repository.audits).toHaveLength(0);
   });
 
   it("returns created:false for a duplicate claim without storing or enqueueing", async () => {
@@ -366,6 +399,7 @@ describe("createTestFailureService", () => {
     });
     expect(artifacts.stored).toHaveLength(0);
     expect(enqueuer.jobs).toHaveLength(0);
+    expect(repository.audits).toHaveLength(0);
   });
 });
 
@@ -516,22 +550,27 @@ describe("POST /api/instances/:id/test-failure", () => {
       tenantId: TENANT_A,
       instanceId: INSTANCE_ID,
       executionId: `kintsugi-test-${EXEC_ID}`,
-      audit: {
-        actor: USER_A,
-        action: "test_failure_created",
-        payload: {
-          failure_id: FAILURE_ID,
-          instance_id: INSTANCE_ID,
-          execution_id: `kintsugi-test-${EXEC_ID}`,
-          workflow_id: TEST_FAILURE_WORKFLOW_ID,
-          synthetic: true,
-          action: "create_test_failure",
-          event: "test_failure_created",
-          stage: "capture",
+    });
+    expect(repository.audits).toEqual([
+      {
+        tenantId: TENANT_A,
+        audit: {
           actor: USER_A,
+          action: "test_failure_created",
+          payload: {
+            failure_id: FAILURE_ID,
+            instance_id: INSTANCE_ID,
+            execution_id: `kintsugi-test-${EXEC_ID}`,
+            workflow_id: TEST_FAILURE_WORKFLOW_ID,
+            synthetic: true,
+            action: "create_test_failure",
+            event: "test_failure_created",
+            stage: "capture",
+            actor: USER_A,
+          },
         },
       },
-    });
+    ]);
     expect(artifacts.stored).toHaveLength(1);
     expect(JSON.parse(artifacts.stored[0].data)).toMatchObject({
       [TEST_FAILURE_MARKER_KEY]: true,

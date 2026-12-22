@@ -1,8 +1,10 @@
 /**
  * Shared capture-intake seam (issue #90/#107): claims one idempotent failure
  * row, stores the raw payload artifact, enqueues the capture job, and
- * compensates artifact/failure when enqueue fails. Used by both the public
- * webhook and the authenticated test-failure route.
+ * compensates artifact/failure when enqueue fails. The claim audit event is
+ * appended only after the capture is durable, so compensated claims leave no
+ * audit event behind (issue #439). Used by both the public webhook and the
+ * authenticated test-failure route.
  */
 import { buildArtifactKey } from "../artifacts/keys.js";
 import type {
@@ -56,20 +58,6 @@ export async function intakeCapture(
   const { repository, artifacts, enqueue } = deps;
   const failureId = input.generateId();
   const artifactKey = buildArtifactKey(input.tenantId, failureId);
-  const audit: CaptureClaimAudit | undefined =
-    input.audit === undefined
-      ? undefined
-      : {
-          actor: input.audit.actor ?? null,
-          action: input.audit.action,
-          payload: {
-            ...input.audit.payload,
-            failure_id: failureId,
-            instance_id: input.instanceId,
-            execution_id: input.executionId,
-            workflow_id: input.workflowId,
-          },
-        };
   const claim = await repository.claim({
     failureId,
     tenantId: input.tenantId,
@@ -79,7 +67,6 @@ export async function intakeCapture(
     payload: input.payload,
     workflowId: input.workflowId,
     errorMessage: input.errorMessage,
-    ...(audit === undefined ? {} : { audit }),
   });
   if (!claim.created) {
     return { failureId: claim.failureId, created: false };
@@ -114,6 +101,25 @@ export async function intakeCapture(
       // Best-effort compensation; keep the original failure.
     }
     throw error;
+  }
+
+  if (input.audit !== undefined) {
+    const audit: CaptureClaimAudit = {
+      actor: input.audit.actor ?? null,
+      action: input.audit.action,
+      payload: {
+        ...input.audit.payload,
+        failure_id: claim.failureId,
+        instance_id: input.instanceId,
+        execution_id: input.executionId,
+        workflow_id: input.workflowId,
+      },
+    };
+    try {
+      await repository.recordClaimAudit(input.tenantId, audit);
+    } catch {
+      // Claim audit is best-effort after the capture is durable.
+    }
   }
 
   if (deps.linkRecurrence !== undefined) {
