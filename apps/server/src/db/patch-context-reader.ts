@@ -1,6 +1,7 @@
 /**
- * Shared tenant-scoped context readers (issue #101): loads the patch/
- * approval/replay projection used by approval and verification repositories.
+ * Shared tenant-scoped context readers (issue #101): loads the full
+ * patch/approval/replay projection for approval reads and the narrow scalar
+ * verification projection (no diagnosis/replay JSON) for verify-prod reads.
  */
 import type { ApprovalPatchContext } from "../approvals/types.js";
 import type { VerifyProdContext } from "../verify-prod/types.js";
@@ -9,6 +10,7 @@ import {
   mapVerifyContextRow,
   nullableString,
   PATCH_CONTEXT_SELECT,
+  VERIFY_CONTEXT_SELECT,
 } from "./patch-publish-mappers.js";
 import type { TenantClient } from "./tenant-context.js";
 
@@ -56,10 +58,39 @@ export async function loadVerifyContext(
   patchId: string,
 ): Promise<VerifyProdContext | null> {
   const result = await client.query(
-    `${PATCH_CONTEXT_SELECT}
+    `${VERIFY_CONTEXT_SELECT}
       WHERE p.id = $1
       LIMIT 1`,
     [patchId],
+  );
+  const row = result.rows[0];
+  return row === undefined ? null : mapVerifyContextRow(row);
+}
+
+export async function loadVerifyContextByApprovalId(
+  client: TenantClient,
+  approvalId: string,
+): Promise<VerifyProdContext | null> {
+  const result = await client.query(
+    `${VERIFY_CONTEXT_SELECT}
+      WHERE a.id = $1
+      LIMIT 1`,
+    [approvalId],
+  );
+  const row = result.rows[0];
+  return row === undefined ? null : mapVerifyContextRow(row);
+}
+
+export async function loadVerifyContextForFailure(
+  client: TenantClient,
+  failureId: string,
+): Promise<VerifyProdContext | null> {
+  const result = await client.query(
+    `${VERIFY_CONTEXT_SELECT}
+      WHERE p.failure_id = $1
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT 1`,
+    [failureId],
   );
   const row = result.rows[0];
   return row === undefined ? null : mapVerifyContextRow(row);
