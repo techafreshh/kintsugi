@@ -426,13 +426,13 @@ describe("registration repository mapping", () => {
     expect(queries.some((query) => query === "COMMIT")).toBe(false);
   });
 
-  it("maps a database unique violation to duplicate_email", async () => {
+  it("maps a database unique violation to duplicate_email without auditing", async () => {
     const queries: string[] = [];
     const pool: RegistrationDbPool = {
       async connect() {
         return {
           async query(text: string) {
-            queries.push(text.trim().split(/\s+/)[0] ?? text);
+            queries.push(text.trim().replace(/\s+/g, " "));
             if (text.includes("INSERT INTO users")) {
               const error = new Error("duplicate key") as Error & {
                 code: string;
@@ -459,6 +459,173 @@ describe("registration repository mapping", () => {
     });
     expect(outcome).toEqual({ status: "duplicate_email" });
     expect(queries).toContain("ROLLBACK");
+    expect(
+      queries.some((query) => query.startsWith("INSERT INTO audit_events")),
+    ).toBe(false);
+  });
+
+  function userCreationPool(
+    options: { existingUser?: boolean; failAuditInsert?: boolean } = {},
+  ) {
+    const queries: string[] = [];
+    const paramsLog: unknown[][] = [];
+    const pool: RegistrationDbPool = {
+      async connect() {
+        return {
+          async query(text: string, params?: unknown[]) {
+            const normalized = text.trim().replace(/\s+/g, " ");
+            queries.push(normalized);
+            paramsLog.push(params ?? []);
+            if (normalized.startsWith("SELECT id FROM users")) {
+              return {
+                rows: options.existingUser === true ? [{ id: USER_ID }] : [],
+              };
+            }
+            if (normalized.startsWith("INSERT INTO users")) {
+              return {
+                rows: [
+                  {
+                    id: USER_ID,
+                    tenant_id: TENANT_ID,
+                    email: EMAIL,
+                    name: "Member",
+                    role: "member",
+                  },
+                ],
+              };
+            }
+            if (normalized.startsWith("SELECT now()")) {
+              return { rows: [{ now: new Date("2026-04-01T10:00:00.000Z") }] };
+            }
+            if (normalized.startsWith("INSERT INTO audit_events")) {
+              if (options.failAuditInsert === true) {
+                throw new Error("audit insert failed");
+              }
+              return { rows: [{}] };
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+      async query() {
+        return { rows: [] };
+      },
+    };
+    return { pool, queries, paramsLog };
+  }
+
+  it("appends one secret-free user_created audit event before commit", async () => {
+    const { pool, queries, paramsLog } = userCreationPool();
+    const repository = createRegistrationRepository(pool);
+    const outcome = await repository.createUser({
+      tenantId: TENANT_ID,
+      email: EMAIL,
+      name: "Member",
+      role: "member",
+      passwordHash: "secret-hash-value",
+      actor: "owner-user-id",
+    });
+
+    expect(outcome).toEqual({
+      status: "created",
+      user: {
+        id: USER_ID,
+        tenantId: TENANT_ID,
+        email: EMAIL,
+        name: "Member",
+        role: "member",
+      },
+    });
+    const auditIndex = queries.findIndex((query) =>
+      query.startsWith("INSERT INTO audit_events"),
+    );
+    const indexes = [
+      queries.findIndex((query) => query.startsWith("BEGIN")),
+      queries.findIndex((query) => query.startsWith("INSERT INTO users")),
+      auditIndex,
+      queries.findIndex((query) => query === "COMMIT"),
+    ];
+    expect(indexes.every((index) => index >= 0)).toBe(true);
+    expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+    expect(queries.some((query) => query === "ROLLBACK")).toBe(false);
+
+    const auditParams = paramsLog[auditIndex] ?? [];
+    expect(auditParams[1]).toBe(TENANT_ID);
+    expect(auditParams[2]).toBe("owner-user-id");
+    expect(auditParams[3]).toBe("user_created");
+    expect(auditParams[4]).toBe(USER_ID);
+    const payload = JSON.parse(String(auditParams[5])) as Record<
+      string,
+      unknown
+    >;
+    expect(payload).toEqual({
+      user_id: USER_ID,
+      tenant_id: TENANT_ID,
+      email: EMAIL,
+      name: "Member",
+      role: "member",
+      action: "create",
+      event: "user_created",
+      stage: "user",
+      actor: "owner-user-id",
+    });
+    expect(JSON.stringify(auditParams)).not.toContain("secret-hash-value");
+    expect(JSON.stringify(payload)).not.toContain("password");
+  });
+
+  it("defaults the user_created audit actor to api when none is supplied", async () => {
+    const { pool, queries, paramsLog } = userCreationPool();
+    const repository = createRegistrationRepository(pool);
+    await repository.createUser({
+      tenantId: TENANT_ID,
+      email: EMAIL,
+      name: "Member",
+      role: "member",
+      passwordHash: "hashed",
+    });
+    const auditIndex = queries.findIndex((query) =>
+      query.startsWith("INSERT INTO audit_events"),
+    );
+    expect(auditIndex).toBeGreaterThan(-1);
+    expect(paramsLog[auditIndex]?.[2]).toBe("api");
+  });
+
+  it("writes no audit event when the email already exists", async () => {
+    const { pool, queries } = userCreationPool({ existingUser: true });
+    const repository = createRegistrationRepository(pool);
+    const outcome = await repository.createUser({
+      tenantId: TENANT_ID,
+      email: EMAIL,
+      name: "Member",
+      role: "member",
+      passwordHash: "hashed",
+      actor: "owner-user-id",
+    });
+    expect(outcome).toEqual({ status: "duplicate_email" });
+    expect(
+      queries.some((query) => query.startsWith("INSERT INTO audit_events")),
+    ).toBe(false);
+    expect(
+      queries.some((query) => query.startsWith("INSERT INTO users")),
+    ).toBe(false);
+  });
+
+  it("rolls back the user insert when the audit append fails", async () => {
+    const { pool, queries } = userCreationPool({ failAuditInsert: true });
+    const repository = createRegistrationRepository(pool);
+    await expect(
+      repository.createUser({
+        tenantId: TENANT_ID,
+        email: EMAIL,
+        name: "Member",
+        role: "member",
+        passwordHash: "hashed",
+        actor: "owner-user-id",
+      }),
+    ).rejects.toThrow("audit insert failed");
+    expect(queries.some((query) => query === "ROLLBACK")).toBe(true);
+    expect(queries.some((query) => query === "COMMIT")).toBe(false);
   });
 });
 
@@ -484,6 +651,23 @@ describe("registration user creation", () => {
       role: "member",
       passwordHash: `hashed:${PASSWORD}`,
     });
+  });
+
+  it("forwards the actor to the repository and defaults it to null", async () => {
+    const { repository, service } = makeService();
+    await service.createUser({
+      tenantId: TENANT_ID,
+      email: EMAIL,
+      password: PASSWORD,
+      actor: "owner-user-id",
+    });
+    await service.createUser({
+      tenantId: TENANT_ID,
+      email: `second-${EMAIL}`,
+      password: PASSWORD,
+    });
+    expect(repository.userCalls[0]?.actor).toBe("owner-user-id");
+    expect(repository.userCalls[1]?.actor).toBeNull();
   });
 
   it("allows owner role and rejects invalid roles or duplicate email", async () => {
@@ -536,6 +720,7 @@ describe("registration module map contract", () => {
       "audit event",
       "before commit",
       "tenant-scoped user creation",
+      "user_created",
     ]) {
       expect(description).toContain(phrase);
     }

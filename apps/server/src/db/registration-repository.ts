@@ -4,7 +4,8 @@
  * `kintsugi_create_tenant` SECURITY DEFINER function and inserts its owner and
  * initial session under the new tenant's RLS context, appending the
  * `workspace_registered` audit event before commit; member creation runs
- * through `tenantScope`.
+ * through `tenantScope` and appends one secret-free `user_created` audit
+ * event in the same transaction with the authenticated owner as actor.
  */
 import type {
   CreateTenantOwnerOutcome,
@@ -59,6 +60,11 @@ function isUniqueViolation(error: unknown): boolean {
     error !== null &&
     (error as { code?: unknown }).code === "23505"
   );
+}
+
+function normalizeActor(actor: string | null | undefined): string {
+  const trimmed = typeof actor === "string" ? actor.trim() : "";
+  return trimmed === "" ? "api" : trimmed;
 }
 
 async function createTenantWithOwner(
@@ -136,6 +142,7 @@ async function createUser(
   pool: RegistrationDbPool,
   input: NewTenantUser,
 ): Promise<CreateUserRecordOutcome> {
+  const auditActor = normalizeActor(input.actor);
   try {
     return await tenantScope(pool, input.tenantId).run(async (client) => {
       const existing = await client.query(
@@ -164,7 +171,25 @@ async function createUser(
       if (row === undefined) {
         throw new Error("createUser returned no row");
       }
-      return { status: "created", user: mapUser(row, input.tenantId) };
+      const user = mapUser(row, input.tenantId);
+      await appendAuditEvent(client, {
+        tenantId: input.tenantId,
+        actor: auditActor,
+        action: "user_created",
+        target: user.id,
+        payload: {
+          user_id: user.id,
+          tenant_id: user.tenantId,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          action: "create",
+          event: "user_created",
+          stage: "user",
+          actor: auditActor,
+        },
+      });
+      return { status: "created", user };
     });
   } catch (error) {
     if (isUniqueViolation(error)) return { status: "duplicate_email" };

@@ -328,6 +328,7 @@ describe("POST /api/users", () => {
         password: PASSWORD,
         name: "Member",
         role: null,
+        actor: USER_ID,
       },
     ]);
   });
