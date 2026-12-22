@@ -43,6 +43,9 @@ describe("failure detail route and UI contracts", () => {
       "paths.ts",
       "parse.ts",
       "parse-values.ts",
+      "parse-diagnosis.ts",
+      "parse-patch.ts",
+      "parse-replay.ts",
       "client.ts",
       "format.ts",
       "detail-meta.tsx",
@@ -51,6 +54,8 @@ describe("failure detail route and UI contracts", () => {
       "timeline-card.tsx",
       "diagnosis-card.tsx",
       "patch-card.tsx",
+      "patch-diff.tsx",
+      "review-actions.ts",
       "replay-card.tsx",
       "failure-detail-page.tsx",
       "index.ts",
@@ -86,10 +91,11 @@ describe("failure detail route and UI contracts", () => {
     expect(header).toContain("<Button");
     expect(header).toContain("disabled");
     expect(header).toContain("buttonVariants");
-    expect(header).toContain("approvalsPath");
-    expect(header).toContain("awaiting_approval");
+    expect(header).toContain("approvalReviewLink");
+    expect(header).toContain("Review in approvals");
+    expect(header).toContain("reviewLink.available");
+    expect(header).toContain("reviewLink.reason");
     expect(header).toContain("Back to failures");
-    expect(header).toContain("available once the patch is awaiting approval");
     expect(header).toContain("Instance");
     expect(header).toContain("Workflow");
     expect(header).toContain("Execution");
@@ -116,12 +122,15 @@ describe("failure detail route and UI contracts", () => {
     expect(patch).toContain("<TabsList");
     expect(patch).toContain("<TabsTab");
     expect(patch).toContain("<TabsPanel");
-    expect(patch).toContain("<Table");
     expect(patch).toContain("<Badge");
     expect(patch).toContain("Risk");
-    expect(patch).toContain("Before");
-    expect(patch).toContain("After");
+    expect(patch).toContain("PatchDiffBody");
     expect(patch).toContain("No patch has been planned");
+    const patchDiff = read(`${featureDir}/patch-diff.tsx`);
+    expect(patchDiff).toContain("<Table");
+    expect(patchDiff).toContain("Before");
+    expect(patchDiff).toContain("After");
+    expect(patchDiff).toContain("PatchDiffBody");
 
     const replay = read(`${featureDir}/replay-card.tsx`);
     expect(replay).toContain("<Tabs");

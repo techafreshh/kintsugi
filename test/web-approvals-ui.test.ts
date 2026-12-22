@@ -35,6 +35,7 @@ describe("approvals route and UI contracts", () => {
       "format.ts",
       "client.ts",
       "approval-diff-summary.tsx",
+      "approval-review.tsx",
       "approval-row.tsx",
       "approval-states.tsx",
       "confirm-dialog.tsx",
@@ -57,6 +58,11 @@ describe("approvals route and UI contracts", () => {
     expect(page).toContain("<ApprovalRow");
     expect(page).toContain("<ConfirmApprovalDialog");
     expect(page).toContain("Approvals");
+    expect(page).toContain("parseSelectedPatchId");
+    expect(page).toContain("filterApprovalQueueByPatch");
+    expect(page).toContain("window.location.search");
+    expect(page).toContain("Show all patches");
+    expect(page).toContain("APPROVALS_PATH");
   });
 
   it("reuses approved coss primitives across row, states, summary, and dialog", () => {
@@ -75,6 +81,7 @@ describe("approvals route and UI contracts", () => {
     expect(row).toContain("<Link");
     expect(row).toContain("formatTimestamp");
     expect(row).toContain("ApprovalDiffSummary");
+    expect(row).toContain("ApprovalReview");
     expect(row).toContain("disabled={anyPending}");
     expect(row).toContain("aria-live=\"polite\"");
     expect(row).toContain("No further approval actions are available.");
@@ -89,6 +96,13 @@ describe("approvals route and UI contracts", () => {
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("changes");
     expect(format).toContain("change");
+
+    const review = read(`${featureDir}/approval-review.tsx`);
+    expect(review).toContain("DiagnosisCard");
+    expect(review).toContain("ReplayCard");
+    expect(review).toContain("PatchDiffBody");
+    expect(review).toContain("Side-by-side diff");
+    expect(review).toContain("min-w-0");
 
     const states = read(`${featureDir}/approval-states.tsx`);
     expect(states).toContain("<Skeleton");

@@ -1,26 +1,29 @@
 /**
- * Tolerant normalization of approval queue and mutation payloads (issue #106).
- * Accepts snake_case server fields and camelCase aliases, never throws, and
- * drops malformed entries.
+ * Tolerant normalization of approval queue and mutation payloads (issue #106,
+ * enriched for #417 review data). Accepts snake_case server fields and
+ * camelCase aliases, never throws, and drops malformed entries.
  */
 import type {
   ApprovalDiff,
-  ApprovalDiffChange,
   ApprovalPatchOp,
   ApprovalQueueItem,
 } from "./types.js";
 import {
-  finiteNumber,
   firstRaw,
   firstString,
   isRecord,
-  nonEmptyString,
   normalizeOutcomeToken,
-  parseBool,
   stringFrom,
   trimmedString,
   type UnknownRecord,
 } from "@/features/failures/detail/parse-values";
+import { parseDiagnosis } from "@/features/failures/detail/parse-diagnosis";
+import { parseDiff, parsePatchOp } from "@/features/failures/detail/parse-patch";
+import { parseReplay } from "@/features/failures/detail/parse-replay";
+import type {
+  FailureDetailDiagnosis,
+  FailureDetailReplay,
+} from "@/features/failures/detail/types";
 
 function parseNodeNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -32,60 +35,6 @@ function parseNodeNames(value: unknown): string[] {
     if (name !== null && !names.includes(name)) names.push(name);
   }
   return names;
-}
-
-function parseDiffNames(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const names: string[] = [];
-  for (const entry of value) {
-    const name = isRecord(entry)
-      ? firstString(entry, ["name", "node", "node_id", "nodeId"])
-      : trimmedString(entry);
-    if (name !== null && !names.includes(name)) names.push(name);
-  }
-  return names;
-}
-
-function parseDiff(value: unknown): ApprovalDiff {
-  const empty: ApprovalDiff = { added: [], removed: [], changed: [] };
-  if (!isRecord(value)) return empty;
-  const changed: ApprovalDiffChange[] = [];
-  if (Array.isArray(value.changed)) {
-    for (const entry of value.changed) {
-      if (!isRecord(entry)) continue;
-      const node = firstString(entry, ["name", "node", "node_name", "nodeName"]);
-      const path =
-        nonEmptyString(firstRaw(entry, ["leafPath", "leaf_path", "path"])) ?? "";
-      if (node === null && path === "") continue;
-      changed.push({
-        node,
-        path,
-        before: Object.hasOwn(entry, "before") ? entry.before : undefined,
-        after: Object.hasOwn(entry, "after") ? entry.after : undefined,
-      });
-    }
-  }
-  return {
-    added: parseDiffNames(value.added),
-    removed: parseDiffNames(value.removed),
-    changed,
-  };
-}
-
-function parsePatchOp(value: unknown): ApprovalPatchOp | null {
-  if (!isRecord(value)) return null;
-  const op = firstString(value, ["op", "type", "action"]);
-  if (op === null) return null;
-  const retries = finiteNumber(firstRaw(value, ["retries"]));
-  return {
-    op,
-    nodeId: firstString(value, ["nodeId", "node_id", "node"]),
-    path: nonEmptyString(firstRaw(value, ["path"])),
-    mode: firstString(value, ["mode"]),
-    value: firstRaw(value, ["value", "expression"]),
-    retries: retries === null ? null : Math.max(0, Math.round(retries)),
-    retryOnFail: parseBool(firstRaw(value, ["retryOnFail", "retry_on_fail"])),
-  };
 }
 
 function pickRecord(
@@ -133,6 +82,54 @@ function parseOpsFrom(records: readonly UnknownRecord[]): ApprovalPatchOp[] {
   return fallback;
 }
 
+function parseApprovalsDiagnosis(
+  records: readonly UnknownRecord[],
+): FailureDetailDiagnosis | null {
+  let diagnosis: FailureDetailDiagnosis | null = null;
+  for (const record of records) {
+    const candidate = firstRaw(record, ["diagnosis"]);
+    if (isRecord(candidate)) {
+      diagnosis = parseDiagnosis(candidate);
+      break;
+    }
+  }
+  let evidenceFallback: unknown[] | null = null;
+  for (const record of records) {
+    const candidate = firstRaw(record, [
+      "evidence",
+      "evidence_pointers",
+      "evidencePointers",
+    ]);
+    if (Array.isArray(candidate) && candidate.length > 0) {
+      evidenceFallback = candidate;
+      break;
+    }
+  }
+  if (evidenceFallback !== null) {
+    if (diagnosis === null) {
+      diagnosis = parseDiagnosis({ evidence: evidenceFallback });
+    } else if (diagnosis.evidence.length === 0) {
+      const fallback = parseDiagnosis({ evidence: evidenceFallback });
+      if (fallback !== null && fallback.evidence.length > 0) {
+        diagnosis = { ...diagnosis, evidence: fallback.evidence };
+      }
+    }
+  }
+  return diagnosis;
+}
+
+function parseApprovalsReplay(
+  records: readonly UnknownRecord[],
+): FailureDetailReplay | null {
+  const raw = pickRecord(records, [
+    "replay_report",
+    "replay",
+    "latest_replay",
+    "latestReplay",
+  ]);
+  return raw === null ? null : parseReplay(raw, 0);
+}
+
 /** Parses one API item into a queue view model; returns null without an id. */
 export function parseApprovalItem(value: unknown): ApprovalQueueItem | null {
   if (!isRecord(value)) return null;
@@ -152,20 +149,20 @@ export function parseApprovalItem(value: unknown): ApprovalQueueItem | null {
     stringFrom([patch, nestedPatch], ["status"]) ??
     "unknown";
   const riskLevel = stringFrom(records, ["risk_level", "riskLevel", "risk"]);
-  const replay = pickRecord(records, ["replay", "latest_replay", "latestReplay"]);
+  const replay = parseApprovalsReplay(records);
   const replayOutcome =
     normalizeOutcomeToken(
       stringFrom(records, ["replay_outcome", "replayOutcome"]),
     ) ??
     (replay === null
       ? null
-      : normalizeOutcomeToken(
-          stringFrom([replay], ["outcome"]) ??
-            stringFrom([replay], ["status"]),
-        ));
+      : (normalizeOutcomeToken(replay.outcome) ??
+        normalizeOutcomeToken(replay.status)));
   const replayStatus =
     stringFrom(records, ["replay_status", "replayStatus"]) ??
-    (replay === null ? null : stringFrom([replay], ["status"]));
+    replay?.status ??
+    null;
+  const diagnosis = parseApprovalsDiagnosis(records);
 
   const diff = parseDiffFrom(records);
   const ops = parseOpsFrom(records);
@@ -194,6 +191,8 @@ export function parseApprovalItem(value: unknown): ApprovalQueueItem | null {
     changedNodes,
     replayOutcome,
     replayStatus,
+    diagnosis,
+    replay,
   };
 }
 

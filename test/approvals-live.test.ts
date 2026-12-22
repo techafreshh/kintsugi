@@ -41,7 +41,15 @@ const FAILURE_A = "44444444-4444-4444-8444-444444444481";
 const FAILURE_B = "44444444-4444-4444-8444-444444444482";
 const PATCH_A = "99999999-9999-4999-8999-999999999981";
 const PATCH_B = "99999999-9999-4999-8999-999999999982";
+const DIAGNOSIS_A = "77777777-7777-4777-8777-777777777781";
+const DIAGNOSIS_B = "77777777-7777-4777-8777-777777777782";
 const REPLAY_A = "88888888-8888-4888-8888-888888888881";
+const REPLAY_ASSERTION = {
+  name: "failing_node_succeeds",
+  type: "failing_node_succeeds",
+  passed: true,
+  message: "HTTP Request recovered",
+};
 const NOW = "2026-03-05T10:00:00.000Z";
 const PUBLISHED_AT = "2026-03-05T10:05:00.000Z";
 const VERIFIED_AT = "2026-03-05T10:12:00.000Z";
@@ -81,26 +89,74 @@ describeLive("approval/publish/verify against live Postgres", () => {
     });
   }
 
+  async function seedDiagnosis(
+    tenantId: string,
+    failureId: string,
+    diagnosisId: string,
+  ): Promise<void> {
+    await tenantScope(applicationPool!, tenantId).run(async (client) => {
+      await client.query(
+        `INSERT INTO diagnoses (
+           id, tenant_id, failure_id, failure_class, summary, root_cause,
+           confidence, rule_hits, evidence, model, mode, affected_nodes,
+           recommended_fix, complex
+         ) VALUES ($1, $2, $3, 'rate_limit', 'HTTP 429', 'Upstream rate limited',
+                   0.9, $4::jsonb, $5::jsonb, 'rules', 'rules', $6::jsonb,
+                   'Retry with backoff', false)`,
+        [
+          diagnosisId,
+          tenantId,
+          failureId,
+          JSON.stringify(["http_429"]),
+          JSON.stringify([
+            {
+              kind: "node_error",
+              node: "HTTP Request",
+              path: "nodes.HTTP Request.retryOnFail",
+              quote: "HTTP 429 Too Many Requests",
+            },
+          ]),
+          JSON.stringify(["HTTP Request"]),
+        ],
+      );
+    });
+  }
+
   async function seedPatch(
     tenantId: string,
     patchId: string,
     failureId: string,
     status: string,
+    diagnosisId: string | null = null,
   ): Promise<void> {
     await tenantScope(applicationPool!, tenantId).run(async (client) => {
       await client.query(
         `INSERT INTO patches (
-           id, tenant_id, failure_id, status, risk_level, patch,
+           id, tenant_id, failure_id, diagnosis_id, status, risk_level, patch,
            created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, 'low', $5::jsonb,
+         ) VALUES ($1, $2, $3, $4, $5, 'low', $6::jsonb,
                    '2026-03-05T09:10:00.000Z'::timestamptz,
                    '2026-03-05T09:10:00.000Z'::timestamptz)`,
         [
           patchId,
           tenantId,
           failureId,
+          diagnosisId,
           status,
-          JSON.stringify({ ops: [], patched_workflow: { nodes: [] } }),
+          JSON.stringify({
+            ops: [],
+            patched_workflow: { nodes: [] },
+            diff: {
+              changed: [
+                {
+                  name: "HTTP Request",
+                  leafPath: "nodes.HTTP Request.retryOnFail",
+                  before: false,
+                  after: true,
+                },
+              ],
+            },
+          }),
         ],
       );
     });
@@ -152,14 +208,24 @@ describeLive("approval/publish/verify against live Postgres", () => {
 
     await seedFailure(tenantA, FAILURE_A, "patched");
     await seedFailure(tenantB, FAILURE_B, "patched");
-    await seedPatch(tenantA, PATCH_A, FAILURE_A, "patch_ready");
-    await seedPatch(tenantB, PATCH_B, FAILURE_B, "patch_ready");
+    await seedDiagnosis(tenantA, FAILURE_A, DIAGNOSIS_A);
+    await seedDiagnosis(tenantB, FAILURE_B, DIAGNOSIS_B);
+    await seedPatch(tenantA, PATCH_A, FAILURE_A, "patch_ready", DIAGNOSIS_A);
+    await seedPatch(tenantB, PATCH_B, FAILURE_B, "patch_ready", DIAGNOSIS_B);
     await tenantScope(applicationPool, tenantA).run(async (scoped) => {
       await scoped.query(
         `INSERT INTO replays (
-           id, tenant_id, failure_id, patch_id, status, outcome, runner_type
-         ) VALUES ($1, $2, $3, $4, 'passed', 'passed', 'runner')`,
-        [REPLAY_A, tenantA, FAILURE_A, PATCH_A],
+           id, tenant_id, failure_id, patch_id, status, outcome, runner_type,
+           assertions, mocked_calls, violations, duration_ms
+         ) VALUES ($1, $2, $3, $4, 'passed', 'passed', 'runner',
+                   $5::jsonb, 1, 0, 120)`,
+        [
+          REPLAY_A,
+          tenantA,
+          FAILURE_A,
+          PATCH_A,
+          JSON.stringify([REPLAY_ASSERTION]),
+        ],
       );
     });
   }, 60_000);
@@ -216,8 +282,31 @@ describeLive("approval/publish/verify against live Postgres", () => {
       id: REPLAY_A,
       status: "passed",
       outcome: "passed",
+      runnerType: "runner",
+      mockedCalls: 1,
+      violations: 0,
+      durationMs: 120,
+      assertions: [REPLAY_ASSERTION],
+    });
+    expect(initial?.diagnosis).toMatchObject({
+      id: DIAGNOSIS_A,
+      failureClass: "rate_limit",
+      rootCause: "Upstream rate limited",
+      ruleHits: ["http_429"],
+      evidence: [
+        {
+          kind: "node_error",
+          node: "HTTP Request",
+          path: "nodes.HTTP Request.retryOnFail",
+          quote: "HTTP 429 Too Many Requests",
+        },
+      ],
     });
     expect(initial?.status).toBe("patch_ready");
+    const queueA = await approvals.listQueue(tenantA);
+    expect(queueA[0]?.diagnosis?.failureClass).toBe("rate_limit");
+    expect(queueA[0]?.latestReplay?.assertions).toEqual([REPLAY_ASSERTION]);
+    expect(queueA[0]?.latestReplay?.mockedCalls).toBe(1);
 
     const crossTenant = await approvals.findPatchContext(tenantB, PATCH_A);
     expect(crossTenant).toBeNull();

@@ -1,6 +1,7 @@
-/** Public barrel for the approvals queue feature (issue #106). */
+/** Public barrel for the approvals queue feature (issue #106/#417). */
 
 export { ApprovalsPage } from "./approvals-page";
+export { ApprovalReview } from "./approval-review";
 export { fetchApprovals, performApprovalAction } from "./client";
 export {
   APPROVALS_PATH,
@@ -12,6 +13,7 @@ export {
   isApprovalQueueVisible,
   isAwaitingDecision,
   isRollbackEligible,
+  parseSelectedPatchId,
 } from "./actions";
 export {
   apiMessageFrom,
@@ -23,6 +25,7 @@ export {
   applyApprovalFailure,
   applyApprovalSuccess,
   clearApprovalFeedback,
+  filterApprovalQueueByPatch,
   setApprovalFeedback,
   visibleApprovalQueue,
 } from "./queue";

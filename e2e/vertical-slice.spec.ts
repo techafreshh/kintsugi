@@ -403,6 +403,15 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     await expect(
       patchCard.getByText("nodes.HTTP Request.retryOnFail", { exact: true }),
     ).toBeVisible();
+    const reviewLink = main.getByRole("link", {
+      name: "Review in approvals",
+      exact: true,
+    });
+    await expect(reviewLink).toBeVisible();
+    await expect(reviewLink).toHaveAttribute(
+      "href",
+      new RegExp(`/app/approvals/?\\?patch=${patchId}`),
+    );
     const replayCard = main
       .locator('[data-slot="card"]')
       .filter({
@@ -477,11 +486,15 @@ test("onboarding → capture → replay → approve → verified", async ({ page
   });
 
   await test.step("approve and publish once through /app/approvals", async () => {
-    await page.goto(`${state.baseUrl}/app/approvals/`, {
+    await page.goto(`${state.baseUrl}/app/approvals/?patch=${patchId}`, {
       waitUntil: "domcontentloaded",
     });
     await expect(
       page.getByRole("heading", { name: "Approvals", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Showing patch", { exact: false })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Show all patches", exact: true }),
     ).toBeVisible();
     const queue = page.locator('section[aria-label="Approvals queue"]');
     await expect(queue).toBeVisible();
@@ -501,6 +514,26 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     await expect(
       row.getByText("set_retry · HTTP Request", { exact: true }),
     ).toBeVisible();
+    for (const heading of [
+      "Diagnosis",
+      "Evidence",
+      "Side-by-side diff",
+      "Replay report",
+      "Assertions",
+    ]) {
+      await expect(
+        row.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(
+      row.getByText(state.expected.failureClass, { exact: true }),
+    ).toBeVisible();
+    await expect(row.getByText("Quote", { exact: true })).toBeVisible();
+    for (const assertionName of EXPECTED_ASSERTION_NAMES) {
+      await expect(
+        row.getByText(assertionName, { exact: true }).first(),
+      ).toBeVisible();
+    }
 
     const approveButton = row.getByRole("button", {
       name: "Approve & publish",

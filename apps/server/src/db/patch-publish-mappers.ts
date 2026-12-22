@@ -3,8 +3,12 @@
  * #101): one tenant-scoped projection joining patches, failures, the latest
  * approval row, and the latest replay summary. Repositories own writes.
  */
-import type { ApprovalPatchContext, ApprovalReplaySummary } from "../approvals/types.js";
+import type { ApprovalPatchContext } from "../approvals/types.js";
+import type { FailureDiagnosis } from "../failures/types.js";
+import type { ReplayRecord } from "../replay/types.js";
 import type { VerifyProdContext } from "../verify-prod/types.js";
+import { mapDiagnosis } from "./diagnosis-mappers.js";
+import { mapReplayRow } from "./replay-mappers.js";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -22,8 +26,8 @@ SELECT p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
        f.created_at AS failure_created_at,
        a.id AS approval_id, a.status AS approval_status,
        a.decided_by AS approval_decided_by, a.decided_at AS approval_decided_at,
-       r.id AS replay_id, r.status AS replay_status,
-       r.outcome AS replay_outcome, r.created_at AS replay_created_at
+       dg.diagnosis_row AS diagnosis_row,
+       rp.replay_row AS replay_row
   FROM patches p
   LEFT JOIN failures f ON f.id = p.failure_id
   LEFT JOIN LATERAL (
@@ -37,12 +41,21 @@ SELECT p.id AS patch_id, p.tenant_id, p.failure_id, p.status AS patch_status,
      LIMIT 1
   ) a ON true
   LEFT JOIN LATERAL (
-    SELECT id, status, outcome, created_at
-      FROM replays
-     WHERE patch_id = p.id
-     ORDER BY created_at DESC, id DESC
+    SELECT to_jsonb(d) AS diagnosis_row
+      FROM diagnoses d
+     WHERE d.id = p.diagnosis_id
+        OR (p.failure_id IS NOT NULL AND d.failure_id = p.failure_id)
+     ORDER BY CASE WHEN d.id = p.diagnosis_id THEN 0 ELSE 1 END,
+              d.created_at DESC, d.id DESC
      LIMIT 1
-  ) r ON true`;
+  ) dg ON true
+  LEFT JOIN LATERAL (
+    SELECT to_jsonb(r) AS replay_row
+      FROM replays r
+     WHERE r.patch_id = p.id
+     ORDER BY r.created_at DESC, r.id DESC
+     LIMIT 1
+  ) rp ON true`;
 
 function nullableString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -89,20 +102,37 @@ function canonicalStatus(value: unknown): string {
     .replace(/[\s-]+/g, "_");
 }
 
-function mapReplaySummary(row: UnknownRecord): ApprovalReplaySummary | null {
-  const id = nullableString(row.replay_id);
-  if (id === null) return null;
-  const rawOutcome = nullableString(row.replay_outcome);
-  const outcome =
-    rawOutcome === null ? null : canonicalStatus(rawOutcome);
+function recordFromJson(value: unknown): UnknownRecord | null {
+  const parsed = parseJson(value, null);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as UnknownRecord;
+}
+
+function isoOrRaw(value: unknown): string {
+  const parsed = toNullableIso(value);
+  return parsed ?? String(value);
+}
+
+function mapApprovalDiagnosis(value: unknown): FailureDiagnosis | null {
+  const record = recordFromJson(value);
+  if (record === null) return null;
+  const diagnosis = mapDiagnosis(record);
+  return { ...diagnosis, createdAt: isoOrRaw(diagnosis.createdAt) };
+}
+
+function mapApprovalReplay(value: unknown): ReplayRecord | null {
+  const record = recordFromJson(value);
+  if (record === null) return null;
+  const replay = mapReplayRow(record);
   return {
-    id,
-    status: String(row.replay_status ?? "queued"),
-    outcome,
-    createdAt:
-      row.replay_created_at === null || row.replay_created_at === undefined
-        ? ""
-        : toIso(row.replay_created_at),
+    ...replay,
+    startedAt:
+      replay.startedAt === null ? null : isoOrRaw(replay.startedAt),
+    completedAt:
+      replay.completedAt === null ? null : isoOrRaw(replay.completedAt),
+    createdAt: isoOrRaw(replay.createdAt),
   };
 }
 
@@ -130,7 +160,8 @@ export function mapApprovalContextRow(
     approvalStatus: nullableString(row.approval_status),
     decidedBy: nullableString(row.approval_decided_by),
     decidedAt: toNullableIso(row.approval_decided_at),
-    latestReplay: mapReplaySummary(row),
+    diagnosis: mapApprovalDiagnosis(row.diagnosis_row),
+    latestReplay: mapApprovalReplay(row.replay_row),
     snapshotArtifactKey: nullableString(row.snapshot_artifact_key),
     snapshotVersionId: nullableString(row.snapshot_version_id),
     publishedVersionId: nullableString(row.published_version_id),

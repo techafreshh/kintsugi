@@ -3,9 +3,11 @@
  * normalized from the issue #101 API payloads before they reach components.
  */
 import type {
+  FailureDetailDiagnosis,
   FailureDetailDiff,
   FailureDetailDiffChange,
   FailureDetailPatchOp,
+  FailureDetailReplay,
 } from "@/features/failures/detail/types";
 
 export type ApprovalDiff = FailureDetailDiff;
@@ -38,6 +40,8 @@ export interface ApprovalQueueItem {
   changedNodes: string[];
   replayOutcome: string | null;
   replayStatus: string | null;
+  diagnosis: FailureDetailDiagnosis | null;
+  replay: FailureDetailReplay | null;
 }
 
 export type ApprovalFeedbackKind = "conflict" | "error";

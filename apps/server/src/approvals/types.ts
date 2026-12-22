@@ -4,18 +4,16 @@
  * approve/rollback/send-back/dismiss service outcomes. Framework-, SQL-, and
  * HTTP-free.
  */
+import type { FailureDiagnosis } from "../failures/types.js";
 import type {
   ApprovePublishedOutcome,
   PublishClient,
   RollbackPublishedOutcome,
 } from "../publish/types.js";
+import type { ReplayRecord } from "../replay/types.js";
 
-export interface ApprovalReplaySummary {
-  id: string;
-  status: string;
-  outcome: string | null;
-  createdAt: string;
-}
+/** Approval replay summary is the full latest replay record (review surface). */
+export type ApprovalReplaySummary = ReplayRecord;
 
 export interface ApprovalPatchContext {
   id: string;
@@ -35,6 +33,7 @@ export interface ApprovalPatchContext {
   approvalStatus: string | null;
   decidedBy: string | null;
   decidedAt: string | null;
+  diagnosis: FailureDiagnosis | null;
   latestReplay: ApprovalReplaySummary | null;
   snapshotArtifactKey: string | null;
   snapshotVersionId: string | null;

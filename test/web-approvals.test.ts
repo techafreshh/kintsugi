@@ -75,6 +75,8 @@ function item(overrides: Partial<ApprovalQueueItem> = {}): ApprovalQueueItem {
     changedNodes: [],
     replayOutcome: "passed",
     replayStatus: "passed",
+    diagnosis: null,
+    replay: null,
     ...overrides,
   };
 }
