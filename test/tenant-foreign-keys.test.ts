@@ -516,6 +516,7 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
             "0017_tenant_registration.sql",
             "0018_failure_recurrence.sql",
             "0019_failure_orphan_proposal_cleanup.sql",
+            "0020_recurrence_scan_indexes.sql",
           ],
           pending: [],
         });
@@ -613,7 +614,10 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
           all,
         );
         expect(report).toEqual({
-          applied: ["0019_failure_orphan_proposal_cleanup.sql"],
+          applied: [
+            "0019_failure_orphan_proposal_cleanup.sql",
+            "0020_recurrence_scan_indexes.sql",
+          ],
           pending: [],
         });
 

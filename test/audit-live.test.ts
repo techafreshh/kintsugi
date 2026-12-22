@@ -478,6 +478,7 @@ describeLive("audit chain against live Postgres", () => {
           "0017_tenant_registration.sql",
           "0018_failure_recurrence.sql",
           "0019_failure_orphan_proposal_cleanup.sql",
+          "0020_recurrence_scan_indexes.sql",
         ]);
       } finally {
         client.release();
