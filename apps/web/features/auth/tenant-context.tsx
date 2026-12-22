@@ -37,9 +37,15 @@ export function TenantContext(): React.ReactElement | null {
       className="flex min-w-0 flex-col gap-1 text-xs"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <Badge variant="success" size="sm">
-          Verified
-        </Badge>
+        {auth.preview === true ? (
+          <Badge variant="outline" size="sm">
+            Preview
+          </Badge>
+        ) : (
+          <Badge variant="success" size="sm">
+            Verified
+          </Badge>
+        )}
         <Badge variant="outline" size="sm" className="font-mono">
           {auth.role}
         </Badge>

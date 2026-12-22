@@ -6,6 +6,8 @@ import {
   DEMO_FAILURE_DIAGNOSED_ID,
   DEMO_FAILURE_PATCHED_ID,
   DEMO_FAILURE_VERIFIED_ID,
+  DEMO_PREVIEW_USER_ID,
+  DEMO_TENANT_ID,
 } from "../apps/server/src/demo/ids.js";
 import {
   buildReceiverEnv,
@@ -57,6 +59,22 @@ describe("unified receiver runtime", () => {
     writeFileSync(
       join(webRoot, "demo", "index.html"),
       "<!DOCTYPE html><html><head><title>Kintsugi demo</title></head><body>Public demo Demo data</body></html>",
+    );
+    mkdirSync(join(webRoot, "failures"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "failures", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi failures</title></head><body>failure queue shell</body></html>",
+    );
+    const detailDir = join(webRoot, "app", "failures", "unknown");
+    mkdirSync(detailDir, { recursive: true });
+    writeFileSync(
+      join(detailDir, "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi failure detail</title></head><body>failure detail shell</body></html>",
+    );
+    mkdirSync(join(webRoot, "bench"), { recursive: true });
+    writeFileSync(
+      join(webRoot, "bench", "index.html"),
+      "<!DOCTYPE html><html><head><title>Kintsugi bench</title></head><body>WorkflowBench shell</body></html>",
     );
     const spawned = spawnReceiver(
       buildReceiverEnv({ port, pgPort, artifactsDir, webRoot }),
@@ -657,6 +675,113 @@ describe("unified receiver runtime", () => {
       expect(landing.status).toBe(200);
       expect(landing.headers.get("content-type") ?? "").toContain("text/html");
       expect(await landing.text()).toContain("runtime web shell");
+      const landingCookies = landing.headers.getSetCookie();
+      expect(landingCookies).toHaveLength(2);
+      expect(
+        landingCookies.some((value) =>
+          value.startsWith("kintsugi_demo_preview=1"),
+        ),
+      ).toBe(true);
+      expect(
+        landingCookies.some((value) =>
+          value.startsWith("kintsugi_session_hint=1"),
+        ),
+      ).toBe(true);
+      const previewCookie = landingCookies
+        .map((value) => value.split(";")[0])
+        .join("; ");
+
+      const benchShell = await fetch(`${base}/bench`);
+      expect(benchShell.status).toBe(200);
+      expect(benchShell.headers.get("set-cookie")).toBeNull();
+
+      for (const [path, expected] of [
+        ["/app", "authenticated app shell"],
+        ["/failures", "failure queue shell"],
+        ["/app/failures/abc", "failure detail shell"],
+      ] as const) {
+        const response = await fetch(`${base}${path}`, {
+          headers: { cookie: previewCookie },
+          redirect: "manual",
+        });
+        expect(response.status, path).toBe(200);
+        expect(response.headers.get("content-type") ?? "", path).toContain(
+          "text/html",
+        );
+        expect(await response.text(), path).toContain(expected);
+      }
+
+      const previewMe = await fetch(`${base}/api/auth/me`, {
+        headers: { cookie: previewCookie },
+      });
+      expect(previewMe.status).toBe(200);
+      expect(await previewMe.json()).toEqual({
+        tenant_id: DEMO_TENANT_ID,
+        user_id: DEMO_PREVIEW_USER_ID,
+        role: "member",
+        preview: true,
+      });
+
+      const previewFailures = await fetch(`${base}/api/failures`, {
+        headers: { cookie: previewCookie },
+      });
+      expect(previewFailures.status).toBe(200);
+      const previewFailureBody = (await previewFailures.json()) as {
+        failures: Array<{ id: string }>;
+      };
+      expect(previewFailureBody.failures).toHaveLength(3);
+      expect(previewFailureBody.failures.map((failure) => failure.id)).toEqual(
+        expect.arrayContaining([
+          DEMO_FAILURE_VERIFIED_ID,
+          DEMO_FAILURE_PATCHED_ID,
+          DEMO_FAILURE_DIAGNOSED_ID,
+        ]),
+      );
+
+      const previewDetail = await fetch(
+        `${base}/api/failures/${DEMO_FAILURE_VERIFIED_ID}`,
+        { headers: { cookie: previewCookie } },
+      );
+      expect(previewDetail.status).toBe(200);
+      const previewDetailBody = (await previewDetail.json()) as {
+        id: string;
+        diagnosis: unknown;
+        patches: unknown[];
+        replays: unknown[];
+      };
+      expect(previewDetailBody.id).toBe(DEMO_FAILURE_VERIFIED_ID);
+      expect(previewDetailBody.diagnosis).not.toBeNull();
+      expect(previewDetailBody.patches).toHaveLength(1);
+      expect(previewDetailBody.replays).toHaveLength(1);
+
+      const previewMutation = await fetch(`${base}/api/instances`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: previewCookie,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(previewMutation.status).toBe(403);
+      expect(await previewMutation.json()).toEqual({ error: "demo_read_only" });
+
+      const previewLogout = await fetch(`${base}/api/auth/logout`, {
+        method: "POST",
+        headers: { cookie: previewCookie },
+      });
+      expect(previewLogout.status).toBe(200);
+      expect(await previewLogout.json()).toEqual({ ok: true });
+      const logoutCookies = previewLogout.headers.getSetCookie();
+      for (const prefix of [
+        "kintsugi_demo_preview=;",
+        "kintsugi_session_hint=;",
+        "kintsugi_session=;",
+      ]) {
+        expect(
+          logoutCookies.some((value) => value.startsWith(prefix)),
+          prefix,
+        ).toBe(true);
+      }
 
       const dashboard = await fetch(`${base}/dashboard`);
       expect(dashboard.status).toBe(200);

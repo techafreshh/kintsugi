@@ -7,12 +7,15 @@ import {
   CONTENT_SECURITY_POLICY_HEADER,
 } from "../../packages/shared/src/security.js";
 import {
+  demoPreviewSetCookie,
+  hasDemoPreviewCookie,
   hasSessionCookie,
   hasSessionHintCookie,
   sessionHintSetCookie,
 } from "../../packages/shared/src/session.js";
 import {
   isAuthenticatedPagePath,
+  isDemoPreviewEntryPath,
   resolveFailureDetailShell,
 } from "../../packages/shared/src/static-routes.js";
 import { contentSecurityPolicyForHtml } from "./security-headers.js";
@@ -55,31 +58,50 @@ function requestIsSecure(url: string, forwardedProto: string | undefined): boole
 }
 
 export function registerWebShell(app: Hono, roots: readonly string[] = resolveWebRoots()): void {
-  // Authenticated app routes: no session and no readable hint means the
-  // visitor has never signed in, so redirect before serving any shell HTML.
-  // A session cookie alone gains the hint so the client can distinguish an
-  // expired session (401 -> inline alert) from a signed-out visitor.
+  // Authenticated app routes: without a session, readable hint, or read-only
+  // demo preview cookie the visitor has never signed in, so redirect before
+  // serving any shell HTML. A session or preview cookie alone gains the hint
+  // so the client can distinguish an expired session (401 -> inline alert)
+  // from a signed-out visitor. Anonymous HTML GETs to the public preview entry
+  // pages issue the demo preview and hint cookies (issue #374).
   app.use("*", async (c, next) => {
     const method = c.req.method.toUpperCase();
+    const cookie = c.req.header("cookie");
+    const secure = requestIsSecure(
+      c.req.url,
+      c.req.header("x-forwarded-proto"),
+    );
     if (
       (method === "GET" || method === "HEAD") &&
       isAuthenticatedPagePath(c.req.path)
     ) {
-      const cookie = c.req.header("cookie");
-      if (!hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
+      const hasCredentials =
+        hasSessionCookie(cookie) ||
+        hasSessionHintCookie(cookie) ||
+        hasDemoPreviewCookie(cookie);
+      if (!hasCredentials) {
         c.header("Cache-Control", "no-store");
         return c.redirect("/login", 302);
       }
-      if (hasSessionCookie(cookie) && !hasSessionHintCookie(cookie)) {
-        c.header(
-          "Set-Cookie",
-          sessionHintSetCookie(
-            requestIsSecure(c.req.url, c.req.header("x-forwarded-proto")),
-          ),
-        );
+      if (
+        (hasSessionCookie(cookie) || hasDemoPreviewCookie(cookie)) &&
+        !hasSessionHintCookie(cookie)
+      ) {
+        c.header("Set-Cookie", sessionHintSetCookie(secure));
       }
     }
+    const issuePreview =
+      method === "GET" &&
+      isDemoPreviewEntryPath(c.req.path) &&
+      !hasSessionCookie(cookie) &&
+      !hasSessionHintCookie(cookie) &&
+      !hasDemoPreviewCookie(cookie);
     await next();
+    if (!issuePreview) return;
+    const contentType = (c.res.headers.get("content-type") ?? "").toLowerCase();
+    if (c.res.status !== 200 || !contentType.includes("text/html")) return;
+    c.header("Set-Cookie", demoPreviewSetCookie(secure), { append: true });
+    c.header("Set-Cookie", sessionHintSetCookie(secure), { append: true });
   });
   // Dynamic failure detail paths map to the exported placeholder shell
   // (issue #105); resolve before the static loop so any single-segment id and

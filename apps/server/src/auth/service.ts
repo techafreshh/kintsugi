@@ -57,6 +57,8 @@ export interface AuthContext {
   tenantId: string;
   userId: string;
   role: Role;
+  /** True only for the anonymous read-only demo preview identity. */
+  preview?: boolean;
 }
 
 export interface LoginInput {

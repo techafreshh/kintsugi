@@ -16,6 +16,8 @@ import {
 import { createSessionGuard } from "./auth-middleware.js";
 import {
   clearSessionCookie,
+  demoPreviewClearSetCookie,
+  hasDemoPreviewCookie,
   isSecureRequest,
   readSessionToken,
   serializeSessionCookie,
@@ -50,11 +52,13 @@ function authResponse(context: AuthContext): {
   tenant_id: string;
   user_id: string;
   role: AuthContext["role"];
+  preview?: true;
 } {
   return {
     tenant_id: context.tenantId,
     user_id: context.userId,
     role: context.role,
+    ...(context.preview === true ? { preview: true as const } : {}),
   };
 }
 
@@ -123,19 +127,30 @@ export function registerAuthRoutes(
       }),
     );
     c.header("Set-Cookie", sessionHintSetCookie(secure), { append: true });
+    if (hasDemoPreviewCookie(c.req.header("cookie"))) {
+      c.header("Set-Cookie", demoPreviewClearSetCookie(secure), {
+        append: true,
+      });
+    }
     return c.json(authResponse(result.auth), 200);
   });
 
   app.get("/api/auth/me", (c) => c.json(authResponse(c.get("auth")), 200));
 
   app.post("/api/auth/logout", createLogoutRateLimitMiddleware(logoutRateLimiter), createSessionGuard(auth), async (c) => {
-    const token = readSessionToken(c.req.header("cookie"));
+    const cookie = c.req.header("cookie");
+    const token = readSessionToken(cookie);
     if (token !== null) {
       await auth.logout(token, c.get("auth").tenantId);
     }
     const secure = requestIsSecure(c.req.url, c.req.header("x-forwarded-proto"));
     c.header("Set-Cookie", clearSessionCookie({ secure }));
     c.header("Set-Cookie", sessionHintClearSetCookie(secure), { append: true });
+    if (hasDemoPreviewCookie(cookie)) {
+      c.header("Set-Cookie", demoPreviewClearSetCookie(secure), {
+        append: true,
+      });
+    }
     return c.json({ ok: true }, 200);
   });
 }

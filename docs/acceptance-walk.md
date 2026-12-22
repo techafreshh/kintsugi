@@ -100,6 +100,24 @@ creation (`POST /api/users`) are covered by
 [test/auth-live.test.ts](../test/auth-live.test.ts), and the embedded-runtime
 black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts).
 
+### Demo preview tour flow (issue #374)
+
+Anonymous `GET /` or `GET /demo` on either static host sets the HttpOnly
+`kintsugi_demo_preview` cookie plus the readable `kintsugi_session_hint`
+marker. Reusing that cookie jar on `GET /app`, `/failures`, and
+`/app/failures/abc` serves the authenticated shells (`200` HTML) instead of
+`302 /login`: `/api/auth/me` returns the fixed demo tenant/member identity
+with `preview: true`, `/api/failures` returns the three seeded demo failures,
+mutations answer `403 {"error":"demo_read_only"}`, and
+`POST /api/auth/logout` clears the preview, hint, and session cookies. Without
+those cookies the same pages still redirect `302 /login` with
+`Cache-Control: no-store`, and `/api/*` still returns
+`401 {"error":"unauthorized"}`. The flow is covered by
+[test/auth-preview.test.ts](../test/auth-preview.test.ts),
+[test/web-auth-shell.test.ts](../test/web-auth-shell.test.ts),
+[test/web-failure-detail-preview.test.ts](../test/web-failure-detail-preview.test.ts),
+and [test/runtime-unified.test.ts](../test/runtime-unified.test.ts).
+
 ### Manual compose path
 
 1. Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD` and a stable
@@ -131,7 +149,10 @@ black-box path in [test/runtime-unified.test.ts](../test/runtime-unified.test.ts
    `GET /api/demo/failures/:id`.
 6. Optionally seed the public demo workspace with `npm run demo:seed`, then
    open `/demo` (which fetches `/api/demo` via the web-origin proxy) or query
-   `/api/demo` directly to see the fixed demo failures.
+   `/api/demo` directly to see the fixed demo failures. Opening `/` or `/demo`
+   in a browser also sets the read-only demo preview cookie so `/app`,
+   `/failures`, and `/app/failures/<id>` render the seeded demo workspace for
+   the visual tour while mutations stay refused.
 
 ### Operator VPS smoke path
 

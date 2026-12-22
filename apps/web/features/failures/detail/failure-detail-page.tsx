@@ -3,8 +3,9 @@
 import { usePathname } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@/features/auth";
 import { ArtifactsCard } from "./artifacts-card";
-import { fetchFailureDetail } from "./client";
+import { fetchFailureDetailForViewer } from "./preview-fallback";
 import { FailureDetailHeader } from "./detail-header";
 import {
   FailureDetailErrorState,
@@ -39,6 +40,8 @@ type DetailLoadState =
  */
 export function FailureDetailPage(): React.ReactElement {
   const pathname = usePathname();
+  const { auth } = useAuth();
+  const preview = auth?.preview === true;
   const [failureId, setFailureId] = useState<string | null>(null);
   const [state, setState] = useState<DetailLoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
@@ -58,7 +61,7 @@ export function FailureDetailPage(): React.ReactElement {
     const requestId = requestRef.current + 1;
     requestRef.current = requestId;
     setState({ status: "loading" });
-    void fetchFailureDetail(failureId).then((result) => {
+    void fetchFailureDetailForViewer(failureId, preview).then((result) => {
       if (requestRef.current !== requestId) return;
       if (result.ok) {
         setState({ status: "ready", detail: result.detail });
@@ -73,7 +76,7 @@ export function FailureDetailPage(): React.ReactElement {
     return () => {
       if (requestRef.current === requestId) requestRef.current += 1;
     };
-  }, [failureId, reloadKey]);
+  }, [failureId, reloadKey, preview]);
 
   useEffect(() => {
     if (failureId === null || pollGeneration === 0) return;
@@ -86,7 +89,10 @@ export function FailureDetailPage(): React.ReactElement {
       if (cancelled) return;
       const requestId = requestRef.current + 1;
       requestRef.current = requestId;
-      const result = await fetchFailureDetail(currentFailureId);
+      const result = await fetchFailureDetailForViewer(
+        currentFailureId,
+        preview,
+      );
       if (cancelled || requestRef.current !== requestId) return;
       if (result.ok) {
         setState({ status: "ready", detail: result.detail });
@@ -119,7 +125,7 @@ export function FailureDetailPage(): React.ReactElement {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [failureId, pollGeneration]);
+  }, [failureId, pollGeneration, preview]);
 
   const handleRetry = useCallback((): void => {
     setReloadKey((value) => value + 1);

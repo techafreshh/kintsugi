@@ -5,6 +5,7 @@ export interface AuthContext {
   tenant_id: string;
   user_id: string;
   role: string;
+  preview?: boolean;
 }
 
 export type AuthStatus =

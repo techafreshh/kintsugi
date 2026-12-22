@@ -29,6 +29,7 @@ function parseAuthContext(value: unknown): AuthContext | null {
     tenant_id: record.tenant_id,
     user_id: record.user_id,
     role: record.role,
+    ...(record.preview === true ? { preview: true } : {}),
   };
 }
 
