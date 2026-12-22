@@ -19,6 +19,7 @@ import {
   serializeFailureDetail,
   serializePatch,
 } from "./failures.js";
+import { readJsonObjectBody } from "./json-body.js";
 
 function requireAuth(c: Context<AppEnv>): AuthContext | null {
   const auth = c.get("auth") as AuthContext | undefined;
@@ -46,25 +47,6 @@ function extractPlanBody(value: Record<string, unknown>): OptionalBody {
     return { ok: true, supplied: true, ops: plan };
   }
   return { ok: true, supplied: false };
-}
-
-async function readOptionalJsonBody(c: Context<AppEnv>): Promise<OptionalBody> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") return { ok: true, supplied: false };
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return { ok: false };
-    }
-    return extractPlanBody(parsed as Record<string, unknown>);
-  } catch {
-    return { ok: false };
-  }
 }
 
 function readyResult(outcome: Extract<PatchPlanServiceOutcome, { status: "patch_ready" }>): unknown {
@@ -115,15 +97,18 @@ export function registerPatchRoutes(
     if (failureId === undefined || !isFailureId(failureId)) {
       return c.json({ error: "not_found" }, 404);
     }
-    const body = await readOptionalJsonBody(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
     const input: PatchPlanServiceInput = {
       tenantId: auth.tenantId,
       failureId,
     };
     if (body.supplied) {
-      if (body.ops !== undefined) input.ops = body.ops;
-      if (body.plan !== undefined) input.plan = body.plan;
+      const extracted = extractPlanBody(body.value);
+      if (extracted.ok && extracted.supplied) {
+        if (extracted.ops !== undefined) input.ops = extracted.ops;
+        if (extracted.plan !== undefined) input.plan = extracted.plan;
+      }
     }
     const outcome = await patchPlanning.plan(input);
     if (outcome.status === "not_found") {

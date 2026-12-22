@@ -8,46 +8,13 @@ import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
 import { isFailureId } from "../failures/index.js";
 import type { ReplayRecord, ReplayService } from "../replay/index.js";
+import { readJsonObjectBody } from "./json-body.js";
 import { serializeReplay } from "./replay-view.js";
 import type { AppEnv } from "./types.js";
-
-type BodyRead =
-  | { ok: true; supplied: false; value: Record<string, unknown> }
-  | { ok: true; supplied: true; value: Record<string, unknown> }
-  | { ok: false };
 
 function requireAuth(c: Context<AppEnv>): AuthContext | null {
   const auth = c.get("auth") as AuthContext | undefined;
   return auth === undefined || auth === null ? null : auth;
-}
-
-async function readOptionalJsonObject(c: Context<AppEnv>): Promise<BodyRead> {
-  let text: string;
-  try {
-    text = await c.req.text();
-  } catch {
-    return { ok: false };
-  }
-  if (text.trim() === "") {
-    return { ok: true, supplied: false, value: {} };
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      Array.isArray(parsed)
-    ) {
-      return { ok: false };
-    }
-    return {
-      ok: true,
-      supplied: true,
-      value: parsed as Record<string, unknown>,
-    };
-  } catch {
-    return { ok: false };
-  }
 }
 
 function reportEnvelope(replay: ReplayRecord): Record<string, unknown> {
@@ -71,7 +38,7 @@ export function registerReplayRoutes(
     if (patchId === undefined || !isFailureId(patchId)) {
       return c.json({ error: "not_found" }, 404);
     }
-    const body = await readOptionalJsonObject(c);
+    const body = await readJsonObjectBody(c);
     if (!body.ok) return c.json({ error: "invalid_request" }, 400);
 
     if (
