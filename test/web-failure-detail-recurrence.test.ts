@@ -98,6 +98,40 @@ describe("parseRecurrence and failure detail recurrence", () => {
     });
   });
 
+  it("prefers live prior_failure summary over the stale proposal snapshot", () => {
+    const parsed = parseRecurrence({
+      id: FAILURE_ID,
+      prior_failure_id: PRIOR_ID,
+      rollback_proposed: true,
+      rollback_proposal: {
+        status: "proposed",
+        action: "rollback",
+        prior_failure_id: PRIOR_ID,
+        prior_failure_status: "patched",
+        patch_id: PATCH_ID,
+        prior_patch_status: "published",
+        fingerprint: FINGERPRINT,
+        proposed_at: "2026-05-01T12:00:00.000Z",
+      },
+      prior_failure: {
+        id: PRIOR_ID,
+        status: "verified",
+        patch_id: PATCH_ID,
+        patch_status: "rolled_back",
+        fingerprint: FINGERPRINT,
+      },
+    });
+    expect(parsed?.priorFailure).toEqual({
+      id: PRIOR_ID,
+      status: "verified",
+      patchId: PATCH_ID,
+      patchStatus: "rolled_back",
+      fingerprint: FINGERPRINT,
+    });
+    expect(parsed?.rollbackProposal?.priorFailureStatus).toBe("patched");
+    expect(parsed?.rollbackProposal?.priorPatchStatus).toBe("published");
+  });
+
   it("accepts camelCase nested recurrence objects and synthesizes a proposal flag", () => {
     const parsed = parseRecurrence({
       id: FAILURE_ID,
@@ -197,6 +231,9 @@ describe("failure detail recurrence UI wiring", () => {
     expect(card).toContain("Prior failure");
     expect(card).toContain("Fingerprint");
     expect(card).toContain("Target patch");
+    expect(card).toContain("priorFailure");
+    expect(card).toContain("priorPatchStatus");
+    expect(card).toContain("priorFailureStatus");
     expect(card).toContain("approvalsPath");
     expect(card).toContain("formatTimestamp");
     expect(card).not.toContain("fetch(");
@@ -210,6 +247,7 @@ describe("failure detail recurrence UI wiring", () => {
     expect(index).toContain("RecurrenceCard");
     expect(index).toContain("FailureDetailRecurrence");
     expect(index).toContain("FailureDetailRollbackProposal");
+    expect(index).toContain("FailureDetailPriorFailure");
   });
 
   it("renders compact recurrence and rollback badges in the failures table", () => {

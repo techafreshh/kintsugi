@@ -64,6 +64,7 @@ export type {
   FailureDetailEvidence,
   FailureDetailPatch,
   FailureDetailPatchOp,
+  FailureDetailPriorFailure,
   FailureDetailRecurrence,
   FailureDetailReplay,
   FailureDetailRollbackProposal,
