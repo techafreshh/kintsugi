@@ -75,8 +75,10 @@ export function createLoginRateLimitMiddleware(
       body = undefined;
     }
     const input = parseLoginBody(body);
-    const account = input?.email.toLowerCase();
-    const attempt: LoginAttempt = { ip, account };
+    if (input === null) {
+      return c.json({ error: "invalid_request" }, 400);
+    }
+    const attempt: LoginAttempt = { ip, account: input.email.toLowerCase() };
     const decision = rateLimiter.consume(attempt);
     if (!decision.allowed) {
       return rateLimited(c, decision);
@@ -106,10 +108,6 @@ export function registerAuthRoutes(
 ): void {
   app.post("/api/auth/login", createLoginRateLimitMiddleware(rateLimiter), async (c) => {
     const { attempt, input } = c.get("loginRateLimit");
-    if (input === null) {
-      return c.json({ error: "invalid_request" }, 400);
-    }
-
     const result = await auth.login(input);
     if (result === null) {
       rateLimiter.recordFailure(attempt);

@@ -96,6 +96,19 @@ function postLogin(
   );
 }
 
+function postLoginRaw(
+  app: ReturnType<typeof createApp>,
+  body: string,
+): Promise<Response> {
+  return Promise.resolve(
+    app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    }),
+  );
+}
+
 function postLogout(
   app: ReturnType<typeof createApp>,
   headers: Record<string, string> = {},
@@ -376,7 +389,7 @@ describe("login rate limiting over HTTP", () => {
     expect(auth.loginInputs).toHaveLength(10);
   });
 
-  it("counts malformed login bodies toward the per-IP budget", async () => {
+  it("rejects malformed login bodies with 400 without consuming the per-IP budget", async () => {
     const clock = makeClock();
     const auth = new FakeAuthService();
     const app = createApp({
@@ -384,21 +397,46 @@ describe("login rate limiting over HTTP", () => {
       loginRateLimiter: createLoginRateLimiter({ now: clock.now }),
     });
 
-    for (let i = 0; i < 10; i += 1) {
-      const res = await postLogin(app, {});
+    const malformedBodies: unknown[] = [
+      {},
+      [],
+      null,
+      { email: "", password: PASSWORD },
+      { email: EMAIL, password: "" },
+      { email: 42, password: PASSWORD },
+      { email: EMAIL, password: 42 },
+      { email: EMAIL, password: PASSWORD, tenant_slug: 42 },
+    ];
+    for (let i = 0; i < 12; i += 1) {
+      const res = await postLogin(app, malformedBodies[i % malformedBodies.length]);
       expect(res.status).toBe(400);
+      expect(res.headers.get("set-cookie")).toBeNull();
       expect(await res.json()).toEqual({ error: "invalid_request" });
     }
+    const malformedJson = await postLoginRaw(app, "{not-json");
+    expect(malformedJson.status).toBe(400);
+    expect(malformedJson.headers.get("set-cookie")).toBeNull();
+    expect(await malformedJson.json()).toEqual({ error: "invalid_request" });
     expect(auth.loginInputs).toHaveLength(0);
 
-    const blocked = await postLogin(app, { email: EMAIL, password: PASSWORD });
+    for (let i = 0; i < 10; i += 1) {
+      const res = await postLogin(app, {
+        email: `user-${i}@example.test`,
+        password: WRONG_PASSWORD,
+      });
+      expect(res.status).toBe(401);
+    }
+    const blocked = await postLogin(app, {
+      email: "user-11@example.test",
+      password: WRONG_PASSWORD,
+    });
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get("set-cookie")).toBeNull();
     expect(await blocked.json()).toEqual({ error: "rate_limited" });
-    expect(auth.loginInputs).toHaveLength(0);
+    expect(auth.loginInputs).toHaveLength(10);
   });
 
-  it("throttles before body validation and returns 429 for a blocked malformed body", async () => {
+  it("keeps returning 400 for malformed bodies without spending a single IP attempt", async () => {
     const clock = makeClock();
     const auth = new FakeAuthService();
     const app = createApp({
@@ -406,15 +444,48 @@ describe("login rate limiting over HTTP", () => {
       loginRateLimiter: createLoginRateLimiter({ now: clock.now, maxIpAttempts: 1 }),
     });
 
-    const first = await postLogin(app, {});
-    expect(first.status).toBe(400);
-
-    const blocked = await postLogin(app, {});
-    expect(blocked.status).toBe(429);
-    expect(blocked.headers.get("retry-after")).toBe("900");
-    expect(blocked.headers.get("set-cookie")).toBeNull();
-    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+    for (let i = 0; i < 3; i += 1) {
+      const malformed = await postLogin(app, {});
+      expect(malformed.status).toBe(400);
+      expect(malformed.headers.get("set-cookie")).toBeNull();
+      expect(await malformed.json()).toEqual({ error: "invalid_request" });
+    }
     expect(auth.loginInputs).toHaveLength(0);
+
+    const allowed = await postLogin(app, { email: EMAIL, password: PASSWORD });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("set-cookie")).toContain(`kintsugi_session=${SESSION_TOKEN}`);
+    expect(auth.loginInputs).toHaveLength(1);
+  });
+
+  it("returns 400 for malformed bodies even after the IP budget is exhausted", async () => {
+    const clock = makeClock();
+    const auth = new FakeAuthService();
+    const app = createApp({
+      auth,
+      loginRateLimiter: createLoginRateLimiter({ now: clock.now, maxIpAttempts: 1 }),
+    });
+
+    const exhausted = await postLogin(app, {
+      email: "user@example.test",
+      password: WRONG_PASSWORD,
+    });
+    expect(exhausted.status).toBe(401);
+
+    const blocked = await postLogin(app, { email: EMAIL, password: PASSWORD });
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({ error: "rate_limited" });
+
+    const malformed = await postLogin(app, {});
+    expect(malformed.status).toBe(400);
+    expect(malformed.headers.get("set-cookie")).toBeNull();
+    expect(malformed.headers.get("retry-after")).toBeNull();
+    expect(await malformed.json()).toEqual({ error: "invalid_request" });
+
+    const stillBlocked = await postLogin(app, { email: EMAIL, password: PASSWORD });
+    expect(stillBlocked.status).toBe(429);
+    expect(await stillBlocked.json()).toEqual({ error: "rate_limited" });
+    expect(auth.loginInputs).toHaveLength(1);
   });
 
   it("installs the default limiter when no limiter is injected", async () => {
