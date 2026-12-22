@@ -219,11 +219,17 @@ async function loadArtifacts(
   return { loadPayloadDocument, execution, workflow, timeline };
 }
 
-function normalizeAcceptedResult(result: RuleDiagnosisResult): RuleDiagnosisResult {
+function normalizeAcceptedResult(result: RuleDiagnosisResult, fallback: RuleDiagnosisResult): RuleDiagnosisResult {
   const failureClass = result.failure_class ?? result.failureClass ?? null;
   const rootCause = result.root_cause ?? result.rootCause ?? null;
   const ruleHits = result.rule_hits ?? result.ruleHits ?? [];
   const evidence = result.evidence ?? result.evidencePointers ?? [];
+  const affectedNodes =
+    result.affected_nodes ?? result.affectedNodes ??
+    fallback.affected_nodes ?? fallback.affectedNodes ?? [];
+  const recommendedFix =
+    result.recommended_fix ?? result.recommendedFix ??
+    fallback.recommended_fix ?? fallback.recommendedFix ?? null;
   return {
     ...result,
     failure_class: failureClass,
@@ -231,10 +237,14 @@ function normalizeAcceptedResult(result: RuleDiagnosisResult): RuleDiagnosisResu
     rule_hits: ruleHits,
     evidence,
     conclusive: true,
+    affected_nodes: affectedNodes,
+    recommended_fix: recommendedFix,
     failureClass,
     rootCause,
     ruleHits,
     evidencePointers: evidence,
+    affectedNodes,
+    recommendedFix,
   };
 }
 
@@ -309,6 +319,8 @@ export function createDiagnosisService(
         tenantId: input.tenantId,
         failureId: input.failureId,
         result,
+        affectedNodes: result.affected_nodes ?? result.affectedNodes ?? [],
+        recommendedFix: result.recommended_fix ?? result.recommendedFix ?? null,
       };
 
       if (!result.conclusive && advisor !== undefined) {
@@ -338,15 +350,15 @@ export function createDiagnosisService(
           };
         }
         if (advice.status === "accepted") {
-          const acceptedResult = normalizeAcceptedResult(advice.result);
+          const acceptedResult = normalizeAcceptedResult(advice.result, result);
           persistenceInput = {
             tenantId: input.tenantId,
             failureId: input.failureId,
             result: acceptedResult,
             model: advice.model ?? null,
             mode: advice.mode ?? null,
-            affectedNodes: advice.affectedNodes ?? [],
-            recommendedFix: advice.recommendedFix ?? null,
+            affectedNodes: advice.affectedNodes ?? acceptedResult.affectedNodes ?? [],
+            recommendedFix: advice.recommendedFix ?? acceptedResult.recommendedFix ?? null,
             complex: advice.complex ?? false,
           };
         }

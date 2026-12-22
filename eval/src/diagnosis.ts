@@ -62,8 +62,16 @@ function diagnosisView(
   const rootCause = result.root_cause ?? result.rootCause ?? null;
   const ruleHits = result.rule_hits ?? result.ruleHits ?? [];
   const evidence = result.evidence ?? result.evidencePointers ?? [];
-  const affectedNodes = accepted?.affectedNodes ?? [];
-  const recommendedFix = accepted?.recommendedFix ?? null;
+  const affectedNodes =
+    accepted?.affectedNodes ??
+    result.affected_nodes ??
+    result.affectedNodes ??
+    [];
+  const recommendedFix =
+    accepted?.recommendedFix ??
+    result.recommended_fix ??
+    result.recommendedFix ??
+    null;
   return {
     failureClass,
     failure_class: failureClass,

@@ -163,6 +163,14 @@ describe("deterministic diagnosis service", () => {
     expect(result.confidence).toBeGreaterThanOrEqual(0.7);
     expect(result.evidence.length).toBeGreaterThan(0);
     expect(result.conclusive).toBe(true);
+    expect(result.affected_nodes).toEqual(["Map"]);
+    expect(result.affectedNodes).toEqual(["Map"]);
+    expect(result.recommended_fix).toEqual(expect.stringMatching(/credential|token|API key/i));
+    expect(result.recommendedFix).toBe(result.recommended_fix);
+    expect(repository.recorded[0]).toMatchObject({
+      affectedNodes: ["Map"],
+      recommendedFix: result.recommended_fix,
+    });
   });
 
   it("scrubs secret values from deterministic evidence before persistence and return", async () => {
@@ -230,6 +238,11 @@ describe("deterministic diagnosis service", () => {
     expect(record.status).toBe("diagnosed");
     expect(repository.diagnoses[0]?.result.failure_class).toBe("rate_limit");
     expect(repository.diagnoses[0]?.result.rule_hits).toContain("http_429");
+    expect(repository.diagnoses[0]?.result.affected_nodes).toEqual(["Map"]);
+    expect(repository.recorded[0]).toMatchObject({
+      affectedNodes: ["Map"],
+      recommendedFix: expect.stringMatching(/retry|backoff/i),
+    });
     expect(artifacts.reads).toEqual(["tenant/a/payload"]);
   });
 
@@ -270,6 +283,12 @@ describe("deterministic diagnosis service", () => {
       confidence: 0,
       rule_hits: [],
       conclusive: false,
+      affected_nodes: [],
+      recommended_fix: null,
+    });
+    expect(repository.recorded[0]).toMatchObject({
+      affectedNodes: [],
+      recommendedFix: null,
     });
     expect(repository.audits).toHaveLength(0);
   });

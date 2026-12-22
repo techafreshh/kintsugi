@@ -130,6 +130,16 @@ export function createDiagnosisRepository(
         }
 
         const result = input.result;
+        const affectedNodes =
+          input.affectedNodes ??
+          result.affected_nodes ??
+          result.affectedNodes ??
+          [];
+        const recommendedFix =
+          input.recommendedFix ??
+          result.recommended_fix ??
+          result.recommendedFix ??
+          null;
         const inserted = await client.query(
           `INSERT INTO diagnoses (
              tenant_id, failure_id, failure_class, summary, root_cause,
@@ -151,8 +161,8 @@ export function createDiagnosisRepository(
             JSON.stringify(result.evidence),
             input.model ?? null,
             input.mode ?? null,
-            JSON.stringify(input.affectedNodes ?? []),
-            input.recommendedFix ?? null,
+            JSON.stringify(affectedNodes),
+            recommendedFix,
             input.complex ?? false,
           ],
         );

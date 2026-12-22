@@ -33,6 +33,8 @@ interface FailureDiagnosisBody {
   root_cause: string | null;
   confidence: number | null;
   rule_hits: string[];
+  affected_nodes: string[];
+  recommended_fix: string | null;
   evidence: Array<{
     kind: string;
     node: string | null;
@@ -352,6 +354,10 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     );
     expect(patched.diagnosis?.rule_hits).toContain("http_429");
     expect(patched.diagnosis?.root_cause).toContain("429");
+    expect(patched.diagnosis?.affected_nodes).toContain(EXPECTED_PATCH_TARGET);
+    expect(patched.diagnosis?.recommended_fix).toEqual(
+      expect.stringMatching(/retry|backoff/i),
+    );
     expect(patched.diagnosis?.evidence.length ?? 0).toBeGreaterThan(0);
     expect(patched.patches).toHaveLength(1);
     const patch = patched.patches[0]!;
@@ -703,6 +709,20 @@ test("onboarding → capture → replay → approve → verified", async ({ page
     ).toBeVisible();
     await expect(
       diagnosisCard.getByText(/HTTP 429/).first(),
+    ).toBeVisible();
+    await expect(
+      diagnosisCard.getByRole("heading", { name: "Recommended fix", exact: true }),
+    ).toBeVisible();
+    await expect(
+      diagnosisCard.getByText(/retry with backoff/i).first(),
+    ).toBeVisible();
+    await expect(
+      diagnosisCard.getByText("Affected nodes", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      diagnosisCard
+        .locator('dt:has-text("Affected nodes") + dd')
+        .getByText(EXPECTED_PATCH_TARGET, { exact: true }),
     ).toBeVisible();
 
     const patchCard = main
