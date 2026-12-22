@@ -8,6 +8,11 @@ import type {
   CaptureClaimInput,
   CaptureRepository,
 } from "../capture/webhook.js";
+import {
+  computeFailureFingerprint,
+  extractLastNodeName,
+  resolveErrorClass,
+} from "../failures/fingerprint.js";
 import type {
   CaptureCompletionInput,
   CaptureFailureRecord,
@@ -120,15 +125,20 @@ export function createCaptureRepository(
   return {
     async claim(input: CaptureClaimInput): Promise<CaptureClaim> {
       const payload = serializePayload(input.payload);
+      const fingerprint = computeFailureFingerprint({
+        workflowId: input.workflowId,
+        lastNode: extractLastNodeName(null, input.payload),
+        errorClass: resolveErrorClass(null, input.payload, input.errorMessage),
+      });
       return tenantScope(pool, input.tenantId).run(async (client) => {
         // No application-level tenant predicate: RLS is the isolation authority.
         const inserted = await client.query(
           `INSERT INTO failures (
              id, tenant_id, instance_id, workflow_id, status, payload,
-             execution_id, artifact_key, error_message
+             execution_id, artifact_key, error_message, fingerprint
            ) VALUES (
              $1, $2, $3, $4, 'new', $5::jsonb,
-             $6, $7, $8
+             $6, $7, $8, $9
            )
            ON CONFLICT (instance_id, execution_id)
              WHERE instance_id IS NOT NULL AND execution_id IS NOT NULL
@@ -143,6 +153,7 @@ export function createCaptureRepository(
             input.executionId,
             input.artifactKey,
             input.errorMessage,
+            fingerprint,
           ],
         );
         const created = inserted.rows[0];

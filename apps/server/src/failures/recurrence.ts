@@ -83,9 +83,10 @@ export function fingerprintForFailure(failure: RecurrenceFailure): string {
   });
 }
 
-type TimedFailure = Pick<RecurrenceFailure, "id" | "createdAt">;
+export type TimedFailure = Pick<RecurrenceFailure, "id" | "createdAt">;
 
-function compareTimestamps(
+/** Orders failures chronologically by parsed timestamp, then id. */
+export function compareTimestamps(
   left: TimedFailure,
   right: TimedFailure,
 ): number {
