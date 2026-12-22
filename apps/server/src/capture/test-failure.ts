@@ -44,7 +44,11 @@ export type TestFailureResult =
   | { status: "inactive" };
 
 export interface TestFailureService {
-  create(tenantId: string, instanceId: string): Promise<TestFailureResult>;
+  create(
+    tenantId: string,
+    instanceId: string,
+    actor?: string | null,
+  ): Promise<TestFailureResult>;
 }
 
 export function createTestFailureService(
@@ -64,6 +68,7 @@ export function createTestFailureService(
     async create(
       tenantId: string,
       instanceId: string,
+      actor?: string | null,
     ): Promise<TestFailureResult> {
       const instance = await resolveInstance(tenantId, instanceId);
       if (instance === null || instance.tenantId !== tenantId) {
@@ -71,6 +76,8 @@ export function createTestFailureService(
       }
       if (instance.status !== "active") return { status: "inactive" };
 
+      const auditActor =
+        typeof actor === "string" && actor.trim() !== "" ? actor.trim() : "api";
       const executionId = `${TEST_FAILURE_EXECUTION_PREFIX}${generateId()}`;
       const payload = buildTestFailurePayload(executionId, now());
       const intake = await intakeCapture(
@@ -89,6 +96,17 @@ export function createTestFailureService(
           workflowId: TEST_FAILURE_WORKFLOW_ID,
           errorMessage: TEST_FAILURE_MESSAGE,
           generateId,
+          audit: {
+            actor: auditActor,
+            action: "test_failure_created",
+            payload: {
+              synthetic: true,
+              action: "create_test_failure",
+              event: "test_failure_created",
+              stage: "capture",
+              actor: auditActor,
+            },
+          },
         },
       );
       return {

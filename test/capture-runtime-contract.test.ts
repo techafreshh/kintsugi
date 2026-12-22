@@ -73,6 +73,18 @@ interface FailureList {
   failures: Array<{ id: string }>;
 }
 
+interface AuditEvent {
+  action: string;
+  actor: string | null;
+  target: string | null;
+  payload: Record<string, unknown>;
+}
+
+interface AuditList {
+  events: AuditEvent[];
+  audit_events: AuditEvent[];
+}
+
 describe("signed capture intake and synthetic test failure on the unified runtime", () => {
   it("issues hook credentials, enforces capture errors/idempotency, and runs capture through the worker", async () => {
     const port = await freePort();
@@ -257,6 +269,45 @@ describe("signed capture intake and synthetic test failure on the unified runtim
       expect(testAck.created).toBe(true);
       expect(testAck.failure_id).not.toBe("");
       expect(testAck.failure_id).not.toBe(firstAck.failure_id);
+
+      const auditResponse = await fetch(`${base}/api/audit`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(auditResponse.status).toBe(200);
+      const auditList = await readJson<AuditList>(auditResponse);
+      expect(auditList.events).toEqual(auditList.audit_events);
+      const instanceCreatedEvent = auditList.events.find(
+        (event) =>
+          event.action === "instance_created" && event.target === created.id,
+      );
+      expect(instanceCreatedEvent).toMatchObject({
+        action: "instance_created",
+        target: created.id,
+        payload: { instance_id: created.id },
+      });
+      const testFailureEvent = auditList.events.find(
+        (event) =>
+          event.action === "test_failure_created" &&
+          event.payload.failure_id === testAck.failure_id,
+      );
+      expect(testFailureEvent).toMatchObject({
+        action: "test_failure_created",
+        target: testAck.failure_id,
+        payload: {
+          failure_id: testAck.failure_id,
+          instance_id: created.id,
+          synthetic: true,
+          action: "create_test_failure",
+          event: "test_failure_created",
+          stage: "capture",
+        },
+      });
+      expect(testFailureEvent?.actor).not.toBeNull();
+      const verifyResponse = await fetch(`${base}/api/audit/verify`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(verifyResponse.status).toBe(200);
+      expect(await verifyResponse.text()).toBe('{"valid":true}');
 
       const testFailureDetail = await fetch(
         `${base}/api/failures/${testAck.failure_id}`,

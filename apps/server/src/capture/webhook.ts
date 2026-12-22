@@ -42,6 +42,12 @@ export interface CaptureInput {
   clientIp?: string | null;
 }
 
+export interface CaptureClaimAudit {
+  actor: string | null;
+  action: string;
+  payload: Record<string, unknown>;
+}
+
 export interface CaptureClaimInput {
   failureId: string;
   tenantId: string;
@@ -51,6 +57,7 @@ export interface CaptureClaimInput {
   payload: Record<string, unknown>;
   workflowId: string | null;
   errorMessage: string | null;
+  audit?: CaptureClaimAudit;
 }
 
 export interface CaptureClaim {

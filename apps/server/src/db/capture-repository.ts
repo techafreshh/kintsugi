@@ -147,7 +147,16 @@ export function createCaptureRepository(
         );
         const created = inserted.rows[0];
         if (created !== undefined) {
-          return { created: true, failureId: String(created.id) };
+          const failureId = String(created.id);
+          if (input.audit !== undefined) {
+            await appendAuditEvent(client, {
+              tenantId: input.tenantId,
+              actor: input.audit.actor,
+              action: input.audit.action,
+              payload: input.audit.payload,
+            });
+          }
+          return { created: true, failureId };
         }
         const existing = await client.query(
           `SELECT id

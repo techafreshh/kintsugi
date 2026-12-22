@@ -658,6 +658,46 @@ describe("unified receiver runtime", () => {
       expect(disconnectedWorkflow.status).toBe(404);
       expect(await disconnectedWorkflow.json()).toEqual({ error: "not_found" });
 
+      const instanceAuditResponse = await fetch(`${base}/api/audit`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(instanceAuditResponse.status).toBe(200);
+      const instanceAuditBody = (await instanceAuditResponse.json()) as {
+        events: Array<{
+          action: string;
+          actor: string | null;
+          target: string | null;
+          payload: Record<string, unknown>;
+        }>;
+      };
+      const instanceAuditActions = instanceAuditBody.events
+        .filter((event) => event.target === created.id)
+        .map((event) => event.action);
+      expect(instanceAuditActions).toEqual(
+        expect.arrayContaining([
+          "instance_created",
+          "instance_key_rotated",
+          "instance_disconnected",
+        ]),
+      );
+      const disconnectedAudit = instanceAuditBody.events.find(
+        (event) =>
+          event.action === "instance_disconnected" &&
+          event.target === created.id,
+      );
+      expect(disconnectedAudit?.payload).toMatchObject({
+        instance_id: created.id,
+        from: "active",
+        to: "disconnected",
+        event: "instance_disconnected",
+      });
+      expect(disconnectedAudit?.actor).not.toBeNull();
+      const instanceAuditVerify = await fetch(`${base}/api/audit/verify`, {
+        headers: { cookie: sessionCookie },
+      });
+      expect(instanceAuditVerify.status).toBe(200);
+      expect(await instanceAuditVerify.text()).toBe('{"valid":true}');
+
       const instancesShell = await fetch(`${base}/instances`, {
         headers: { cookie: sessionCookie },
       });

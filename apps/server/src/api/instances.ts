@@ -238,12 +238,15 @@ export function registerInstanceRoutes(
     ) {
       return c.json({ error: "invalid_request" }, 400);
     }
-    const result = await instances.create({
-      tenantId: auth.tenantId,
-      label,
-      baseUrl,
-      apiKey,
-    });
+    const result = await instances.create(
+      {
+        tenantId: auth.tenantId,
+        label,
+        baseUrl,
+        apiKey,
+      },
+      auth.userId,
+    );
     return c.json(
       {
         ...serializeInstance(result.instance),
@@ -296,7 +299,12 @@ export function registerInstanceRoutes(
     if (!apiKey.ok) return c.json({ error: "invalid_request" }, 400);
     const input: RotateKeyInput =
       apiKey.value === null ? {} : { apiKey: apiKey.value };
-    const result = await instances.rotateKey(auth.tenantId, id, input);
+    const result = await instances.rotateKey(
+      auth.tenantId,
+      id,
+      input,
+      auth.userId,
+    );
     if (result === null) return c.json({ error: "not_found" }, 404);
     return c.json(
       {
@@ -314,7 +322,7 @@ export function registerInstanceRoutes(
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
     if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
-    const record = await instances.disconnect(auth.tenantId, id);
+    const record = await instances.disconnect(auth.tenantId, id, auth.userId);
     if (record === null) return c.json({ error: "not_found" }, 404);
     return c.json({ ok: true, id: record.id, status: record.status }, 200);
   });
@@ -324,7 +332,7 @@ export function registerInstanceRoutes(
     if (auth === null) return c.json({ error: "unauthorized" }, 401);
     const id = c.req.param("id");
     if (!isInstanceId(id)) return c.json({ error: "not_found" }, 404);
-    const result = await testFailure.create(auth.tenantId, id);
+    const result = await testFailure.create(auth.tenantId, id, auth.userId);
     if (result.status === "not_found") {
       return c.json({ error: "not_found" }, 404);
     }
