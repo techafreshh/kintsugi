@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { freePort } from "./support/spawned-runtime.js";
 import {
   isPublicNavActive,
   PUBLIC_NAV_ITEMS,
@@ -32,21 +32,6 @@ afterEach(() => {
   }
   while (children.length > 0) children.pop()?.kill("SIGKILL");
 });
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close(() => reject(new Error("no tcp address")));
-        return;
-      }
-      probe.close(() => resolve(address.port));
-    });
-  });
-}
 
 function waitForListen(child: ChildProcess, needle: string): Promise<void> {
   return new Promise((resolve, reject) => {

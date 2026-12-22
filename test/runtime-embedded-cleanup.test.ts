@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { freePort, sleep, withTimeout } from "./support/spawned-runtime.js";
 
 /**
  * Embedded Postgres non-signal exit cleanup (issue #353): uncaught exceptions,
@@ -37,27 +38,6 @@ process.stdin.once("data", (chunk) => {
   if (mode === "exit") process.exit(17);
 });
 `;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, rejectPort) => {
-    const server = createServer();
-    server.once("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (address === null || typeof address === "string") {
-        server.close();
-        rejectPort(new Error("no tcp address"));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => (error ? rejectPort(error) : resolvePort(port)));
-    });
-  });
-}
 
 function canBind(port: number): Promise<boolean> {
   return new Promise((resolveBind) => {
@@ -94,22 +74,6 @@ async function waitUntil(
     await sleep(100);
   }
   throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`);
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolveResult, rejectResult) => {
-    const timer = setTimeout(() => rejectResult(new Error(message)), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolveResult(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        rejectResult(error);
-      },
-    );
-  });
 }
 
 interface SpawnedRuntime {
@@ -204,7 +168,7 @@ async function waitForReady(
   throw new Error(`timed out waiting for embedded Postgres readiness:\n${runtime.logs()}`);
 }
 
-async function killIfRunning(runtime: SpawnedRuntime): Promise<void> {
+async function killRuntimeAbruptly(runtime: SpawnedRuntime): Promise<void> {
   if (runtime.child.exitCode === null && runtime.child.signalCode === null) {
     runtime.child.kill("SIGKILL");
     await runtime.exited.catch(() => undefined);
@@ -231,7 +195,7 @@ function killOrphanPostmasters(tempRoot: string): void {
 }
 
 async function cleanup(runtime: SpawnedRuntime | null, tempRoot: string): Promise<void> {
-  if (runtime !== null) await killIfRunning(runtime);
+  if (runtime !== null) await killRuntimeAbruptly(runtime);
   killOrphanPostmasters(tempRoot);
   rmSync(tempRoot, { recursive: true, force: true });
 }
