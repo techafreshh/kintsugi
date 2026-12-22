@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startFakeN8n } from "../apps/server/test/reliability/support/fake-n8n.js";
+import { isoWeekFor } from "../apps/server/src/reports/index.js";
 import {
   buildReceiverEnv,
   freePort,
@@ -15,7 +16,9 @@ import {
  * Issue #348 black-box contract: the shipped unified receiver serves
  * tenant-scoped weekly reliability JSON/CSV (authenticated, empty and
  * populated shapes, cross-tenant isolation) and guards the `/reports` shell
- * behind the session/hint cookie contract.
+ * behind the session/hint cookie contract. Issue #382 keeps week-boundary
+ * assertions exact: failure buckets derive from persisted `created_at`, and
+ * empty-CSV current-week rows are bracketed by JSON fetches.
  */
 
 const WEEKLY_CSV_HEADER = "week,failures,fix_rate,mttr_minutes";
@@ -69,6 +72,30 @@ interface WeeklyReportBody {
   replay_accuracy: number;
   top_workflows: WeeklyTopWorkflow[];
   weeks: WeeklyBucket[];
+}
+
+interface FailureTimestamp {
+  created_at: string;
+}
+
+async function fetchWeekly(
+  base: string,
+  cookie: string,
+): Promise<WeeklyReportBody> {
+  const response = await fetch(`${base}/api/reports/weekly`, {
+    headers: { cookie },
+  });
+  expect(response.status).toBe(200);
+  return readJson<WeeklyReportBody>(response);
+}
+
+function expectCurrentWeek(report: WeeklyReportBody): void {
+  expect(report.week).toMatch(/^\d{4}-W\d{2}$/);
+  expect(report.week_start).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(isoWeekFor(`${report.week_start}T00:00:00.000Z`)).toEqual({
+    week: report.week,
+    weekStart: report.week_start,
+  });
 }
 
 async function registerTenant(
@@ -148,14 +175,9 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
       expect(tenantA.token).not.toBe("");
       const sessionA = `kintsugi_session=${tenantA.token}`;
 
-      const emptyResponse = await fetch(`${base}/api/reports/weekly`, {
-        headers: { cookie: sessionA },
-      });
-      expect(emptyResponse.status).toBe(200);
-      const empty = await readJson<WeeklyReportBody>(emptyResponse);
+      const empty = await fetchWeekly(base, sessionA);
       expect(empty.ok).toBe(true);
-      expect(empty.week).toMatch(/^\d{4}-W\d{2}$/);
-      expect(empty.week_start).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expectCurrentWeek(empty);
       expect(empty).toMatchObject({
         failures: 0,
         fixed_failures: 0,
@@ -166,9 +188,11 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
         weeks: [],
       });
 
+      const beforeCsv = await fetchWeekly(base, sessionA);
       const emptyCsvResponse = await fetch(`${base}/api/reports/weekly.csv`, {
         headers: { cookie: sessionA },
       });
+      const afterCsv = await fetchWeekly(base, sessionA);
       expect(emptyCsvResponse.status).toBe(200);
       expect(emptyCsvResponse.headers.get("content-type") ?? "").toContain(
         "text/csv",
@@ -176,8 +200,17 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
       expect(
         emptyCsvResponse.headers.get("content-disposition") ?? "",
       ).toContain('filename="weekly-report.csv"');
-      expect(await emptyCsvResponse.text()).toBe(
-        `${WEEKLY_CSV_HEADER}\n${empty.week},0,0,0\n`,
+      const emptyCsvLines = (await emptyCsvResponse.text()).split("\n");
+      expect(emptyCsvLines).toHaveLength(3);
+      expect(emptyCsvLines[0]).toBe(WEEKLY_CSV_HEADER);
+      expect(emptyCsvLines[2]).toBe("");
+      const emptyCsvFields = (emptyCsvLines[1] ?? "").split(",");
+      expect(emptyCsvFields).toHaveLength(4);
+      const emptyCsvWeek = emptyCsvFields[0] ?? "";
+      expect(emptyCsvWeek).toMatch(/^\d{4}-W\d{2}$/);
+      expect(emptyCsvFields.slice(1)).toEqual(["0", "0", "0"]);
+      expect(new Set([beforeCsv.week, afterCsv.week]).has(emptyCsvWeek)).toBe(
+        true,
       );
 
       const createResponse = await fetch(`${base}/api/instances`, {
@@ -221,11 +254,20 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
       expect(ack.created).toBe(true);
       expect(ack.failure_id).not.toBe("");
 
-      const populatedResponse = await fetch(`${base}/api/reports/weekly`, {
-        headers: { cookie: sessionA },
-      });
-      expect(populatedResponse.status).toBe(200);
-      const populated = await readJson<WeeklyReportBody>(populatedResponse);
+      const failureResponse = await fetch(
+        `${base}/api/failures/${ack.failure_id}`,
+        { headers: { cookie: sessionA } },
+      );
+      expect(failureResponse.status).toBe(200);
+      const failure = await readJson<FailureTimestamp>(failureResponse);
+      const expectedBucket = isoWeekFor(failure.created_at);
+      expect(expectedBucket).not.toBeNull();
+      if (expectedBucket === null) {
+        throw new Error("failure created_at must map to an ISO week");
+      }
+
+      const populated = await fetchWeekly(base, sessionA);
+      expectCurrentWeek(populated);
       expect(populated).toMatchObject({
         ok: true,
         failures: 1,
@@ -242,10 +284,10 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
       });
       expect(populated.weeks).toHaveLength(1);
       expect(populated.weeks[0]).toMatchObject({
-        week: populated.week,
+        week: expectedBucket.week,
+        week_start: expectedBucket.weekStart,
         failures: 1,
       });
-      expect(populated.weeks[0]?.week_start).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
       const populatedCsvResponse = await fetch(
         `${base}/api/reports/weekly.csv`,
@@ -256,7 +298,7 @@ describe("weekly reports and /reports shell on the unified runtime", () => {
         "text/csv",
       );
       expect(await populatedCsvResponse.text()).toBe(
-        `${WEEKLY_CSV_HEADER}\n${populated.week},1,0,0\n`,
+        `${WEEKLY_CSV_HEADER}\n${expectedBucket.week},1,0,0\n`,
       );
 
       const tenantB = await registerTenant(base, {
