@@ -57,7 +57,10 @@ export {
   lastEventBadgeVariant,
   lastEventStatusLabel,
   lastEventTimestampLabel,
+  scopeBadgeLabel,
+  scopeState,
   scopeSummary,
+  scopeWarning,
   statusBadgeVariantFor,
   statusLabel,
 } from "./format";
@@ -79,3 +82,4 @@ export type {
   RotateKeyResult,
   SendTestFailureResult,
 } from "./types";
+export type { ScopeState, ScopeWarning } from "./format";

@@ -90,3 +90,72 @@ export function instanceTypeSummary(item: InstanceItem): string {
 export function scopeSummary(scopes: readonly string[]): string {
   return scopes.length === 0 ? "—" : scopes.join(", ");
 }
+
+export type ScopeState = "recorded" | "empty" | "full_access";
+
+export interface ScopeWarning {
+  state: Exclude<ScopeState, "recorded">;
+  title: string;
+  description: string;
+}
+
+const FULL_ACCESS_SCOPES = new Set([
+  "*",
+  "all",
+  "full-access",
+  "full_access",
+  "fullaccess",
+  "unrestricted",
+]);
+
+function normalizedScopes(scopes: readonly string[]): string[] {
+  return scopes
+    .map((scope) => scope.trim())
+    .filter((scope) => scope !== "");
+}
+
+/**
+ * Classifies recorded scopes for the instances screen: any wildcard or
+ * full-access token marks the key unrestricted, while a blank set means
+ * scopes were never captured (legacy instance or unexposed full-access key).
+ */
+export function scopeState(scopes: readonly string[]): ScopeState {
+  const normalized = normalizedScopes(scopes);
+  if (normalized.length === 0) return "empty";
+  if (
+    normalized.some((scope) => FULL_ACCESS_SCOPES.has(scope.toLowerCase()))
+  ) {
+    return "full_access";
+  }
+  return "recorded";
+}
+
+export function scopeWarning(
+  scopes: readonly string[],
+): ScopeWarning | null {
+  const state = scopeState(scopes);
+  if (state === "empty") {
+    return {
+      state,
+      title: "No scopes recorded",
+      description:
+        "This may be an older instance with no recorded scopes, or it uses a full-access API key. Record a scoped n8n API key so the instance permissions are visible.",
+    };
+  }
+  if (state === "full_access") {
+    return {
+      state,
+      title: "Full-access API key",
+      description:
+        "This instance uses a full-access API key. Replace it with a least-privilege scoped n8n API key so it only has the permissions it needs.",
+    };
+  }
+  return null;
+}
+
+export function scopeBadgeLabel(scopes: readonly string[]): string {
+  const state = scopeState(scopes);
+  if (state === "empty") return "No scopes recorded";
+  if (state === "full_access") return "Full-access API key";
+  return "Scopes recorded";
+}

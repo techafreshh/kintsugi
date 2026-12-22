@@ -29,6 +29,9 @@ import {
   lastEventBadgeVariant,
   lastEventStatusLabel,
   lastEventTimestampLabel,
+  scopeBadgeLabel,
+  scopeState,
+  scopeWarning,
   statusBadgeVariantFor,
   statusLabel,
 } from "./format";
@@ -80,6 +83,11 @@ export function InstanceRow({
   const actions = availableInstanceActions(item.status);
   const rotatedSecret = feedback === null ? null : feedback.webhookSecret;
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const currentScopeState = scopeState(item.scopes);
+  const scopeNotice = scopeWarning(item.scopes);
+  const recordedScopes = item.scopes.filter(
+    (scope) => scope.trim() !== "",
+  );
 
   async function copyRotatedSecret(secret: string): Promise<void> {
     try {
@@ -126,6 +134,16 @@ export function InstanceRow({
           >
             {deploymentTypeLabel(item.deploymentType)}
           </Badge>
+          {scopeNotice !== null ? (
+            <Badge
+              variant="warning"
+              size="sm"
+              className="font-mono"
+              data-scope-state={currentScopeState}
+            >
+              {scopeBadgeLabel(item.scopes)}
+            </Badge>
+          ) : null}
         </div>
         <CardTitle
           render={<h2 />}
@@ -138,11 +156,39 @@ export function InstanceRow({
         </CardDescription>
       </CardHeader>
       <CardPanel className="flex min-w-0 flex-col gap-3 pt-4">
+        {scopeNotice !== null ? (
+          <Alert variant="warning" className="min-w-0">
+            <AlertTitle>{scopeNotice.title}</AlertTitle>
+            <AlertDescription>
+              <p className="break-words text-pretty">
+                {scopeNotice.description}
+              </p>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-xs">
           <MetaItem label="Type">
             {deploymentTypeLabel(item.deploymentType)}
           </MetaItem>
           <MetaItem label="Health">{healthLabel(item.healthStatus)}</MetaItem>
+          <MetaItem label="Scopes">
+            {recordedScopes.length === 0 ? (
+              "Not recorded"
+            ) : (
+              <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                {recordedScopes.map((scope) => (
+                  <Badge
+                    key={scope}
+                    variant="outline"
+                    size="sm"
+                    className="font-mono"
+                  >
+                    {scope.trim()}
+                  </Badge>
+                ))}
+              </span>
+            )}
+          </MetaItem>
           <MetaItem label="Last event">
             {lastEvent === null ? (
               "—"

@@ -21,7 +21,6 @@ export interface ProbeResult {
 }
 
 const DEFAULT_TIMEOUT_MS = 2000;
-const DEFAULT_SCOPES = ["workflows:read"] as const;
 
 /** Classifies `*.n8n.cloud` hosts as `cloud`, everything else as `self_hosted`. */
 export function detectDeploymentType(baseUrl: string): DeploymentType {
@@ -86,7 +85,9 @@ function parseScopes(header: string | null, body: unknown): string[] {
       if (unique.size > 0) return [...unique];
     }
   }
-  return [...DEFAULT_SCOPES];
+  // Empty scopes mean legacy instances or full-access keys whose scopes were
+  // never captured; the instances UI surfaces this as a warning.
+  return [];
 }
 
 function readHeader(headers: unknown, name: string): string | null {
