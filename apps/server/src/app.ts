@@ -15,6 +15,7 @@ import { registerHealthRoute } from "./api/health.js";
 import { registerHookRoutes } from "./api/hooks.js";
 import { registerInstanceRoutes } from "./api/instances.js";
 import { registerMetrics } from "./api/metrics.js";
+import { registerOverviewRoutes } from "./api/overview.js";
 import { registerPatchRoutes } from "./api/patches.js";
 import { registerReplayRoutes } from "./api/replays.js";
 import { registerReportRoutes } from "./api/reports.js";
@@ -49,6 +50,7 @@ import { createCaptureRepository } from "./db/capture-repository.js";
 import { createDiagnosisRepository } from "./db/diagnosis-repository.js";
 import { createLlmTraceRepository } from "./db/llm-trace-repository.js";
 import { createPatchPlanRepository } from "./db/patch-plan-repository.js";
+import { createOverviewRepository } from "./db/overview-repository.js";
 import { createRegistrationRepository } from "./db/registration-repository.js";
 import { createReplayRepository } from "./db/replay-repository.js";
 import { createVerifyProdRepository } from "./db/verify-prod-repository.js";
@@ -85,6 +87,7 @@ import {
   type ReplayService,
 } from "./replay/index.js";
 import { createReportsService, type ReportsService } from "./reports/index.js";
+import { createOverviewService, type OverviewService } from "./overview/index.js";
 import {
   createSettingsService,
   type SettingsService,
@@ -125,6 +128,7 @@ export interface CreateAppOptions {
   audit?: AuditService;
   demo?: DemoService;
   reports?: ReportsService;
+  overview?: OverviewService;
   settings?: SettingsService;
   metrics?: MetricsRegistry;
   publicUrl?: string | null;
@@ -187,6 +191,12 @@ function createDefaultReportsService(): ReportsService {
   const pool = createPool(databaseUrl);
   pool.on("error", () => undefined);
   return createReportsService({ repository: createReportsRepository(pool) });
+}
+
+function createDefaultOverviewService(): OverviewService {
+  const pool = createPool(loadServerConfig().databaseUrl);
+  pool.on("error", () => undefined);
+  return createOverviewService({ repository: createOverviewRepository(pool) });
 }
 
 function createDefaultDiagnosisService(
@@ -342,6 +352,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   const audit = options.audit ?? createDefaultAuditService();
   const demo = options.demo ?? createDefaultDemoService(failures);
   const reports = options.reports ?? createDefaultReportsService();
+  const overview = options.overview ?? createDefaultOverviewService();
   const settings = options.settings ?? createSettingsService();
   const metrics = options.metrics ?? createMetricsRegistry();
   const publicUrl =
@@ -375,6 +386,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   registerAuditRoutes(app, audit);
   registerDemoRoutes(app, demo);
   registerReportRoutes(app, reports);
+  registerOverviewRoutes(app, overview);
   registerSettingsRoutes(app, settings);
   registerHookRoutes(app, capture);
   app.notFound((c) => c.json({ error: "not_found" }, 404));

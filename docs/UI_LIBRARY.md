@@ -85,6 +85,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
   - issue #374: reused the existing `badge` primitive for the `Preview`
     tenant-context badge in read-only demo preview mode; no new installs,
     registry components, or token changes.
+  - issue #412: reused the existing `card`, `badge`, `button`, `alert`,
+    `skeleton`, `select`, and `table` primitives for the authenticated `/app`
+    overview dashboard (counters, failure inbox, top failing workflows,
+    recent feed, instance switcher, loading/empty/error/disabled states); no
+    new installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

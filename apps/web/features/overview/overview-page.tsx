@@ -1,100 +1,116 @@
+"use client";
+
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchOverview } from "./client";
+import { InstanceSwitcher } from "./instance-switcher";
+import { OverviewCounters } from "./overview-counters";
+import { OverviewInbox } from "./overview-inbox";
+import { OverviewRecentFeed } from "./overview-recent-feed";
+import { OverviewTopWorkflows } from "./overview-top-workflows";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
-import { StateFoundation } from "./state-foundation";
+  OverviewEmptyState,
+  OverviewErrorState,
+  OverviewLoadingState,
+} from "./overview-states";
+import type {
+  OverviewData,
+  OverviewInstance,
+  OverviewLoadState,
+} from "./types";
 
-interface KpiCardProps {
-  label: string;
-  value: string;
-  hint: string;
-}
-
-/** KPI card: label above, monospace value (execution data), quiet hint below. */
-function KpiCard({ label, value, hint }: KpiCardProps): React.ReactElement {
+function isEmptyWorkspace(overview: OverviewData): boolean {
+  const counters = overview.counters;
   return (
-    <Card className="min-w-0">
-      <CardHeader className="gap-1 p-4">
-        <CardDescription className="text-xs uppercase tracking-wide">
-          {label}
-        </CardDescription>
-        <div className="font-mono text-2xl font-semibold tabular-nums text-foreground">
-          {value}
-        </div>
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      </CardHeader>
-    </Card>
+    overview.instances.length === 0 &&
+    overview.recent.length === 0 &&
+    overview.inbox.length === 0 &&
+    overview.topWorkflows.length === 0 &&
+    counters.failures7d === 0 &&
+    counters.fixReady === 0 &&
+    counters.verified === 0 &&
+    counters.replayTotal === 0
   );
 }
 
-/** Inbox-first Overview: failures needing attention come before metrics. */
+/**
+ * `/app` overview screen: fetches the server-computed aggregate once per
+ * selected instance (and on retry), keeps the last instance list while
+ * refetching, and renders counters, failure inbox, top workflows, recent feed,
+ * and loading/empty/error states.
+ */
 export function OverviewPage(): React.ReactElement {
+  const [state, setState] = useState<OverviewLoadState>({ status: "loading" });
+  const [instances, setInstances] = useState<readonly OverviewInstance[]>([]);
+  const [selectedInstanceId, setSelectedInstanceId] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const requestRef = useRef(0);
+
+  useEffect(() => {
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+    setState({ status: "loading" });
+    void fetchOverview(selectedInstanceId).then((result) => {
+      if (requestRef.current !== requestId) return;
+      if (result.ok) {
+        setInstances(result.overview.instances);
+        setState({ status: "ready", overview: result.overview });
+        return;
+      }
+      setState({ status: "error", message: result.message });
+    });
+    return () => {
+      if (requestRef.current === requestId) requestRef.current += 1;
+    };
+  }, [reloadKey, selectedInstanceId]);
+
+  const handleRetry = useCallback((): void => {
+    setReloadKey((value) => value + 1);
+  }, []);
+
+  const handleInstanceChange = useCallback((instanceId: string): void => {
+    setSelectedInstanceId(instanceId);
+  }, []);
+
+  const loading = state.status === "loading";
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-          Overview
-        </h1>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-          Repair inbox for connected n8n instances. Failures awaiting a human
-          appear first; every automated decision is auditable.
-        </p>
+      <header className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            Overview
+          </h1>
+          <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+            Repair inbox for connected n8n instances. Failures awaiting a human
+            appear first, with server-computed counters, top failing workflows,
+            and the latest activity.
+          </p>
+        </div>
+        <InstanceSwitcher
+          instances={instances}
+          value={selectedInstanceId}
+          loading={loading}
+          onValueChange={handleInstanceChange}
+        />
       </header>
 
-      <section
-        aria-label="Failure inbox"
-        className="min-w-0"
-      >
-        <Card className="min-w-0">
-          <CardHeader>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <CardTitle render={<h2 />} className="text-base">
-                Failure inbox
-              </CardTitle>
-              <Badge variant="secondary" size="sm">
-                Empty
-              </Badge>
-            </div>
-            <CardDescription className="text-pretty">
-              No failures waiting. New breaks from your instances land here
-              with a diagnosis, verification result, and a recommended tier.
-            </CardDescription>
-          </CardHeader>
-          <CardPanel className="flex flex-col gap-3 pt-0">
-            <div className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-5 text-center">
-              <p className="text-pretty text-sm text-muted-foreground">
-                The inbox is empty. Connect an instance to start receiving
-                failures.
-              </p>
-            </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Button disabled size="sm">
-                Approve selected
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Select a failure to approve it.
-              </span>
-            </div>
-          </CardPanel>
-        </Card>
-      </section>
-
-      <section
-        aria-label="Key metrics"
-        className="grid min-w-0 gap-3 sm:grid-cols-3"
-      >
-        <KpiCard label="Open failures" value="0" hint="Awaiting triage or approval" />
-        <KpiCard label="Auto-promoted" value="0" hint="Verified and promoted" />
-        <KpiCard label="Connected instances" value="0" hint="Reporting over webhook" />
-      </section>
-
-      <StateFoundation />
+      {state.status === "loading" ? (
+        <OverviewLoadingState />
+      ) : state.status === "error" ? (
+        <OverviewErrorState message={state.message} onRetry={handleRetry} />
+      ) : (
+        <>
+          <OverviewCounters counters={state.overview.counters} />
+          {isEmptyWorkspace(state.overview) ? <OverviewEmptyState /> : null}
+          <OverviewInbox failures={state.overview.inbox} />
+          <OverviewTopWorkflows workflows={state.overview.topWorkflows} />
+          <OverviewRecentFeed
+            failures={state.overview.recent}
+            instances={state.overview.instances}
+          />
+        </>
+      )}
     </div>
   );
 }

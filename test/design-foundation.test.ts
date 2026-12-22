@@ -278,13 +278,20 @@ describe("web shell, navigation, and states", () => {
 
   it("overview page shows loading, empty, error, and disabled states", () => {
     const overview = read("apps/web/features/overview/overview-page.tsx");
-    const states = read("apps/web/features/overview/state-foundation.tsx");
-    expect(overview).toContain("StateFoundation");
+    const states = read("apps/web/features/overview/overview-states.tsx");
+    const switcher = read("apps/web/features/overview/instance-switcher.tsx");
+    expect(overview).toContain("OverviewLoadingState");
+    expect(overview).toContain("OverviewEmptyState");
+    expect(overview).toContain("OverviewErrorState");
+    expect(overview).toContain("InstanceSwitcher");
     expect(states).toContain("<Skeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain('<Alert variant="error">');
-    expect(states).toContain("<Button disabled");
+    expect(states).toContain("<Alert");
+    expect(states).toContain('variant="error"');
+    expect(states).toContain("<Button");
     expect(states).toContain("Badge");
+    expect(switcher).toContain("disabled={loading}");
+    expect(switcher).toContain("Instance switcher");
   });
 
   it("every authenticated nav destination has a route under (app), plus public /, /docs, and /login", () => {

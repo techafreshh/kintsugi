@@ -127,3 +127,18 @@ export function normalizeOutcomeToken(value: unknown): string | null {
   }
   return key;
 }
+
+/** Extracts a plain-language API message from an error body, if present. */
+export function apiMessageFrom(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  for (const key of ["message", "error", "reason"]) {
+    const raw = value[key];
+    const text = trimmedString(raw);
+    if (text !== null) return text;
+    if (isRecord(raw)) {
+      const nested = firstString(raw, ["message", "error", "reason"]);
+      if (nested !== null) return nested;
+    }
+  }
+  return null;
+}
