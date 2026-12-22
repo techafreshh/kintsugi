@@ -1196,6 +1196,8 @@ class MemoryInstanceRepository implements InstanceRepository {
 class MemoryCaptureRepository implements CaptureRepository {
   private readonly rows = new Map<string, string>();
 
+  async recordClaimAudit(): Promise<void> {}
+
   async claim(input: CaptureClaimInput): Promise<CaptureClaim> {
     const key = `${input.instanceId}:${input.executionId}`;
     const existing = this.rows.get(key);

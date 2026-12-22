@@ -42,6 +42,7 @@ export interface CaptureInput {
   clientIp?: string | null;
 }
 
+/** Post-durable claim audit metadata (issue #439). */
 export interface CaptureClaimAudit {
   actor: string | null;
   action: string;
@@ -57,7 +58,6 @@ export interface CaptureClaimInput {
   payload: Record<string, unknown>;
   workflowId: string | null;
   errorMessage: string | null;
-  audit?: CaptureClaimAudit;
 }
 
 export interface CaptureClaim {
@@ -67,6 +67,7 @@ export interface CaptureClaim {
 
 export interface CaptureRepository {
   claim(input: CaptureClaimInput): Promise<CaptureClaim>;
+  recordClaimAudit(tenantId: string, audit: CaptureClaimAudit): Promise<void>;
   deleteFailure(tenantId: string, failureId: string): Promise<void>;
 }
 

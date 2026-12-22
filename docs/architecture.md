@@ -136,7 +136,8 @@ Node I/O.
   dismiss/reject require the owner role. Public webhook intake requires the per-hook
   secret, enforces payload caps and rate limits, and is idempotent per
   execution id; a new failure claim appends one secret-free `failure_captured`
-  audit event in the claim transaction, while duplicates and rejected requests
+  audit event only after the failure row, artifact write, and capture job
+  enqueue succeed, so compensated claims, duplicates, and rejected requests
   write none.
 - **Audit integrity:** `audit_events` is append-only with canonical sorted-key
   hashing and `prev_hash` chaining under a per-tenant advisory lock;
