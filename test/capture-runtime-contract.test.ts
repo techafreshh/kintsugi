@@ -43,11 +43,30 @@ interface HookAck {
   created: boolean;
 }
 
+interface FailureDiagnosis {
+  failure_class: string | null;
+  rule_hits: string[];
+  evidence: unknown[];
+}
+
+interface FailurePatch {
+  status: string;
+  risk_level?: string | null;
+  ops?: Array<Record<string, unknown>> | null;
+}
+
 interface FailureDetail {
   id: string;
   status: string;
-  timeline: Array<{ name: string; type: string; status: string }> | null;
+  timeline: Array<{
+    name: string;
+    type: string;
+    status: string;
+    error_message?: string | null;
+  }> | null;
   payload: unknown;
+  diagnosis?: FailureDiagnosis | null;
+  patches?: FailurePatch[];
 }
 
 interface FailureList {
@@ -287,6 +306,52 @@ describe("signed capture intake and synthetic test failure on the unified runtim
       expect(
         list.failures.filter((failure) => failure.id === firstAck.failure_id),
       ).toHaveLength(1);
+
+      let syntheticDetail: FailureDetail | null = null;
+      const syntheticDeadline = Date.now() + 25_000;
+      while (Date.now() < syntheticDeadline) {
+        const response = await fetch(
+          `${base}/api/failures/${testAck.failure_id}`,
+          { headers: { cookie: sessionCookie } },
+        );
+        expect(response.status).toBe(200);
+        const candidate = await readJson<FailureDetail>(response);
+        if (
+          candidate.status === "patched" &&
+          candidate.diagnosis !== null &&
+          candidate.diagnosis !== undefined &&
+          Array.isArray(candidate.patches) &&
+          candidate.patches.length > 0
+        ) {
+          syntheticDetail = candidate;
+          break;
+        }
+        await sleep(200);
+      }
+      expect(
+        syntheticDetail,
+        `synthetic test failure did not reach patched with diagnosis/patches:\n${spawned.logs()}`,
+      ).not.toBeNull();
+      const synthetic = syntheticDetail as FailureDetail;
+      expect(synthetic.status).toBe("patched");
+      expect(
+        synthetic.timeline?.some(
+          (node) =>
+            node.name === "HTTP Request" &&
+            node.status === "error" &&
+            (node.error_message ?? "").includes("429"),
+        ),
+      ).toBe(true);
+      expect(synthetic.diagnosis?.failure_class).toBe("rate_limit");
+      expect(synthetic.diagnosis?.rule_hits).toContain("http_429");
+      expect(synthetic.diagnosis?.evidence.length ?? 0).toBeGreaterThan(0);
+      expect(
+        synthetic.patches?.some((patch) =>
+          (patch.ops ?? []).some(
+            (op) => op.op === "set_retry" && op.nodeId === "HTTP Request",
+          ),
+        ),
+      ).toBe(true);
 
       const snapshot = fakeN8n.snapshot();
       expect(snapshot.executionFetches).toBeGreaterThanOrEqual(1);

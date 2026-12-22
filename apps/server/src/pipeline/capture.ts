@@ -8,7 +8,17 @@
  */
 import { buildArtifactKey, parseArtifactKey } from "../artifacts/keys.js";
 import { redactJson, redactText } from "../security/redact.js";
+import {
+  executionErrorMessage,
+  loadCaptureSource,
+  type CaptureClientResolver,
+} from "./capture-source.js";
 import { extractNodeTimeline, type TimelineNode } from "./timeline.js";
+
+export type {
+  CaptureClientResolver,
+  CaptureN8nClient,
+} from "./capture-source.js";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -52,16 +62,6 @@ export interface CapturePipelineRepository {
   ): Promise<CaptureFailureRecord | null>;
   completeCapture(input: CaptureCompletionInput): Promise<boolean>;
 }
-
-export interface CaptureN8nClient {
-  getExecution(executionId: string): Promise<unknown>;
-  getWorkflow(workflowId: string): Promise<unknown>;
-}
-
-export type CaptureClientResolver = (input: {
-  tenantId: string;
-  instanceId: string;
-}) => Promise<CaptureN8nClient | null> | CaptureN8nClient | null;
 
 export interface CaptureArtifactInput {
   tenantId: string;
@@ -176,58 +176,6 @@ export function parseCaptureJobData(data: unknown): CaptureJobInput {
   };
 }
 
-function workflowIdFromExecution(execution: unknown): string | null {
-  if (!isRecord(execution)) return null;
-  const direct =
-    nonEmptyString(execution.workflowId) ??
-    nonEmptyString(execution.workflow_id);
-  if (direct !== null) return direct;
-  if (isRecord(execution.workflow)) {
-    const id = nonEmptyString(execution.workflow.id);
-    if (id !== null) return id;
-  }
-  if (isRecord(execution.workflowData)) {
-    const id = nonEmptyString(execution.workflowData.id);
-    if (id !== null) return id;
-  }
-  return null;
-}
-
-function embeddedWorkflow(execution: unknown): unknown | null {
-  if (!isRecord(execution)) return null;
-  if (isRecord(execution.workflowData)) return execution.workflowData;
-  if (isRecord(execution.workflow)) return execution.workflow;
-  return null;
-}
-
-function extractErrorMessage(value: unknown): string | null {
-  if (typeof value === "string") return nonEmptyString(value);
-  if (isRecord(value)) {
-    return (
-      nonEmptyString(value.message) ??
-      nonEmptyString(value.error) ??
-      extractErrorMessage(value.error)
-    );
-  }
-  return null;
-}
-
-function executionErrorMessage(execution: unknown): string | null {
-  if (!isRecord(execution)) return null;
-  const direct = extractErrorMessage(execution.error);
-  if (direct !== null) return direct;
-  if (isRecord(execution.data)) {
-    const resultData = execution.data.resultData;
-    if (isRecord(resultData)) {
-      const resultError = extractErrorMessage(resultData.error);
-      if (resultError !== null) return resultError;
-    }
-    const dataError = extractErrorMessage(execution.data.error);
-    if (dataError !== null) return dataError;
-  }
-  return null;
-}
-
 function serialize(value: unknown): string {
   const text = JSON.stringify(value);
   return text === undefined ? "null" : text;
@@ -276,27 +224,17 @@ export function createCaptureService(
       }
 
       const instanceId = failure.instanceId ?? job.instanceId;
-      const client = await resolveClient({
-        tenantId: job.tenantId,
-        instanceId,
-      });
-      if (client === null) {
-        throw new Error("capture instance client unavailable");
-      }
-
-      const execution = await client.getExecution(job.executionId);
-      const workflowId =
-        job.workflowId ?? workflowIdFromExecution(execution);
-      let workflow: unknown | null = null;
-      if (workflowId !== null) {
-        try {
-          workflow = await client.getWorkflow(workflowId);
-        } catch {
-          workflow = embeddedWorkflow(execution);
-        }
-      } else {
-        workflow = embeddedWorkflow(execution);
-      }
+      const { execution, workflow, workflowId } = await loadCaptureSource(
+        { resolveClient },
+        {
+          tenantId: job.tenantId,
+          instanceId,
+          executionId: job.executionId,
+          workflowId: job.workflowId ?? null,
+          failurePayload: failure.payload,
+          failureExecutionId: failure.executionId,
+        },
+      );
 
       const timeline = extractNodeTimeline(execution, workflow ?? undefined);
       const redactedPayload = redactJson(failure.payload ?? {});

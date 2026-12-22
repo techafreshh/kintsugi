@@ -6,10 +6,12 @@
  */
 import { randomUUID } from "node:crypto";
 import { intakeCapture, type CaptureIntakeDeps } from "./intake.js";
-
-export const TEST_FAILURE_WORKFLOW_ID = "kintsugi-test-failure";
-export const TEST_FAILURE_MESSAGE =
-  "Kintsugi test failure triggered from the Instances page";
+import {
+  buildTestFailurePayload,
+  TEST_FAILURE_EXECUTION_PREFIX,
+  TEST_FAILURE_MESSAGE,
+  TEST_FAILURE_WORKFLOW_ID,
+} from "./test-failure-payload.js";
 
 export interface TestFailureInstance {
   id: string;
@@ -45,27 +47,6 @@ export interface TestFailureService {
   create(tenantId: string, instanceId: string): Promise<TestFailureResult>;
 }
 
-/** Synthetic Error Trigger payload with a unique `kintsugi-test-<id>` execution. */
-export function buildTestFailurePayload(
-  executionId: string,
-  at: Date = new Date(),
-): Record<string, unknown> {
-  const timestamp = at.toISOString();
-  return {
-    execution_id: executionId,
-    workflow_id: TEST_FAILURE_WORKFLOW_ID,
-    workflow_name: "Kintsugi test failure",
-    error_message: TEST_FAILURE_MESSAGE,
-    execution: {
-      id: executionId,
-      workflowId: TEST_FAILURE_WORKFLOW_ID,
-      error: { message: TEST_FAILURE_MESSAGE },
-      stoppedAt: timestamp,
-    },
-    triggered_at: timestamp,
-  };
-}
-
 export function createTestFailureService(
   options: TestFailureServiceOptions,
 ): TestFailureService {
@@ -90,7 +71,7 @@ export function createTestFailureService(
       }
       if (instance.status !== "active") return { status: "inactive" };
 
-      const executionId = `kintsugi-test-${generateId()}`;
+      const executionId = `${TEST_FAILURE_EXECUTION_PREFIX}${generateId()}`;
       const payload = buildTestFailurePayload(executionId, now());
       const intake = await intakeCapture(
         {
