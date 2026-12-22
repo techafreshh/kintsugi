@@ -1,4 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   API_ENTRY,
@@ -25,6 +33,7 @@ const LOCAL_HELPERS = [
   "freePort",
   "spawnReceiver",
   "spawnRuntimeEntry",
+  "spawnRuntime",
   "spawnEntry",
   "spawnApi",
   "waitForHealthy",
@@ -124,6 +133,50 @@ describe("shared spawned-runtime harness", () => {
       expect(text, name).toContain('from "./support/spawned-runtime.js"');
       expect(text, name).toContain("buildReceiverEnv");
       expect(text, name).toContain("spawnReceiver");
+    }
+  });
+
+  it("keeps the embedded-Postgres cleanup suite on the shared entry spawner", () => {
+    const text = readFileSync("test/runtime-embedded-cleanup.test.ts", "utf8");
+    expect(text).toContain('from "./support/spawned-runtime.js"');
+    expect(text).toContain("spawnRuntimeEntry");
+    expect(text).not.toMatch(/\bfunction\s+spawnRuntime\b/);
+  });
+
+  it("pipes stdin to an entry spawned with stdin enabled and captures echoed output", async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "kintsugi-stdin-spawn-"));
+    const scriptPath = join(tempRoot, "stdin-entry.mjs");
+    writeFileSync(
+      scriptPath,
+      'process.stdout.write("READY\\n");\n' +
+        'process.stdin.setEncoding("utf8");\n' +
+        'process.stdin.once("data", (chunk) => {\n' +
+        '  process.stdout.write(`MODE:${String(chunk).trim()}\\n`);\n' +
+        '});\n',
+    );
+    let spawned: ReturnType<typeof spawnRuntimeEntry> | null = null;
+    try {
+      spawned = spawnRuntimeEntry(scriptPath, process.env, { stdin: true });
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && !spawned.logs().includes("READY")) {
+        if (spawned.child.exitCode !== null || spawned.child.signalCode !== null) {
+          throw new Error(`spawned entry exited before READY:\n${spawned.logs()}`);
+        }
+        await sleep(50);
+      }
+      expect(spawned.logs()).toContain("READY");
+      spawned.child.stdin?.write("throw\n");
+      spawned.child.stdin?.end();
+      const exit = await withTimeout(
+        spawned.exited,
+        10_000,
+        `spawned entry did not exit:\n${spawned.logs()}`,
+      );
+      expect(exit.code).toBe(0);
+      expect(spawned.logs()).toContain("MODE:throw");
+    } finally {
+      if (spawned !== null) await killIfRunning(spawned);
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

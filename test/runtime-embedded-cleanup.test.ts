@@ -1,17 +1,22 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { freePort, sleep, withTimeout } from "./support/spawned-runtime.js";
+import {
+  freePort,
+  sleep,
+  spawnRuntimeEntry,
+  type SpawnedRuntime,
+  withTimeout,
+} from "./support/spawned-runtime.js";
 
 /**
  * Embedded Postgres non-signal exit cleanup (issue #353): uncaught exceptions,
@@ -19,10 +24,9 @@ import { freePort, sleep, withTimeout } from "./support/spawned-runtime.js";
  * port, remove ephemeral data dirs, and preserve persistent data dirs.
  */
 
-const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const LOADER_URL = pathToFileURL(resolve(REPO_ROOT, "eval/loader.mjs")).href;
-const RUNTIME_ENTRY_URL = pathToFileURL(
-  resolve(REPO_ROOT, "apps/server/src/runtime/embedded-postgres.ts"),
+const RUNTIME_ENTRY_URL = new URL(
+  "../apps/server/src/runtime/embedded-postgres.ts",
+  import.meta.url,
 ).href;
 
 const RUNTIME_SCRIPT = `
@@ -76,49 +80,21 @@ async function waitUntil(
   throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`);
 }
 
-interface SpawnedRuntime {
-  child: ChildProcess;
-  logs(): string;
-  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-  send(mode: string): void;
+function spawnCleanupRuntime(
+  tempRoot: string,
+  pgPort: number,
+  overrides: NodeJS.ProcessEnv = {},
+): SpawnedRuntime {
+  const scriptPath = join(tempRoot, "runtime-script.mjs");
+  writeFileSync(scriptPath, RUNTIME_SCRIPT);
+  return spawnRuntimeEntry(scriptPath, runtimeEnv(tempRoot, pgPort, overrides), {
+    stdin: true,
+  });
 }
 
-function spawnRuntime(env: NodeJS.ProcessEnv): SpawnedRuntime {
-  const child = spawn(
-    process.execPath,
-    [
-      "--experimental-transform-types",
-      "--no-warnings",
-      "--import",
-      LOADER_URL,
-      "--input-type=module",
-      "-e",
-      RUNTIME_SCRIPT,
-    ],
-    { cwd: REPO_ROOT, env, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  const chunks: string[] = [];
-  const push = (chunk: Buffer | string): void => {
-    chunks.push(chunk.toString());
-  };
-  child.stdout?.on("data", push);
-  child.stderr?.on("data", push);
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolveExit, rejectExit) => {
-      child.once("close", (code, signal) => resolveExit({ code, signal }));
-      child.once("error", rejectExit);
-    },
-  );
-  exited.catch(() => undefined);
-  return {
-    child,
-    logs: () => chunks.join(""),
-    exited,
-    send: (mode: string) => {
-      child.stdin?.write(`${mode}\n`);
-      child.stdin?.end();
-    },
-  };
+function send(runtime: SpawnedRuntime, mode: string): void {
+  runtime.child.stdin?.write(`${mode}\n`);
+  runtime.child.stdin?.end();
 }
 
 function runtimeEnv(
@@ -206,11 +182,11 @@ describe("embedded Postgres non-signal exit cleanup", () => {
     async () => {
       const pgPort = await freePort();
       const tempRoot = mkdtempSync(join(tmpdir(), "kintsugi-cleanup-throw-"));
-      const runtime = spawnRuntime(runtimeEnv(tempRoot, pgPort));
+      const runtime = spawnCleanupRuntime(tempRoot, pgPort);
       try {
         await waitForReady(runtime, pgPort);
         expect(ephemeralDirs(tempRoot).length).toBeGreaterThan(0);
-        runtime.send("throw");
+        send(runtime, "throw");
         const exit = await withTimeout(
           runtime.exited,
           10_000,
@@ -239,11 +215,11 @@ describe("embedded Postgres non-signal exit cleanup", () => {
     async () => {
       const pgPort = await freePort();
       const tempRoot = mkdtempSync(join(tmpdir(), "kintsugi-cleanup-exit-"));
-      const runtime = spawnRuntime(runtimeEnv(tempRoot, pgPort));
+      const runtime = spawnCleanupRuntime(tempRoot, pgPort);
       try {
         await waitForReady(runtime, pgPort);
         expect(ephemeralDirs(tempRoot).length).toBeGreaterThan(0);
-        runtime.send("exit");
+        send(runtime, "exit");
         const exit = await withTimeout(
           runtime.exited,
           10_000,
@@ -273,16 +249,14 @@ describe("embedded Postgres non-signal exit cleanup", () => {
       const pgPort = await freePort();
       const tempRoot = mkdtempSync(join(tmpdir(), "kintsugi-cleanup-persistent-"));
       const dataDir = join(tempRoot, "persistent-pg");
-      const runtime = spawnRuntime(
-        runtimeEnv(tempRoot, pgPort, {
-          KINTSUGI_DB_PATH: "",
-          KINTSUGI_PG_DATA_DIR: dataDir,
-        }),
-      );
+      const runtime = spawnCleanupRuntime(tempRoot, pgPort, {
+        KINTSUGI_DB_PATH: "",
+        KINTSUGI_PG_DATA_DIR: dataDir,
+      });
       try {
         await waitForReady(runtime, pgPort);
         expect(existsSync(join(dataDir, "PG_VERSION"))).toBe(true);
-        runtime.send("exit");
+        send(runtime, "exit");
         const exit = await withTimeout(
           runtime.exited,
           10_000,
@@ -307,7 +281,7 @@ describe("embedded Postgres non-signal exit cleanup", () => {
     async () => {
       const pgPort = await freePort();
       const tempRoot = mkdtempSync(join(tmpdir(), "kintsugi-cleanup-sigkill-"));
-      const runtime = spawnRuntime(runtimeEnv(tempRoot, pgPort));
+      const runtime = spawnCleanupRuntime(tempRoot, pgPort);
       try {
         await waitForReady(runtime, pgPort);
         expect(ephemeralDirs(tempRoot).length).toBeGreaterThan(0);
