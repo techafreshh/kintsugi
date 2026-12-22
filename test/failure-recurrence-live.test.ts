@@ -849,6 +849,113 @@ describeLive("failure recurrence against live Postgres", () => {
     });
   });
 
+  it("clears recurrence link and rollback proposal when the prior failure is deleted", async () => {
+    const DELETE_PRIOR = "44444444-4444-4444-8444-4444444444b1";
+    const DELETE_LATER = "44444444-4444-4444-8444-4444444444b2";
+    const WORKFLOW = "wf-delete-orphan-proposal";
+
+    await seedFailure({
+      id: DELETE_PRIOR,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "diagnosing",
+      createdAt: "2026-05-01T19:00:00.000Z",
+    });
+    const diagnosis = await recordDiagnosis(tenantA, DELETE_PRIOR);
+    const patch = await recordLowRiskPatch(tenantA, DELETE_PRIOR, diagnosis);
+    await seedFailure({
+      id: DELETE_LATER,
+      tenantId: tenantA,
+      workflowId: WORKFLOW,
+      status: "new",
+      timeline: null,
+      payload: PAYLOAD,
+      createdAt: "2026-05-01T19:10:00.000Z",
+    });
+    await createRecurrenceLinker(applicationPool!)({
+      tenantId: tenantA,
+      failureId: DELETE_LATER,
+    });
+
+    const before = await failuresRepository().findDetail(tenantA, DELETE_LATER);
+    expect(before?.priorFailureId).toBe(DELETE_PRIOR);
+    expect(before?.rollbackProposal).toMatchObject({
+      prior_failure_id: DELETE_PRIOR,
+      patch_id: patch,
+    });
+    expect(before?.rollbackProposedAt).not.toBeNull();
+
+    await createCaptureRepository(applicationPool!).deleteFailure(
+      tenantA,
+      DELETE_PRIOR,
+    );
+
+    const raw = await tenantScope(applicationPool!, tenantA).run(
+      async (client) =>
+        client.query(
+          `SELECT prior_failure_id, rollback_proposal, rollback_proposed_at
+           FROM failures WHERE id = $1`,
+          [DELETE_LATER],
+        ),
+    );
+    expect(raw.rows).toHaveLength(1);
+    expect(raw.rows[0]?.prior_failure_id).toBeNull();
+    expect(raw.rows[0]?.rollback_proposal).toBeNull();
+    expect(raw.rows[0]?.rollback_proposed_at).toBeNull();
+
+    const cleared = {
+      id: DELETE_LATER,
+      prior_failure_id: null,
+      linked_failure_id: null,
+      recurrence_of: null,
+      previous_failure_id: null,
+      original_failure_id: null,
+      first_failure_id: null,
+      root_failure_id: null,
+      linked_failure_ids: [],
+      prior_failure: null,
+      rollback_proposal: null,
+      rollback_proposed: false,
+      rollback_proposed_at: null,
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
+      recurrence: {
+        prior_failure_id: null,
+        linked_failure_id: null,
+        recurrence_of: null,
+        previous_failure_id: null,
+        original_failure_id: null,
+        first_failure_id: null,
+        root_failure_id: null,
+        linked_failure_ids: [],
+        prior_failure: null,
+        rollback_proposal: null,
+        rollback_proposed: false,
+        rollback_proposed_at: null,
+        rollback_patch_id: null,
+        rollback_target_patch_id: null,
+      },
+    };
+
+    const service = createFailureService({ repository: failuresRepository() });
+    const detailOutcome = await service.detail(tenantA, DELETE_LATER);
+    expect(detailOutcome.ok).toBe(true);
+    if (!detailOutcome.ok) throw new Error("detail unavailable");
+    expect(serializeFailureDetail(detailOutcome.failure)).toMatchObject(cleared);
+
+    const listOutcome = await service.list(tenantA, { workflow: WORKFLOW });
+    expect(listOutcome.ok).toBe(true);
+    if (!listOutcome.ok) throw new Error("list unavailable");
+    const laterEntry = listOutcome.failures.find(
+      (entry) => entry.failure.id === DELETE_LATER,
+    );
+    expect(laterEntry).toBeDefined();
+    if (laterEntry === undefined) throw new Error("later failure missing");
+    expect(serializeFailureListEntry(laterEntry)).toMatchObject(cleared);
+
+    expect(await auditService().verify(tenantA)).toEqual({ valid: true });
+  });
+
   it("takes failure row locks before the tenant audit lock so concurrent writes do not deadlock", async () => {
     const LOCK_PRIOR = "44444444-4444-4444-8444-444444444481";
     const LOCK_LATER = "44444444-4444-4444-8444-444444444482";

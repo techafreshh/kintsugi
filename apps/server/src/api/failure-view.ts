@@ -94,7 +94,8 @@ function buildRecurrenceView(
   fingerprint: string | null,
 ): FailureRecurrenceView {
   const priorFailureId = record.priorFailureId ?? null;
-  const proposal = record.rollbackProposal ?? null;
+  const proposal =
+    priorFailureId === null ? null : (record.rollbackProposal ?? null);
   const originalFailureId = proposal?.original_failure_id ?? priorFailureId;
   const linkedFailureIds =
     proposal !== null &&
@@ -106,7 +107,9 @@ function buildRecurrenceView(
         : [priorFailureId];
   const rollbackPatchId = proposal?.patch_id ?? null;
   const rollbackProposedAt =
-    record.rollbackProposedAt ?? proposal?.proposed_at ?? null;
+    proposal === null
+      ? null
+      : (record.rollbackProposedAt ?? proposal.proposed_at ?? null);
   const priorState = record.priorFailureState ?? null;
   const priorStatus =
     priorState !== null

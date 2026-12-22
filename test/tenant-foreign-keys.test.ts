@@ -65,6 +65,10 @@ const recurrenceMigrationSql = readFileSync(
   "apps/server/migrations/0018_failure_recurrence.sql",
   "utf8",
 );
+const orphanCleanupMigrationSql = readFileSync(
+  "apps/server/migrations/0019_failure_orphan_proposal_cleanup.sql",
+  "utf8",
+);
 
 function fkMigrationSql(fk: ExpectedForeignKey): string {
   return fk.name === "failures_prior_failure_id_fkey"
@@ -126,6 +130,18 @@ describe("tenant-scoped foreign key migration contract", () => {
     );
     expect(recurrenceMigrationSql).toContain(
       "CREATE INDEX IF NOT EXISTS failures_tenant_prior_idx",
+    );
+  });
+
+  it("clears orphaned rollback proposals and installs delete cleanup trigger in 0019", () => {
+    expect(orphanCleanupMigrationSql).toMatch(
+      /UPDATE\s+failures\s+SET\s+rollback_proposal\s*=\s*NULL,\s*rollback_proposed_at\s*=\s*NULL\s+WHERE\s+prior_failure_id\s+IS\s+NULL/i,
+    );
+    expect(orphanCleanupMigrationSql).toMatch(
+      /CREATE OR REPLACE FUNCTION\s+clear_orphaned_failure_rollback_proposal\(\)[\s\S]*UPDATE\s+failures\s+SET\s+prior_failure_id\s*=\s*NULL,\s*rollback_proposal\s*=\s*NULL,\s*rollback_proposed_at\s*=\s*NULL\s+WHERE\s+tenant_id\s*=\s*OLD\.tenant_id\s+AND\s+prior_failure_id\s*=\s*OLD\.id/i,
+    );
+    expect(orphanCleanupMigrationSql).toMatch(
+      /CREATE TRIGGER\s+failures_clear_orphan_proposal\s+BEFORE DELETE ON failures\s+FOR EACH ROW\s+EXECUTE FUNCTION\s+clear_orphaned_failure_rollback_proposal\(\);/i,
     );
   });
 });
@@ -375,12 +391,24 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
     const tenantId = await newTenant("delete");
     for (const fk of EXPECTED_FOREIGN_KEYS) {
       const parentId = await insertRow(adminPool!, fk.parent, tenantId);
+      const extra: RowValues =
+        fk.name === "failures_prior_failure_id_fkey"
+          ? {
+              rollback_proposal: JSON.stringify({ status: "proposed" }),
+              rollback_proposed_at: "2026-05-01T12:00:00.000Z",
+            }
+          : {};
       const childId = await insertRow(adminPool!, fk.child, tenantId, {
         [fk.column]: parentId,
+        ...extra,
       });
       await adminPool!.query(`DELETE FROM ${fk.parent} WHERE id = $1`, [parentId]);
+      const selectColumns =
+        fk.name === "failures_prior_failure_id_fkey"
+          ? ["tenant_id", fk.column, "rollback_proposal", "rollback_proposed_at"]
+          : ["tenant_id", fk.column];
       const rows = await adminPool!.query(
-        `SELECT tenant_id, ${fk.column} AS ref FROM ${fk.child} WHERE id = $1`,
+        `SELECT ${selectColumns.join(", ")} FROM ${fk.child} WHERE id = $1`,
         [childId],
       );
       if (fk.action === "CASCADE") {
@@ -388,7 +416,11 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
       } else {
         expect(rows.rows, `${fk.name} row survives`).toHaveLength(1);
         expect(rows.rows[0]?.tenant_id, `${fk.name} keeps tenant`).toBe(tenantId);
-        expect(rows.rows[0]?.ref, `${fk.name} clears reference`).toBeNull();
+        expect(rows.rows[0]?.[fk.column], `${fk.name} clears reference`).toBeNull();
+        if (fk.name === "failures_prior_failure_id_fkey") {
+          expect(rows.rows[0]?.rollback_proposal, `${fk.name} clears proposal`).toBeNull();
+          expect(rows.rows[0]?.rollback_proposed_at, `${fk.name} clears proposed_at`).toBeNull();
+        }
       }
     }
   });
@@ -483,6 +515,7 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
             "0016_tenant_scoped_foreign_keys.sql",
             "0017_tenant_registration.sql",
             "0018_failure_recurrence.sql",
+            "0019_failure_orphan_proposal_cleanup.sql",
           ],
           pending: [],
         });
@@ -519,6 +552,81 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
           [validPatchId],
         );
         expect(validPatch.rows[0]?.failure_id, "same-tenant patch kept").not.toBeNull();
+      } finally {
+        client.release();
+      }
+    } finally {
+      await admin.end().catch(() => undefined);
+      await baseAdminPool!
+        .query(`DROP DATABASE IF EXISTS ${legacyDatabase} WITH (FORCE)`)
+        .catch(() => undefined);
+    }
+  }, 60_000);
+
+  it("clears pre-existing orphaned rollback proposals when applying migration 0019", async () => {
+    const legacyDatabase = `kintsugi_fk_orphan_${process.pid}_${suffix}`;
+    await baseAdminPool!.query(`CREATE DATABASE ${legacyDatabase}`);
+    const legacyUrl = new URL(baseDatabaseUrl);
+    legacyUrl.pathname = `/${legacyDatabase}`;
+    const legacyUrlText = legacyUrl.toString();
+    const admin = createAdminPool(legacyUrlText, { max: 2 });
+    admin.on("error", () => undefined);
+
+    try {
+      const client = await admin.connect();
+      try {
+        const all = await loadMigrations();
+        const pre = all.filter(
+          (migration) =>
+            migration.name < "0019_failure_orphan_proposal_cleanup.sql",
+        );
+        await runMigrations(client as unknown as MigrationClient, pre);
+
+        const tenantId = String(
+          (
+            await client.query(
+              `INSERT INTO tenants (name, slug) VALUES ('Legacy Orphan', $1) RETURNING id`,
+              [`legacy-orphan-${suffix}`],
+            )
+          ).rows[0]?.id,
+        );
+        const priorId = await insertRow(client, "failures", tenantId);
+        const laterId = await insertRow(client, "failures", tenantId, {
+          prior_failure_id: priorId,
+          rollback_proposal: JSON.stringify({ status: "proposed" }),
+          rollback_proposed_at: "2026-05-01T12:00:00.000Z",
+        });
+
+        await client.query("DELETE FROM failures WHERE id = $1", [priorId]);
+        const orphan = await client.query(
+          `SELECT prior_failure_id, rollback_proposal, rollback_proposed_at
+           FROM failures WHERE id = $1`,
+          [laterId],
+        );
+        expect(orphan.rows).toHaveLength(1);
+        expect(orphan.rows[0]?.prior_failure_id).toBeNull();
+        expect(orphan.rows[0]?.rollback_proposal).not.toBeNull();
+        expect(orphan.rows[0]?.rollback_proposed_at).not.toBeNull();
+
+        const report = await runMigrations(
+          client as unknown as MigrationClient,
+          all,
+        );
+        expect(report).toEqual({
+          applied: ["0019_failure_orphan_proposal_cleanup.sql"],
+          pending: [],
+        });
+
+        const cleared = await client.query(
+          `SELECT tenant_id, prior_failure_id, rollback_proposal, rollback_proposed_at
+           FROM failures WHERE id = $1`,
+          [laterId],
+        );
+        expect(cleared.rows).toHaveLength(1);
+        expect(String(cleared.rows[0]?.tenant_id)).toBe(tenantId);
+        expect(cleared.rows[0]?.prior_failure_id).toBeNull();
+        expect(cleared.rows[0]?.rollback_proposal).toBeNull();
+        expect(cleared.rows[0]?.rollback_proposed_at).toBeNull();
       } finally {
         client.release();
       }

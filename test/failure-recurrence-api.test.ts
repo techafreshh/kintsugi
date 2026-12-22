@@ -202,6 +202,49 @@ describe("failure recurrence serialization", () => {
     expect(listEntry.rollback_proposal).toEqual(proposal());
   });
 
+  it("suppresses an orphaned rollback proposal when prior failure id is null", () => {
+    const orphan = failureRecord({
+      priorFailureId: null,
+      rollbackProposal: proposal(),
+      rollbackProposedAt: "2026-05-01T12:00:00.000Z",
+    });
+    const cleared = {
+      prior_failure_id: null,
+      linked_failure_id: null,
+      recurrence_of: null,
+      previous_failure_id: null,
+      original_failure_id: null,
+      first_failure_id: null,
+      root_failure_id: null,
+      linked_failure_ids: [],
+      prior_failure: null,
+      rollback_proposal: null,
+      rollback_proposed: false,
+      rollback_proposed_at: null,
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
+    };
+
+    const listEntry = serializeFailureListEntry({
+      failure: orphan,
+      fingerprint: FINGERPRINT,
+    });
+    expect(listEntry).toMatchObject(cleared);
+    expect(listEntry.recurrence).toMatchObject(cleared);
+
+    const detail = serializeFailureDetail({
+      failure: orphan,
+      fingerprint: FINGERPRINT,
+      diagnosis: null,
+      patches: [],
+      replays: [],
+      auditEvents: [],
+      traces: [],
+    });
+    expect(detail).toMatchObject(cleared);
+    expect(detail.recurrence).toMatchObject(cleared);
+  });
+
   it("exposes the same recurrence fields on list entries and safe defaults when absent", () => {
     const linked: FailureListEntry = {
       failure: failureRecord(),
@@ -373,5 +416,60 @@ describe("failure recurrence HTTP payloads", () => {
       rollback_proposed: true,
       rollback_patch_id: PATCH_ID,
     });
+  });
+
+  it("returns a coherent cleared recurrence for an orphaned rollback proposal", async () => {
+    const orphanRecord: FailureDetailData = {
+      ...failureRecord({
+        priorFailureId: null,
+        rollbackProposal: proposal(),
+        rollbackProposedAt: "2026-05-01T12:00:00.000Z",
+      }),
+      diagnosis: null,
+      patches: [],
+      replays: [],
+      auditEvents: [],
+      traces: [],
+    };
+    const app = createApp({
+      auth: new FakeAuthService(),
+      artifacts: new ArtifactStore({ root: artifactRoot }),
+      instances: instancesStub,
+      capture: captureStub,
+      failures: createFailureService({
+        repository: new MemoryFailureRepository(orphanRecord),
+      }),
+    });
+    const headers = { cookie: `kintsugi_session=${TOKEN_A}` };
+    const cleared = {
+      prior_failure_id: null,
+      linked_failure_id: null,
+      recurrence_of: null,
+      previous_failure_id: null,
+      original_failure_id: null,
+      first_failure_id: null,
+      root_failure_id: null,
+      linked_failure_ids: [],
+      prior_failure: null,
+      rollback_proposal: null,
+      rollback_proposed: false,
+      rollback_proposed_at: null,
+      rollback_patch_id: null,
+      rollback_target_patch_id: null,
+    };
+
+    const list = await app.request("/api/failures", { headers });
+    expect(list.status).toBe(200);
+    const listBody = (await list.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(listBody.failures[0]).toMatchObject(cleared);
+    expect(listBody.failures[0]?.recurrence).toMatchObject(cleared);
+
+    const detail = await app.request(`/api/failures/${FAILURE_ID}`, { headers });
+    expect(detail.status).toBe(200);
+    const detailBody = (await detail.json()) as Record<string, unknown>;
+    expect(detailBody).toMatchObject(cleared);
+    expect(detailBody.recurrence).toMatchObject(cleared);
   });
 });
