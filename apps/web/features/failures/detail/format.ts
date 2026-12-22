@@ -54,6 +54,11 @@ export function assertionResultLabel(passed: boolean): string {
   return passed ? "passed" : "failed";
 }
 
+/** Count badge label for the replay card; singular only for exactly one. */
+export function replayCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "replay" : "replays"}`;
+}
+
 /** Only terminal replay outcomes have evaluated assertion results. */
 export function isTerminalReplayOutcome(outcome: string): boolean {
   const label = outcomeLabel(outcome);

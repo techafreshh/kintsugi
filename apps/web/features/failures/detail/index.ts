@@ -49,6 +49,7 @@ export {
   isTerminalReplayOutcome,
   outcomeBadgeVariant,
   outcomeLabel,
+  replayCountLabel,
   riskBadgeVariant,
   riskLabel,
   showReplayStatusBadge,
