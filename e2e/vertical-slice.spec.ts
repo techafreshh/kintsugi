@@ -14,6 +14,7 @@ import {
   EXPECTED_ASSERTION_NAMES,
   EXPECTED_PATCH_TARGET,
 } from "./fixtures/fixture-data.js";
+import { assertPersistentInstanceControls } from "./fixtures/instance-controls.js";
 import {
   assertScreenshotArtifact,
   captureViewportScreenshot,
@@ -301,102 +302,7 @@ test("onboarding → capture → replay → approve → verified", async ({ page
   });
 
   await test.step("persistent Error Workflow installer and test failure after reload", async () => {
-    await page.goto(`${state.baseUrl}/app/instances/`, {
-      waitUntil: "domcontentloaded",
-    });
-    const instanceSection = page.locator(
-      'section[aria-label="Connected instances"]',
-    );
-    await expect(instanceSection).toBeVisible();
-    await expect(
-      instanceSection.getByRole("heading", {
-        name: state.instance.label,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByRole("heading", {
-        name: "Install the Error Workflow",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByRole("button", {
-        name: "Download Error Workflow JSON",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByRole("button", {
-        name: "Copy Error Workflow JSON",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByRole("heading", {
-        name: "Send a test failure",
-        exact: true,
-      }),
-    ).toBeVisible();
-
-    const workflowResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url() ===
-          `${state.baseUrl}/api/instances/${createBody.id}/error-workflow` &&
-        response.request().method() === "GET",
-    );
-    const downloadPromise = page.waitForEvent("download");
-    await instanceSection
-      .getByRole("button", {
-        name: "Download Error Workflow JSON",
-        exact: true,
-      })
-      .click();
-    const workflowResponse = await workflowResponsePromise;
-    const workflowBody = await jsonBody<{ nodes: unknown[] }>(
-      workflowResponse,
-      200,
-      "GET /api/instances/:id/error-workflow",
-    );
-    expect(workflowBody.nodes.length).toBeGreaterThanOrEqual(2);
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe(
-      "kintsugi-error-workflow.json",
-    );
-    await expect(
-      instanceSection.getByText("Error Workflow JSON downloaded.", {
-        exact: true,
-      }),
-    ).toBeVisible();
-
-    const testResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url() ===
-          `${state.baseUrl}/api/instances/${createBody.id}/test-failure` &&
-        response.request().method() === "POST",
-    );
-    await instanceSection
-      .getByRole("button", { name: "Send test failure", exact: true })
-      .click();
-    const testResponse = await testResponsePromise;
-    const testBody = await jsonBody<{
-      ok: boolean;
-      failure_id: string;
-      created: boolean;
-    }>(testResponse, 200, "POST /api/instances/:id/test-failure");
-    expect(testBody.ok).toBe(true);
-    expect(testBody.failure_id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-    );
-    await expect(
-      instanceSection.getByText("Test failure sent", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByText(testBody.failure_id, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      instanceSection.getByRole("link", { name: "View failure", exact: true }),
-    ).toBeVisible();
+    await assertPersistentInstanceControls(page, state, createBody.id);
   });
 
   await test.step("signed error hook → capture → diagnosis → patch", async () => {
