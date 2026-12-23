@@ -11,6 +11,13 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import {
+  buildProxyAttemptKey,
+  extractProxyCaller,
+  PROXY_CALLER_PARAM,
+  PROXY_ITEM_PARAM,
+  PROXY_NODE_PARAM,
+} from "./proxy-caller.js";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -407,11 +414,12 @@ export function createRunnerMockProxy(cassetteInput?: unknown): RunnerMockProxy 
   const matchedAttempts = new Map<string, number>();
   const handle = (request: unknown): RunnerMockResponse => {
     const fields = describeRequest(request);
+    const attemptKey = buildProxyAttemptKey(fields.key, extractProxyCaller(request));
     const entry =
       fields.method !== "" && fields.url !== "" ? entries.get(fields.key) ?? null : null;
     if (entry !== null) {
-      const attempt = (matchedAttempts.get(fields.key) ?? 0) + 1;
-      matchedAttempts.set(fields.key, attempt);
+      const attempt = (matchedAttempts.get(attemptKey) ?? 0) + 1;
+      matchedAttempts.set(attemptKey, attempt);
       const recovered = attempt > 1 && isRetryableStatus(entry.status);
       const status = recovered ? 200 : entry.status;
       const body = recovered ? { ok: true, retried: true } : entry.body;
@@ -572,6 +580,9 @@ export async function startMockProxyServer(
             url: originalUrl,
             body,
             headers: request.headers,
+            node: parsed.searchParams.get(PROXY_NODE_PARAM) ?? undefined,
+            item: parsed.searchParams.get(PROXY_ITEM_PARAM) ?? undefined,
+            caller: parsed.searchParams.get(PROXY_CALLER_PARAM) ?? undefined,
           });
           const responseBody = typeof result.body === "string"
             ? result.body

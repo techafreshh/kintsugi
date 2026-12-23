@@ -172,6 +172,57 @@ describe("runner mock proxy", () => {
     });
   });
 
+  it("scopes retry recovery attempts per node/item caller", () => {
+    const cassette = [
+      {
+        request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+        response: {
+          status: 429,
+          headers: { "content-type": "application/json" },
+          body: { error: "rate_limited" },
+        },
+      },
+    ];
+    const proxy = createRunnerMockProxy(cassette);
+    const request = {
+      method: "POST",
+      url: INVOICE_URL,
+      body: INVOICE_BODY,
+    };
+
+    expect(proxy.handle({ ...request, node: "Node A", item: 0 }).status).toBe(429);
+    expect(proxy.handle({ ...request, node: "Node A", item: 0 }).status).toBe(200);
+    expect(proxy.handle({ ...request, node: "Node B", item: 0 }).status).toBe(429);
+    expect(proxy.handle({ ...request, node: "Node A", item: 1 }).status).toBe(429);
+    expect(proxy.handle({ ...request, node: "Node A", item: 1 }).status).toBe(200);
+    expect(proxy.handle({ ...request, caller: "caller-1" }).status).toBe(429);
+    expect(proxy.handle({ ...request, caller: "caller-1" }).status).toBe(200);
+    expect(proxy.handle({ ...request, caller: "caller-2" }).status).toBe(429);
+    expect(proxy.calls.map((call) => call.status)).toEqual([
+      429, 200, 429, 429, 200, 429, 200, 429,
+    ]);
+    expect(proxy.calls.every((call) => call.key === buildCassetteKey("POST", INVOICE_URL, INVOICE_BODY))).toBe(true);
+  });
+
+  it("lets an explicit caller override node/item identity", () => {
+    const proxy = createRunnerMockProxy([
+      {
+        request: { method: "GET", url: INVOICE_URL },
+        response: { status: 429, body: { error: "rate_limited" } },
+      },
+    ]);
+
+    expect(
+      proxy.handle({ method: "GET", url: INVOICE_URL, node: "Node A", item: 0, caller: "shared" }).status,
+    ).toBe(429);
+    expect(
+      proxy.handle({ method: "GET", url: INVOICE_URL, node: "Node B", item: 1, caller: "shared" }).status,
+    ).toBe(200);
+    expect(
+      proxy.handle({ method: "GET", url: INVOICE_URL, node: "Node A", item: 0 }).status,
+    ).toBe(429);
+  });
+
   it("keeps permanent recorded failures unchanged across repeated matched calls", () => {
     const cassette = [
       {
@@ -235,6 +286,63 @@ describe("runner mock proxy", () => {
       violations: 2,
       totalCalls: 2,
     });
+  });
+
+  it("scopes retry recovery per caller over loopback HTTP query and header channels", async () => {
+    const server = await startMockProxyServer({
+      cassette: [
+        {
+          request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    try {
+      const base = `${server.url}/__proxy?url=${encodeURIComponent(INVOICE_URL)}`;
+      const post = (url: string, headers: Record<string, string> = {}) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(INVOICE_BODY),
+        });
+
+      const a0First = await post(`${base}&node=Node%20A&item=0`);
+      expect(a0First.status).toBe(429);
+      const a0Retry = await post(`${base}&node=Node%20A&item=0`);
+      expect(a0Retry.status).toBe(200);
+      expect(await a0Retry.json()).toEqual({ ok: true, retried: true });
+
+      const b0First = await post(`${base}&node=Node%20B&item=0`);
+      expect(b0First.status).toBe(429);
+
+      const headerFirst = await post(base, {
+        "x-kintsugi-node": "Node B",
+        "x-kintsugi-item": "1",
+      });
+      expect(headerFirst.status).toBe(429);
+      const headerRetry = await post(base, {
+        "x-kintsugi-node": "Node B",
+        "x-kintsugi-item": "1",
+      });
+      expect(headerRetry.status).toBe(200);
+
+      const callerFirst = await post(`${base}&caller=worker-1`);
+      expect(callerFirst.status).toBe(429);
+      const callerRetry = await post(`${base}&caller=worker-1`);
+      expect(callerRetry.status).toBe(200);
+      const callerOther = await post(`${base}&caller=worker-2`);
+      expect(callerOther.status).toBe(429);
+
+      expect(server.report().calls.map((call) => call.status)).toEqual([
+        429, 200, 429, 429, 200, 429, 200, 429,
+      ]);
+    } finally {
+      await server.close();
+    }
   });
 
   it("serves health, proxy, and report endpoints over loopback HTTP", async () => {

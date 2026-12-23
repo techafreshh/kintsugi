@@ -4,6 +4,8 @@
  * trigger entry points with a synthetic captured-payload node, and rewrites
  * HTTP request URLs to the loopback mock proxy.
  */
+import { PROXY_ITEM_PARAM, PROXY_NODE_PARAM } from "./proxy-caller.js";
+
 type UnknownRecord = Record<string, unknown>;
 
 export const KINTSUGI_TRIGGER_NODE = "Kintsugi Trigger";
@@ -107,41 +109,60 @@ export function buildCapturedPayloadCode(payload: unknown): string {
   ].join("\n");
 }
 
-export function rewriteHttpUrl(value: unknown, proxyBase: string): unknown {
+export function proxyCallerExpressionTail(nodeName?: unknown): string {
+  if (typeof nodeName !== "string") return "";
+  const trimmed = nodeName.trim();
+  if (trimmed === "") return "";
+  const encoded = encodeURIComponent(trimmed).replace(/'/g, "%27");
+  return ` + '&${PROXY_NODE_PARAM}=${encoded}&${PROXY_ITEM_PARAM}=' + ($itemIndex || 0)`;
+}
+
+export function rewriteHttpUrl(
+  value: unknown,
+  proxyBase: string,
+  nodeName?: string,
+): unknown {
   if (typeof value !== "string" || value.trim() === "") return value;
   const base = `${proxyBase.replace(/\/+$/, "")}/__proxy?url=`;
+  const tail = proxyCallerExpressionTail(nodeName);
+  const wrapStatic = (plain: string): string =>
+    tail === "" ? plain : `={{ '${plain.replace(/'/g, "%27")}'${tail} }}`;
   if (value.startsWith("=")) {
     const inner = value.slice(1);
     const fullExpression = /^\s*\{\{([\s\S]+)\}\}\s*$/.exec(inner);
     if (fullExpression !== null) {
       const expression = (fullExpression[1] ?? "").trim();
-      return `={{ '${base}' + encodeURIComponent(${expression}) }}`;
+      return `={{ '${base}' + encodeURIComponent(${expression})${tail} }}`;
     }
     if (inner.includes("{{")) {
       const template = inner.replace(/\{\{([\s\S]*?)\}\}/g, (_, expr: string) => `\${${expr}}`);
-      return `={{ '${base}' + encodeURIComponent(\`${template}\`) }}`;
+      return `={{ '${base}' + encodeURIComponent(\`${template}\`)${tail} }}`;
     }
-    return `${base}${encodeURIComponent(inner)}`;
+    return wrapStatic(`${base}${encodeURIComponent(inner)}`);
   }
   if (/^\s*\{\{/.test(value) && value.includes("}}")) {
     const template = value.replace(/\{\{([\s\S]*?)\}\}/g, (_, expr: string) => `\${${expr}}`);
-    return `={{ '${base}' + encodeURIComponent(\`${template}\`) }}`;
+    return `={{ '${base}' + encodeURIComponent(\`${template}\`)${tail} }}`;
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
-    return `${base}${encodeURIComponent(value)}`;
+    return wrapStatic(`${base}${encodeURIComponent(value)}`);
   }
   return value;
 }
 
 const REQUEST_URL_PARAMETER_KEYS = new Set(["url", "requesturl", "uri", "endpoint"]);
 
-function rewriteRequestUrlParameters(parameters: UnknownRecord, proxyBase: string): UnknownRecord {
+function rewriteRequestUrlParameters(
+  parameters: UnknownRecord,
+  proxyBase: string,
+  nodeName?: string,
+): UnknownRecord {
   const copy: UnknownRecord = {};
   for (const [key, entry] of Object.entries(parameters)) {
     const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
     copy[key] =
       REQUEST_URL_PARAMETER_KEYS.has(normalized) && typeof entry === "string"
-        ? rewriteHttpUrl(entry, proxyBase)
+        ? rewriteHttpUrl(entry, proxyBase, nodeName)
         : entry;
   }
   return copy;
@@ -158,7 +179,11 @@ export function rewriteWorkflowHttpUrls(
       if (!isRecord(node) || !isHttpNode(node)) return node;
       const rewritten: UnknownRecord = { ...node };
       if (isRecord(node.parameters)) {
-        rewritten.parameters = rewriteRequestUrlParameters(node.parameters, proxyBase);
+        rewritten.parameters = rewriteRequestUrlParameters(
+          node.parameters,
+          proxyBase,
+          typeof node.name === "string" ? node.name : undefined,
+        );
       }
       return rewritten;
     }),

@@ -73,6 +73,61 @@ function normalizeMethod(value) {
 function makeKey(method, url, bodyHash) {
   return `${method}:${url}:${bodyHash}`;
 }
+const PROXY_NODE_PARAM = "node";
+const PROXY_ITEM_PARAM = "item";
+const PROXY_CALLER_PARAM = "caller";
+const PROXY_NODE_HEADER = "x-kintsugi-node";
+const PROXY_ITEM_HEADER = "x-kintsugi-item";
+const PROXY_CALLER_HEADER = "x-kintsugi-caller";
+const CALLER_KEYS = ["caller", "callerId", "caller_id"];
+const NODE_KEYS = ["node", "nodeName", "node_name"];
+const ITEM_KEYS = ["item", "itemIndex", "item_index"];
+function proxyCallerText(value) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? "" : trimmed;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
+}
+function buildProxyCallerKey(parts) {
+  const caller = proxyCallerText(parts.caller);
+  if (caller !== "") return `caller:${caller}`;
+  const node = proxyCallerText(parts.node);
+  const item = proxyCallerText(parts.item);
+  if (node === "" && item === "") return "";
+  return `node:${node}\u0000item:${item}`;
+}
+function buildProxyAttemptKey(requestKey, parts) {
+  const callerKey = buildProxyCallerKey(parts);
+  return callerKey === "" ? requestKey : `${requestKey}|${callerKey}`;
+}
+function headerText(headers, name) {
+  if (!isRec(headers)) return "";
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== name) continue;
+    const raw = Array.isArray(value) ? value[0] : value;
+    const parsed = proxyCallerText(raw);
+    if (parsed !== "") return parsed;
+  }
+  return "";
+}
+function pickCallerField(record, keys, headers, headerName) {
+  for (const key of keys) {
+    const value = proxyCallerText(record[key]);
+    if (value !== "") return value;
+  }
+  return headerText(headers, headerName);
+}
+function extractProxyCaller(request) {
+  if (!isRec(request)) return { caller: "", node: "", item: "" };
+  const headers = request.headers;
+  return {
+    caller: pickCallerField(request, CALLER_KEYS, headers, PROXY_CALLER_HEADER),
+    node: pickCallerField(request, NODE_KEYS, headers, PROXY_NODE_HEADER),
+    item: pickCallerField(request, ITEM_KEYS, headers, PROXY_ITEM_HEADER),
+  };
+}
 function parseKey(key) {
   const trimmed = String(key || "").trim();
   const first = trimmed.indexOf(":");
@@ -275,10 +330,11 @@ function handleRequest(request) {
   const body = pick(request, ["body", "requestBody", "request_body", "payload"]);
   const bodyHash = explicit || hashBody(body);
   const key = makeKey(method, url, bodyHash);
+  const attemptKey = buildProxyAttemptKey(key, extractProxyCaller(request));
   const entry = entries.get(key) || null;
   if (entry) {
-    const attempt = (matchedAttempts.get(key) || 0) + 1;
-    matchedAttempts.set(key, attempt);
+    const attempt = (matchedAttempts.get(attemptKey) || 0) + 1;
+    matchedAttempts.set(attemptKey, attempt);
     const recovered = attempt > 1 && isRetryableStatus(entry.status);
     const status = recovered ? 200 : entry.status;
     const responseBody = recovered ? { ok: true, retried: true } : entry.body;
@@ -366,6 +422,9 @@ const server = createServer(async (req, res) => {
         url: originalUrl,
         body,
         headers: req.headers,
+        node: parsed.searchParams.get(PROXY_NODE_PARAM) || undefined,
+        item: parsed.searchParams.get(PROXY_ITEM_PARAM) || undefined,
+        caller: parsed.searchParams.get(PROXY_CALLER_PARAM) || undefined,
       });
       const textBody = typeof result.body === "string"
         ? result.body

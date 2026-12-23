@@ -376,6 +376,65 @@ describe("runner asset mock-proxy executable", () => {
     }
   });
 
+  it("scopes retry recovery attempts per node/item caller", async () => {
+    const proxy = await startAssetProxy([
+      {
+        request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+        response: {
+          status: 429,
+          headers: { "content-type": "application/json" },
+          body: { error: "rate_limited" },
+        },
+      },
+    ]);
+    try {
+      const base = `${proxy.url}/__proxy?url=${encodeURIComponent(INVOICE_URL)}`;
+      const aFirst = await postJson(`${base}&node=Node%20A&item=0`, INVOICE_BODY);
+      expect(aFirst.status).toBe(429);
+      const aRetry = await postJson(`${base}&node=Node%20A&item=0`, INVOICE_BODY);
+      expect(aRetry.status).toBe(200);
+      expect(await aRetry.json()).toEqual({ ok: true, retried: true });
+
+      const bFirst = await postJson(`${base}&node=Node%20B&item=0`, INVOICE_BODY);
+      expect(bFirst.status).toBe(429);
+
+      const headerInit = {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-kintsugi-node": "Node A",
+          "x-kintsugi-item": "1",
+        },
+        body: JSON.stringify(INVOICE_BODY),
+      };
+      const headerFirst = await fetch(base, headerInit);
+      expect(headerFirst.status).toBe(429);
+      const headerRetry = await fetch(base, headerInit);
+      expect(headerRetry.status).toBe(200);
+      expect(await headerRetry.json()).toEqual({ ok: true, retried: true });
+
+      const callerFirst = await postJson(`${base}&caller=worker-1`, INVOICE_BODY);
+      expect(callerFirst.status).toBe(429);
+      const callerRetry = await postJson(`${base}&caller=worker-1`, INVOICE_BODY);
+      expect(callerRetry.status).toBe(200);
+      const callerOther = await postJson(`${base}&caller=worker-2`, INVOICE_BODY);
+      expect(callerOther.status).toBe(429);
+
+      const report = (await (await fetch(`${proxy.url}/__report`)).json()) as {
+        mockedCalls: number;
+        calls: Array<Record<string, unknown>>;
+      };
+      expect(report.mockedCalls).toBe(8);
+      expect(report.calls.map((call) => call.status)).toEqual([
+        429, 200, 429, 429, 200, 429, 200, 429,
+      ]);
+      const expectedKey = `POST:${INVOICE_URL}:${sha256(JSON.stringify(INVOICE_BODY))}`;
+      expect(report.calls.every((call) => call.key === expectedKey)).toBe(true);
+    } finally {
+      await proxy.close();
+    }
+  });
+
   it("accepts query, path-encoded, and header original URL channels", async () => {
     const cassette = [
       {
@@ -498,6 +557,58 @@ async function captureResponse(response: Response) {
 }
 
 describe("runner asset mock-proxy parity with TypeScript mirror", () => {
+  it("matches caller-scoped retry recovery across distinct node/item and explicit callers", async () => {
+    const cassette = parityExchanges();
+    const tsProxy = await startMockProxyServer({ cassette });
+    const assetProxy = await startAssetProxy(cassette);
+    try {
+      const retryPath = `/__proxy?url=${encodeURIComponent(RETRY_URL)}`;
+      const postInit: RequestInit = {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(RETRY_BODY),
+      };
+      const steps: Array<{ path: string; expectedStatus: number }> = [
+        { path: `${retryPath}&node=A&item=0`, expectedStatus: 429 },
+        { path: `${retryPath}&node=A&item=0`, expectedStatus: 200 },
+        { path: `${retryPath}&node=B&item=0`, expectedStatus: 429 },
+        { path: `${retryPath}&node=A&item=0`, expectedStatus: 200 },
+        { path: `${retryPath}&node=A&item=1`, expectedStatus: 429 },
+        { path: `${retryPath}&node=A&item=1`, expectedStatus: 200 },
+        { path: `${retryPath}&caller=worker-1`, expectedStatus: 429 },
+        { path: `${retryPath}&caller=worker-1`, expectedStatus: 200 },
+        { path: `${retryPath}&caller=worker-2`, expectedStatus: 429 },
+      ];
+      for (const step of steps) {
+        const tsResponse = await fetch(`${tsProxy.url}${step.path}`, postInit);
+        const assetResponse = await fetch(`${assetProxy.url}${step.path}`, postInit);
+        const [tsCaptured, assetCaptured] = await Promise.all([
+          captureResponse(tsResponse),
+          captureResponse(assetResponse),
+        ]);
+        expect(tsCaptured.status).toBe(step.expectedStatus);
+        expect(assetCaptured).toEqual(tsCaptured);
+      }
+      const tsReport = (await (
+        await fetch(`${tsProxy.url}/__report`)
+      ).json()) as Record<string, unknown>;
+      const assetReport = (await (
+        await fetch(`${assetProxy.url}/__report`)
+      ).json()) as Record<string, unknown>;
+      expect(assetReport).toMatchObject({
+        mockedCalls: 9,
+        violations: 0,
+        totalCalls: 9,
+      });
+      for (const field of SHARED_REPORT_FIELDS) {
+        expect(assetReport[field], field).toEqual(tsReport[field]);
+      }
+    } finally {
+      await assetProxy.close();
+      await tsProxy.close();
+    }
+  });
+
   it.each(CASSETTE_SHAPES)(
     "matches responses and shared report fields for %s",
     async (_name, cassette) => {
