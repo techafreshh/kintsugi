@@ -52,7 +52,7 @@
   "expected": {
     "failure_class": "expression_error",
     "patch_valid": true,
-    "allowed_patch_ops": ["set_retry"],
+    "allowed_patch_ops": ["set_expression"],
     "replay_outcome": "passed",
     "assertions_passed": true
   },
