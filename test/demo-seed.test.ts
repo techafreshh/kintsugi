@@ -91,7 +91,7 @@ class MemoryDemoSeedRepository implements DemoSeedRepository {
 }
 
 describe("demo fixture", () => {
-  it("defines one fixed demo tenant, instance, and three paired failures", () => {
+  it("defines one fixed demo tenant, instance, two paired failures, and one unpaired credentials-refused failure", () => {
     const fixture = buildDemoFixture();
     expect(fixture.tenant).toMatchObject({
       id: DEMO_TENANT_ID,
@@ -161,6 +161,16 @@ describe("demo fixture", () => {
         expect(Number.isFinite(Date.parse(failure.replay.createdAt))).toBe(true);
       }
     }
+
+    const paired = fixture.failures.filter(
+      (failure) => failure.patch !== null && failure.replay !== null,
+    );
+    const unpaired = fixture.failures.filter(
+      (failure) => failure.patch === null && failure.replay === null,
+    );
+    expect(paired).toHaveLength(2);
+    expect(unpaired).toHaveLength(1);
+    expect(unpaired[0]?.id).toBe(DEMO_FAILURE_DIAGNOSED_ID);
 
     const refused = fixture.failures[2];
     expect(refused).toMatchObject({
