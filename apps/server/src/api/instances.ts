@@ -6,6 +6,7 @@
  * intake lives in `hooks.ts`.
  */
 import type { Context, Hono } from "hono";
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 import type { AuthContext } from "../auth/service.js";
 import type { TestFailureService } from "../capture/index.js";
 import {
@@ -50,7 +51,7 @@ export function serializeInstance(record: InstanceRecord): InstanceView {
     base_url: record.baseUrl,
     status: record.status,
     deployment_type: record.deploymentType,
-    scopes: [...record.scopes],
+    scopes: normalizeInstanceScopes(record.scopes),
     health_status: record.healthStatus,
     last_checked_at: toIso(record.lastCheckedAt),
     created_at: toIso(record.createdAt) ?? "",

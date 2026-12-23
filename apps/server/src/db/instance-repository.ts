@@ -3,6 +3,7 @@
  * `tenantScope` so forced RLS isolates each tenant; hook-token lookup scans
  * the unscoped tenant registry and probes each tenant scope like sessions.
  */
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 import type {
   InstanceRecord,
   InstanceRepository,
@@ -78,7 +79,7 @@ function mapInstance(row: Record<string, unknown>): InstanceRecord {
     webhookTokenHash: nullableString(row.webhook_token_hash),
     webhookSecretHash: nullableString(row.webhook_secret_hash),
     deploymentType: parseDeploymentType(row.deployment_type),
-    scopes: parseScopes(row.scopes),
+    scopes: normalizeInstanceScopes(parseScopes(row.scopes)),
     healthStatus: nullableString(row.health_status),
     lastCheckedAt: toNullableDate(row.last_checked_at),
     disconnectedAt: toNullableDate(row.disconnected_at),

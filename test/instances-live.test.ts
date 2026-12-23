@@ -110,7 +110,9 @@ interface N8nStub {
   close: () => Promise<void>;
 }
 
-function startN8nStub(): Promise<N8nStub> {
+function startN8nStub(
+  scopes: string[] = ["workflow:read", "workflow:write"],
+): Promise<N8nStub> {
   const requests: RecordedRequest[] = [];
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -123,7 +125,7 @@ function startN8nStub(): Promise<N8nStub> {
         body: Buffer.concat(chunks).toString("utf8"),
       });
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ data: [], scopes: ["workflow:read", "workflow:write"] }));
+      res.end(JSON.stringify({ data: [], scopes }));
     });
   });
   return new Promise((resolve, reject) => {
@@ -624,4 +626,182 @@ describeLive("instances against live Postgres", () => {
       audit_events: [],
     });
   });
+
+  it("serves legacy placeholder rows as [] without altering legitimate scopes", async () => {
+    const legacyId = randomUUID();
+    const singleId = randomUUID();
+    const multiId = randomUUID();
+    await tenantScope(applicationPool!, tenantAId).run(async (client) => {
+      const insert = `INSERT INTO instances (
+          id, tenant_id, name, base_url, status, deployment_type,
+          scopes, health_status
+        ) VALUES ($1, $2, $3, $4, 'active', 'self_hosted', $5::jsonb, 'healthy')`;
+      await client.query(insert, [
+        legacyId,
+        tenantAId,
+        "Legacy scopes",
+        "https://legacy.example.test",
+        JSON.stringify(["workflows:read"]),
+      ]);
+      await client.query(insert, [
+        singleId,
+        tenantAId,
+        "Single scope",
+        "https://single.example.test",
+        JSON.stringify(["workflow:read"]),
+      ]);
+      await client.query(insert, [
+        multiId,
+        tenantAId,
+        "Multi scope",
+        "https://multi.example.test",
+        JSON.stringify(["workflows:read", "workflows:write"]),
+      ]);
+    });
+
+    const listResponse = await app.request("/api/instances", {
+      headers: cookie(tokenA),
+    });
+    expect(listResponse.status).toBe(200);
+    const listed = (await listResponse.json()) as {
+      instances: Array<Record<string, unknown>>;
+    };
+    const byId = new Map(listed.instances.map((row) => [String(row.id), row]));
+    expect(byId.get(legacyId)?.scopes).toEqual([]);
+    expect(byId.get(singleId)?.scopes).toEqual(["workflow:read"]);
+    expect(byId.get(multiId)?.scopes).toEqual([
+      "workflows:read",
+      "workflows:write",
+    ]);
+
+    for (const [id, expected] of [
+      [legacyId, []],
+      [singleId, ["workflow:read"]],
+      [multiId, ["workflows:read", "workflows:write"]],
+    ] as const) {
+      const detail = await app.request(`/api/instances/${id}`, {
+        headers: cookie(tokenA),
+      });
+      expect(detail.status).toBe(200);
+      const body = (await detail.json()) as Record<string, unknown>;
+      expect(body.scopes).toEqual(expected);
+    }
+  });
+
+  it("normalizes a legacy placeholder probe result on onboarding", async () => {
+    const legacyStub = await startN8nStub(["workflows:read"]);
+    try {
+      const created = await postJson(
+        app,
+        "/api/instances",
+        {
+          label: "Legacy probe",
+          base_url: legacyStub.baseUrl,
+          api_key: API_KEY,
+        },
+        cookie(tokenA),
+      );
+      expect(created.status).toBe(201);
+      const body = (await created.json()) as Record<string, unknown>;
+      expect(body.scopes).toEqual([]);
+      const stored = await fetchInstanceRow(tenantAId, String(body.id));
+      expect(stored?.scopes).toEqual([]);
+    } finally {
+      await legacyStub.close();
+    }
+  });
+});
+
+describeLive("instance legacy scope migration upgrade", () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const databaseName = `kintsugi_instance_scopes_${process.pid}_${suffix}`;
+
+  it("backfills pre-0021 placeholder rows and preserves legitimate scopes", async () => {
+    const baseAdmin = createAdminPool(baseDatabaseUrl, { max: 1 });
+    await baseAdmin.query(`CREATE DATABASE ${databaseName}`);
+    const testUrl = new URL(baseDatabaseUrl);
+    testUrl.pathname = `/${databaseName}`;
+    const admin = createAdminPool(testUrl.toString(), { max: 2 });
+    admin.on("error", () => undefined);
+    try {
+      const client = await admin.connect();
+      try {
+        const all = await loadMigrations();
+        const pre = all.filter(
+          (migration) =>
+            migration.name < "0021_instance_legacy_scope_cleanup.sql",
+        );
+        await runMigrations(client as unknown as MigrationClient, pre);
+
+        const tenantId = String(
+          (
+            await client.query(
+              `INSERT INTO tenants (name, slug) VALUES ('Legacy Scope', $1) RETURNING id`,
+              [`legacy-scope-${suffix}`],
+            )
+          ).rows[0]?.id,
+        );
+        const legacyId = randomUUID();
+        const singleId = randomUUID();
+        const multiId = randomUUID();
+        const updatedAt = "2026-01-01T00:00:00.000Z";
+        const insert = `INSERT INTO instances (
+            id, tenant_id, name, base_url, status, deployment_type,
+            scopes, health_status, updated_at
+          ) VALUES ($1, $2, $3, $4, 'active', 'self_hosted', $5::jsonb, 'healthy', $6::timestamptz)`;
+        const rows: Array<[string, string[]]> = [
+          [legacyId, ["workflows:read"]],
+          [singleId, ["workflow:read"]],
+          [multiId, ["workflows:read", "workflows:write"]],
+        ];
+        for (const [id, scopes] of rows) {
+          await client.query(insert, [
+            id,
+            tenantId,
+            `Scope ${id.slice(0, 4)}`,
+            "https://scope.example.test",
+            JSON.stringify(scopes),
+            updatedAt,
+          ]);
+        }
+
+        const report = await runMigrations(
+          client as unknown as MigrationClient,
+          all,
+        );
+        expect(report).toEqual({
+          applied: ["0021_instance_legacy_scope_cleanup.sql"],
+          pending: [],
+        });
+
+        const result = await client.query(
+          `SELECT id, scopes, updated_at FROM instances
+           WHERE tenant_id = $1 ORDER BY id`,
+          [tenantId],
+        );
+        const byId = new Map(
+          result.rows.map((row) => [String(row.id), row]),
+        );
+        expect(byId.get(legacyId)?.scopes).toEqual([]);
+        expect(byId.get(singleId)?.scopes).toEqual(["workflow:read"]);
+        expect(byId.get(multiId)?.scopes).toEqual([
+          "workflows:read",
+          "workflows:write",
+        ]);
+        for (const id of [legacyId, singleId, multiId]) {
+          expect(
+            (byId.get(id)?.updated_at as Date).toISOString(),
+          ).toBe(updatedAt);
+        }
+      } finally {
+        client.release();
+      }
+    } finally {
+      await admin.end().catch(() => undefined);
+      await baseAdmin
+        .query(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`)
+        .catch(() => undefined);
+      await baseAdmin.end().catch(() => undefined);
+    }
+  }, 60_000);
 });

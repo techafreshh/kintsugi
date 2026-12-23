@@ -3,6 +3,7 @@
  * failure-list payloads (issue #107). Never throws; malformed entries and
  * missing fields degrade safely instead of leaking into components.
  */
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 import type {
   InstanceItem,
   LastEventEntry,
@@ -58,7 +59,7 @@ export function parseInstanceItem(value: unknown): InstanceItem | null {
       "deployment_type",
       "deploymentType",
     ]),
-    scopes: stringArray(value.scopes),
+    scopes: normalizeInstanceScopes(stringArray(value.scopes)),
     healthStatus: firstString(value, ["health_status", "healthStatus"]),
     lastCheckedAt: firstString(value, ["last_checked_at", "lastCheckedAt"]),
     createdAt: firstString(value, ["created_at", "createdAt"]),

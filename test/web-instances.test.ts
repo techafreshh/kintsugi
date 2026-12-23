@@ -147,6 +147,22 @@ describe("instance payload parsing", () => {
     });
   });
 
+  it("normalizes legacy placeholder scopes and keeps real scope sets", () => {
+    expect(
+      parseInstanceItem(serverInstance({ scopes: ["workflows:read"] }))
+        ?.scopes,
+    ).toEqual([]);
+    expect(
+      parseInstanceItem(serverInstance({ scopes: ["workflow:read"] }))
+        ?.scopes,
+    ).toEqual(["workflow:read"]);
+    expect(
+      parseInstanceItem(
+        serverInstance({ scopes: ["workflows:read", "workflows:write"] }),
+      )?.scopes,
+    ).toEqual(["workflows:read", "workflows:write"]);
+  });
+
   it("drops malformed rows and rejects non-list payloads", () => {
     expect(parseInstanceItem(null)).toBeNull();
     expect(parseInstanceItem({ label: "No id" })).toBeNull();
@@ -336,6 +352,12 @@ describe("instance presentation", () => {
 
   it("classifies recorded, empty, and full-access scope sets", () => {
     expect(scopeState(["workflow:read", "workflow:execute"])).toBe("recorded");
+    expect(scopeState(["workflow:read"])).toBe("recorded");
+    expect(scopeState(["workflows:read", "workflows:write"])).toBe(
+      "recorded",
+    );
+    expect(scopeState(["workflows:read"])).toBe("empty");
+    expect(scopeState([" Workflows:Read "])).toBe("empty");
     expect(scopeState([])).toBe("empty");
     expect(scopeState([" ", ""])).toBe("empty");
     for (const token of [
@@ -367,6 +389,10 @@ describe("instance presentation", () => {
     expect(emptyText).toContain("full-access API key");
     expect(emptyText).toContain("scoped n8n API key");
 
+    const legacyWarning = scopeWarning(["workflows:read"]);
+    expect(legacyWarning).toEqual(emptyWarning);
+    expect(scopeBadgeLabel(["workflows:read"])).toBe("No scopes recorded");
+
     const fullAccessWarning = scopeWarning(["*"]);
     expect(fullAccessWarning).not.toBeNull();
     expect(fullAccessWarning?.state).toBe("full_access");
@@ -376,6 +402,9 @@ describe("instance presentation", () => {
     expect(fullAccessText).toContain("scoped n8n API key");
 
     expect(scopeBadgeLabel(["workflow:read"])).toBe("Scopes recorded");
+    expect(scopeBadgeLabel(["workflows:read", "workflows:write"])).toBe(
+      "Scopes recorded",
+    );
     expect(scopeBadgeLabel([])).toBe("No scopes recorded");
     expect(scopeBadgeLabel(["all"])).toBe("Full-access API key");
   });

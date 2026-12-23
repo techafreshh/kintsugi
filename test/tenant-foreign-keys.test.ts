@@ -517,6 +517,7 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
             "0018_failure_recurrence.sql",
             "0019_failure_orphan_proposal_cleanup.sql",
             "0020_recurrence_scan_indexes.sql",
+            "0021_instance_legacy_scope_cleanup.sql",
           ],
           pending: [],
         });
@@ -617,6 +618,7 @@ describeLive("tenant-scoped foreign keys against live Postgres", () => {
           applied: [
             "0019_failure_orphan_proposal_cleanup.sql",
             "0020_recurrence_scan_indexes.sql",
+            "0021_instance_legacy_scope_cleanup.sql",
           ],
           pending: [],
         });
