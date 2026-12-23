@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   REPLAY_ASSERTION_TYPES,
+  buildCassetteFromExecution,
   createDefaultAssertions,
   createLocalRunnerClient,
   createRunnerStrategies,
   createRunnerStrategy,
   type ReplayStrategyInput,
 } from "../apps/server/src/replay/index.js";
+import { buildTestFailurePayload } from "../apps/server/src/capture/test-failure-payload.js";
+import { applyPatchOps } from "../packages/core/src/patchOps.js";
 
 const NOW = "2026-03-05T10:00:00.000Z";
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -155,6 +158,64 @@ describe("embedded local runner replay client", () => {
     expect(execution.violations).toBe(0);
     expect(Number(execution.mockedCalls ?? execution.mocked_calls)).toBe(1);
     expect(assertions.every((assertion) => assertion.passed)).toBe(true);
+  });
+
+  it("passes a synthetic test-failure 429 replay after the set_retry patch", async () => {
+    const payload = buildTestFailurePayload("kintsugi-test-474");
+    const workflow = payload.workflow as Record<string, unknown>;
+    const execution = payload.execution as Record<string, unknown>;
+    const patchedWorkflow = applyPatchOps(workflow, [
+      { op: "set_retry", nodeId: "HTTP Request", retries: 3, retryOnFail: true },
+    ]);
+    const patchedCassette = buildCassetteFromExecution(execution, patchedWorkflow).entries;
+    expect(patchedCassette).toHaveLength(1);
+    expect(patchedCassette[0]?.status).toBe(429);
+
+    const strategy = createRunnerStrategy({
+      client: createLocalRunnerClient({ env: {} }),
+    });
+    const patched = await strategy.execute(
+      strategyInput(patchedWorkflow, {
+        cassette: patchedCassette,
+        payload: { testFailure: true },
+      }),
+    );
+    const assertions = patched.assertions as Array<{ name: string; passed: boolean }>;
+    expect(patched.outcome).toBe("passed");
+    expect(patched.violations).toBe(0);
+    expect(Number(patched.mockedCalls ?? patched.mocked_calls)).toBe(2);
+    expect(assertions.map((assertion) => assertion.name)).toEqual([
+      ...REPLAY_ASSERTION_TYPES,
+    ]);
+    expect(assertions.every((assertion) => assertion.passed)).toBe(true);
+    expect(
+      assertions.find((assertion) => assertion.name === "failing_node_succeeds")?.passed,
+    ).toBe(true);
+    expect(
+      assertions.find((assertion) => assertion.name === "output_shape")?.passed,
+    ).toBe(true);
+
+    const unpatchedCassette = buildCassetteFromExecution(execution, workflow).entries;
+    const unpatched = await strategy.execute(
+      strategyInput(workflow, {
+        cassette: unpatchedCassette,
+        payload: { testFailure: true },
+      }),
+    );
+    const unpatchedAssertions = unpatched.assertions as Array<{
+      name: string;
+      passed: boolean;
+    }>;
+    expect(unpatched.outcome).toBe("failed");
+    expect(unpatched.violations).toBe(0);
+    expect(Number(unpatched.mockedCalls ?? unpatched.mocked_calls)).toBe(1);
+    expect(
+      unpatchedAssertions.find((assertion) => assertion.name === "failing_node_succeeds")
+        ?.passed,
+    ).toBe(false);
+    expect(
+      unpatchedAssertions.find((assertion) => assertion.name === "output_shape")?.passed,
+    ).toBe(false);
   });
 
   it("records unmatched outbound requests as violations without live egress", async () => {
