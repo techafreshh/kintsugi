@@ -12,5 +12,6 @@ export interface AppEnv {
   Variables: {
     auth: AuthContext;
     loginRateLimit: LoginRateLimitState;
+    streamingResponse?: boolean;
   };
 }
