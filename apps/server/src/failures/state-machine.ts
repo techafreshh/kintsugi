@@ -126,9 +126,9 @@ const PERSISTED_STATUS_GROUPS: Readonly<
 
 /**
  * Maps a list query status token (PRD pill vocabulary or legacy alias) onto
- * every persisted failure status it represents. PRD pills match their full
- * persisted group; raw persisted tokens that differ from the pill keep their
- * exact-match legacy behavior. Returns null when no persisted status exists.
+ * every persisted failure status it represents. Both PRD pills and legacy
+ * aliases resolve through the shared pill contract to their full persisted
+ * group. Returns null when no persisted status exists.
  */
 export function normalizeListStatusFilter(
   value: unknown,
@@ -138,8 +138,6 @@ export function normalizeListStatusFilter(
   if (pill === "") return null;
   const group = PERSISTED_STATUS_GROUPS[pill];
   if (group === undefined) return null;
-  const direct = normalizeStatus(value);
-  if (direct !== null && direct !== pill) return [direct];
   return [...group];
 }
 

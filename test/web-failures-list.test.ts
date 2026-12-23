@@ -278,22 +278,36 @@ describe("failure list filters", () => {
   it("matches patched rows under both patch_ready and legacy patched filters", () => {
     const rows = [
       row({ id: "persisted-patched", status: "patched" }),
+      row({ id: "patching-now", status: "patching" }),
       row({ id: "already-ready", status: "patch_ready" }),
       row({ id: "verified", status: "verified" }),
       row({ id: "received", status: "received" }),
+      row({ id: "dismissed-row", status: "dismissed" }),
+      row({ id: "rejected-row", status: "rejected" }),
     ];
-    expect(
-      filterFailures(rows, filters({ status: "patch_ready" })).map((r) => r.id),
-    ).toEqual(["persisted-patched", "already-ready"]);
-    expect(
-      filterFailures(rows, filters({ status: "patched" })).map((r) => r.id),
-    ).toEqual(["persisted-patched", "already-ready"]);
+    const patchReadyIds = [
+      "persisted-patched",
+      "patching-now",
+      "already-ready",
+    ];
+    for (const status of ["patch_ready", "patched", "patching"]) {
+      expect(
+        filterFailures(rows, filters({ status })).map((r) => r.id),
+        status,
+      ).toEqual(patchReadyIds);
+    }
     expect(
       filterFailures(rows, filters({ status: "new" })).map((r) => r.id),
     ).toEqual(["received"]);
     expect(
       filterFailures(rows, filters({ status: "replaying" })),
     ).toEqual([]);
+    for (const status of ["dismissed", "rejected"]) {
+      expect(
+        filterFailures(rows, filters({ status })).map((r) => r.id),
+        status,
+      ).toEqual(["dismissed-row", "rejected-row"]);
+    }
   });
 
   it("detects active filters only for real values", () => {

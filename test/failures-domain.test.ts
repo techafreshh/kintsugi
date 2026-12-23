@@ -175,26 +175,27 @@ describe("failure lifecycle state machine", () => {
   it("maps list filter tokens onto persisted failure status groups", () => {
     const mapping: Array<[string, string[] | null]> = [
       ["new", ["new", "received"]],
-      ["received", ["received"]],
+      ["received", ["new", "received"]],
       ["diagnosing", ["diagnosing"]],
       ["diagnosed", ["diagnosed"]],
       ["patch_ready", ["patched", "patching"]],
-      ["patched", ["patched"]],
-      ["patching", ["patching"]],
+      ["patched", ["patched", "patching"]],
+      ["patching", ["patched", "patching"]],
       ["replaying", ["verifying"]],
       ["verifying", ["verifying"]],
       ["replay_failed", ["replay_failed", "failed"]],
       ["replayFailed", ["replay_failed", "failed"]],
-      ["failed", ["failed"]],
+      ["failed", ["replay_failed", "failed"]],
       ["awaiting-approval", ["awaiting_approval", "flagged"]],
-      ["flagged", ["flagged"]],
+      ["awaiting_approval", ["awaiting_approval", "flagged"]],
+      ["flagged", ["awaiting_approval", "flagged"]],
       ["published", ["published", "promoted"]],
-      ["promoted", ["promoted"]],
+      ["promoted", ["published", "promoted"]],
       ["verified", ["verified"]],
       ["rolled_back", ["rolled_back", "reverted"]],
-      ["reverted", ["reverted"]],
+      ["reverted", ["rolled_back", "reverted"]],
       ["dismissed", ["dismissed", "rejected"]],
-      ["rejected", ["rejected"]],
+      ["rejected", ["dismissed", "rejected"]],
       ["replay_passed", null],
       ["publishing", null],
       ["bogus", null],
@@ -501,7 +502,10 @@ describe("failure service use cases", () => {
     });
 
     await service.list(TENANT_A, { status: "patched" });
-    expect(repository.listCalls[4]?.filters.statuses).toEqual(["patched"]);
+    expect(repository.listCalls[4]?.filters.statuses).toEqual([
+      "patched",
+      "patching",
+    ]);
 
     await service.list(TENANT_A, { status: "replaying" });
     expect(repository.listCalls[5]).toEqual({
@@ -516,7 +520,10 @@ describe("failure service use cases", () => {
     });
 
     await service.list(TENANT_A, { status: "rejected" });
-    expect(repository.listCalls[6]?.filters.statuses).toEqual(["rejected"]);
+    expect(repository.listCalls[6]?.filters.statuses).toEqual([
+      "dismissed",
+      "rejected",
+    ]);
 
     await service.list(TENANT_A, { status: "dismissed" });
     expect(repository.listCalls[7]?.filters.statuses).toEqual([
@@ -525,7 +532,22 @@ describe("failure service use cases", () => {
     ]);
 
     await service.list(TENANT_A, { status: "failed" });
-    expect(repository.listCalls[8]?.filters.statuses).toEqual(["failed"]);
+    expect(repository.listCalls[8]?.filters.statuses).toEqual([
+      "replay_failed",
+      "failed",
+    ]);
+
+    await service.list(TENANT_A, { status: "patching" });
+    expect(repository.listCalls[9]?.filters.statuses).toEqual([
+      "patched",
+      "patching",
+    ]);
+
+    await service.list(TENANT_A, { status: "received" });
+    expect(repository.listCalls[10]?.filters.statuses).toEqual([
+      "new",
+      "received",
+    ]);
   });
 
   it("enriches list and detail entries with deterministic fingerprints", async () => {
