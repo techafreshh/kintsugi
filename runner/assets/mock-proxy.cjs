@@ -262,6 +262,11 @@ for (const entry of collected) entries.set(entry.key, entry);
 
 const calls = [];
 const violations = [];
+const matchedAttempts = new Map();
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 598);
+}
 
 function handleRequest(request) {
   const method = normalizeMethod(pick(request, METHOD_KEYS));
@@ -272,11 +277,19 @@ function handleRequest(request) {
   const key = makeKey(method, url, bodyHash);
   const entry = entries.get(key) || null;
   if (entry) {
+    const attempt = (matchedAttempts.get(key) || 0) + 1;
+    matchedAttempts.set(key, attempt);
+    const recovered = attempt > 1 && isRetryableStatus(entry.status);
+    const status = recovered ? 200 : entry.status;
+    const responseBody = recovered ? { ok: true, retried: true } : entry.body;
+    const headers = recovered
+      ? { "content-type": "application/json" }
+      : Object.assign({}, entry.headers);
     calls.push({
       method, url, bodyHash, body_hash: bodyHash, key,
-      matched: true, status: entry.status, body,
+      matched: true, status, body,
     });
-    return { status: entry.status, body: entry.body, headers: Object.assign({}, entry.headers) };
+    return { status, body: responseBody, headers };
   }
   violations.push({ method, url, bodyHash, body_hash: bodyHash, key, reason: "unmatched_request", status: 599 });
   calls.push({

@@ -396,15 +396,28 @@ function describeRequest(input: unknown): {
   };
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 598);
+}
+
 export function createRunnerMockProxy(cassetteInput?: unknown): RunnerMockProxy {
   const entries = buildEntryMap(cassetteInput);
   const calls: RunnerMockCall[] = [];
   const violationRecords: RunnerMockViolation[] = [];
+  const matchedAttempts = new Map<string, number>();
   const handle = (request: unknown): RunnerMockResponse => {
     const fields = describeRequest(request);
     const entry =
       fields.method !== "" && fields.url !== "" ? entries.get(fields.key) ?? null : null;
     if (entry !== null) {
+      const attempt = (matchedAttempts.get(fields.key) ?? 0) + 1;
+      matchedAttempts.set(fields.key, attempt);
+      const recovered = attempt > 1 && isRetryableStatus(entry.status);
+      const status = recovered ? 200 : entry.status;
+      const body = recovered ? { ok: true, retried: true } : entry.body;
+      const headers = recovered
+        ? { "content-type": "application/json" }
+        : { ...entry.headers };
       calls.push({
         method: fields.method,
         url: fields.url,
@@ -412,14 +425,10 @@ export function createRunnerMockProxy(cassetteInput?: unknown): RunnerMockProxy 
         body_hash: fields.bodyHash,
         key: fields.key,
         matched: true,
-        status: entry.status,
+        status,
         body: fields.body,
       });
-      return {
-        status: entry.status,
-        body: entry.body,
-        headers: { ...entry.headers },
-      };
+      return { status, body, headers };
     }
     violationRecords.push({
       method: fields.method,

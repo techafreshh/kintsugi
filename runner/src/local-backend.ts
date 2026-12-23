@@ -54,6 +54,15 @@ function nodeFailed(result: UnknownRecord): boolean {
   return result.status === "error" || result.ok === false;
 }
 
+function retryAttemptsFor(node: UnknownRecord): number {
+  if (node.retryOnFail !== true) return 1;
+  const configured = [node.maxTries, node.retries].find(
+    (value) => typeof value === "number" && Number.isFinite(value),
+  ) as number | undefined;
+  const raw = configured ?? 3;
+  return Math.min(5, Math.max(1, Math.floor(raw)));
+}
+
 interface GraphResult {
   nodeResults: UnknownRecord[];
   output: unknown;
@@ -119,11 +128,27 @@ async function executeWorkflowGraph(
     if (node === undefined) continue;
     const inputItems = pendingInputs.get(name) ?? [];
     const started = Date.now();
-    const outcome = await executeLocalNode(
+    const retryConfigured = node.retryOnFail === true;
+    const maxAttempts = retryAttemptsFor(node);
+    let attempts = 0;
+    let outcome = await executeLocalNode(
       { ...node, name } as { name: string; type: string; parameters?: UnknownRecord },
       inputItems,
       context,
     );
+    attempts += 1;
+    while (
+      outcome.status === "error" &&
+      attempts < maxAttempts &&
+      !isStopped()
+    ) {
+      outcome = await executeLocalNode(
+        { ...node, name } as { name: string; type: string; parameters?: UnknownRecord },
+        inputItems,
+        context,
+      );
+      attempts += 1;
+    }
     const durationMs = Math.max(0, Date.now() - started);
     const failed = outcome.status === "error";
     const result: UnknownRecord = {
@@ -137,6 +162,7 @@ async function executeWorkflowGraph(
       output: outcome.output,
       items_out: outcome.items.length,
       durationMs,
+      ...(retryConfigured ? { attempts } : {}),
     };
     nodeResults.push(result);
     if (failed) {

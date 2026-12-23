@@ -415,6 +415,138 @@ describe("local runner backend execution", () => {
     }
   });
 
+  it("retries a configured HTTP node after a recorded 429 until it succeeds", async () => {
+    const url = "https://api.example.test/rate-limited";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "Retry HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 3,
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "Retry HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      payload: { id: 1 },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.error ?? null).toBeNull();
+    expect(result.workflowFailed).toBe(false);
+    expect(result.mockedCalls).toBe(2);
+    expect(result.violations).toBe(0);
+    const httpNode = result.nodeResults.find(
+      (node) => (node as { name: string }).name === "Retry HTTP",
+    ) as Record<string, unknown>;
+    expect(httpNode.status).toBe("success");
+    expect(httpNode.attempts).toBe(2);
+    expect(JSON.stringify(httpNode.output)).toContain("retried");
+  });
+
+  it("fails a recorded 429 when the node does not enable retries", async () => {
+    const url = "https://api.example.test/rate-limited";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.workflowFailed).toBe(true);
+    expect(result.mockedCalls).toBe(1);
+    expect(result.violations).toBe(0);
+    const httpNode = result.nodeResults.find(
+      (node) => (node as { name: string }).name === "HTTP",
+    ) as Record<string, unknown>;
+    expect(httpNode.status).toBe("error");
+    expect(httpNode.error).toBe("Request failed with status code 429");
+    expect(httpNode.attempts).toBeUndefined();
+  });
+
+  it("treats maxTries as total attempts and fails when capped at one", async () => {
+    const url = "https://api.example.test/rate-limited";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 1,
+            retries: 3,
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.workflowFailed).toBe(true);
+    expect(result.mockedCalls).toBe(1);
+    expect(result.violations).toBe(0);
+    const httpNode = result.nodeResults.find(
+      (node) => (node as { name: string }).name === "HTTP",
+    ) as Record<string, unknown>;
+    expect(httpNode.status).toBe("error");
+    expect(httpNode.attempts).toBe(1);
+  });
+
   it("keeps resolved HTTP header and body values literal without double evaluation", async () => {
     const seen: Array<{
       url: string;

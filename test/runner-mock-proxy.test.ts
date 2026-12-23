@@ -129,6 +129,114 @@ describe("runner mock proxy", () => {
     ]);
   });
 
+  it("returns a recorded retryable failure once then recovers the retry to HTTP 200", () => {
+    const cassette = [
+      {
+        request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+        response: {
+          status: 429,
+          headers: { "content-type": "application/json" },
+          body: { error: "rate_limited" },
+        },
+      },
+    ];
+    const proxy = createRunnerMockProxy(cassette);
+
+    const first = proxy.handle({
+      method: "POST",
+      url: INVOICE_URL,
+      body: INVOICE_BODY,
+    });
+    expect(first).toEqual({
+      status: 429,
+      body: { error: "rate_limited" },
+      headers: { "content-type": "application/json" },
+    });
+
+    const second = proxy.handle({
+      method: "POST",
+      url: INVOICE_URL,
+      body: INVOICE_BODY,
+    });
+    expect(second).toEqual({
+      status: 200,
+      body: { ok: true, retried: true },
+      headers: { "content-type": "application/json" },
+    });
+    expect(proxy.calls.map((call) => call.status)).toEqual([429, 200]);
+    expect(proxy.calls.every((call) => call.matched)).toBe(true);
+    expect(proxy.stats()).toMatchObject({
+      mockedCalls: 2,
+      violations: 0,
+      totalCalls: 2,
+    });
+  });
+
+  it("keeps permanent recorded failures unchanged across repeated matched calls", () => {
+    const cassette = [
+      {
+        request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+        response: {
+          status: 400,
+          headers: { "content-type": "application/json" },
+          body: { error: "bad_request" },
+        },
+      },
+    ];
+    const proxy = createRunnerMockProxy(cassette);
+
+    for (const _ of [1, 2]) {
+      const response = proxy.handle({
+        method: "POST",
+        url: INVOICE_URL,
+        body: INVOICE_BODY,
+      });
+      expect(response).toEqual({
+        status: 400,
+        body: { error: "bad_request" },
+        headers: { "content-type": "application/json" },
+      });
+    }
+    expect(proxy.calls.map((call) => call.status)).toEqual([400, 400]);
+    expect(proxy.stats()).toMatchObject({
+      mockedCalls: 2,
+      violations: 0,
+      totalCalls: 2,
+    });
+  });
+
+  it("never recovers unmatched request violations", () => {
+    const cassette = [
+      {
+        request: { method: "POST", url: INVOICE_URL, body: INVOICE_BODY },
+        response: {
+          status: 429,
+          headers: { "content-type": "application/json" },
+          body: { error: "rate_limited" },
+        },
+      },
+    ];
+    const proxy = createRunnerMockProxy(cassette);
+
+    for (const _ of [1, 2]) {
+      const response = proxy.handle({
+        method: "POST",
+        url: "https://api.example.test/missing",
+        body: INVOICE_BODY,
+      });
+      expect(response).toEqual({
+        status: 599,
+        body: UNMATCHED_RESPONSE_BODY,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    expect(proxy.stats()).toMatchObject({
+      mockedCalls: 0,
+      violations: 2,
+      totalCalls: 2,
+    });
+  });
+
   it("serves health, proxy, and report endpoints over loopback HTTP", async () => {
     const server = await startMockProxyServer({ cassette: invoiceCassette() });
     try {
