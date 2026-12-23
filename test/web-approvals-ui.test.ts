@@ -64,6 +64,10 @@ describe("approvals route and UI contracts", () => {
     expect(page).toContain("Suspense");
     expect(page).toContain("Show all patches");
     expect(page).toContain("APPROVALS_PATH");
+    expect(page).toContain("useAuth");
+    expect(page).toContain("const role = auth?.role ?? null");
+    expect(page).toContain("role={role}");
+    expect(page).toContain("approvalActionDisabledReason(item, action, role)");
     expect(page).not.toContain("window.location.search");
     expect(page).not.toContain("popstate");
   });
@@ -85,7 +89,12 @@ describe("approvals route and UI contracts", () => {
     expect(row).toContain("formatTimestamp");
     expect(row).toContain("ApprovalDiffSummary");
     expect(row).toContain("ApprovalReview");
-    expect(row).toContain("disabled={anyPending}");
+    expect(row).toContain("disabled={anyPending || disabledReason !== null}");
+    expect(row).toContain("approvalActionDisabledReason");
+    expect(row).toContain('data-slot="approval-action-reason"');
+    expect(row).toContain("text-muted-foreground");
+    expect(row).toContain("text-pretty");
+    expect(row).toContain("role: string | null");
     expect(row).toContain("aria-live=\"polite\"");
     expect(row).toContain("No further approval actions are available.");
     expect(row).toContain("flex-col gap-2 sm:flex-row");
@@ -201,6 +210,25 @@ describe("approvals route and UI contracts", () => {
     expect(read(`${featureDir}/actions.ts`)).toContain(
       'APPROVALS_PATH = "/app/approvals"',
     );
+  });
+
+  it("gates approval actions on owner role and passed replay (issue #477)", () => {
+    const actions = read(`${featureDir}/actions.ts`);
+    expect(actions).toContain("APPROVAL_OWNER_ONLY_REASON");
+    expect(actions).toContain("approvalReplayPassed");
+    expect(actions).toContain("approvalActionDisabledReason");
+    expect(actions).toContain("Only workspace owners can approve, roll back, send back, dismiss, or reject patches.");
+    expect(actions).toContain("no replay has been recorded yet");
+    expect(actions).toContain("the latest replay has not passed");
+    const barrel = read(`${featureDir}/index.ts`);
+    expect(barrel).toContain("APPROVAL_OWNER_ONLY_REASON");
+    expect(barrel).toContain("approvalActionDisabledReason");
+    expect(barrel).toContain("approvalReplayPassed");
+    const ledger = read("docs/UI_LIBRARY.md");
+    expect(ledger).toContain("issue #477");
+    expect(ledger).toContain("passed latest replay");
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("owner-role and passed-replay disable reasons");
   });
 
   it("removes sent_back from the server queue membership set", () => {

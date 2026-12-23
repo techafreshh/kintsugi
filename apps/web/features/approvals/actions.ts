@@ -1,12 +1,19 @@
 /**
- * Pure approval queue rules (issue #106): status visibility, per-status
- * actions, endpoint mapping, and confirmation copy. No React imports.
+ * Pure approval queue rules (issue #106/#477): status visibility, per-status
+ * actions, owner/replay gating, endpoint mapping, and confirmation copy.
+ * No React imports.
  */
 import { normalizeStatusKey } from "@/features/failures/list/status";
-import type { ApprovalAction } from "./types.js";
+import type { ApprovalAction, ApprovalQueueItem } from "./types.js";
 
 /** Approvals route contract; linked from the failures queue header. */
 export const APPROVALS_PATH = "/app/approvals";
+
+/** Adjacent disabled-state reason for every non-owner approval identity. */
+export const APPROVAL_OWNER_ONLY_REASON =
+  "Only workspace owners can approve, roll back, send back, dismiss, or reject patches.";
+
+const PASSING_REPLAY_TOKENS = new Set(["passed", "pass", "success"]);
 
 const AWAITING_DECISION_STATUSES = new Set([
   "patch_ready",
@@ -66,6 +73,51 @@ export function availableActionsForStatus(
   if (AWAITING_DECISION_STATUSES.has(key)) return AWAITING_ACTIONS;
   if (ROLLBACK_STATUSES.has(key)) return ROLLBACK_ACTIONS;
   return [];
+}
+
+function normalizedReplayToken(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const key = normalizeStatusKey(value);
+  return key === "" ? null : key;
+}
+
+/** Latest replay token: outcome wins when present, otherwise status. */
+function latestReplayToken(
+  item: Pick<ApprovalQueueItem, "replayOutcome" | "replayStatus">,
+): string | null {
+  return (
+    normalizedReplayToken(item.replayOutcome) ??
+    normalizedReplayToken(item.replayStatus)
+  );
+}
+
+/** Mirrors the server `replayPassed` gate for the approve action. */
+export function approvalReplayPassed(
+  item: Pick<ApprovalQueueItem, "replayOutcome" | "replayStatus">,
+): boolean {
+  const token = latestReplayToken(item);
+  return token !== null && PASSING_REPLAY_TOKENS.has(token);
+}
+
+/**
+ * Adjacent disabled-state reason for one approval action; null when the action
+ * is allowed for the current role and latest replay state.
+ */
+export function approvalActionDisabledReason(
+  item: Pick<ApprovalQueueItem, "replayOutcome" | "replayStatus">,
+  action: ApprovalAction,
+  role: string | null | undefined,
+): string | null {
+  const normalizedRole =
+    typeof role === "string" ? role.trim().toLowerCase() : "";
+  if (normalizedRole !== "owner") return APPROVAL_OWNER_ONLY_REASON;
+  if (action !== "approve") return null;
+  const token = latestReplayToken(item);
+  if (token === null) {
+    return "Approve & publish is disabled — no replay has been recorded yet.";
+  }
+  if (PASSING_REPLAY_TOKENS.has(token)) return null;
+  return `Approve & publish is disabled — the latest replay has not passed (${token}).`;
 }
 
 export function canonicalActionStatus(action: ApprovalAction): string {

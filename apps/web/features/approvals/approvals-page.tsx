@@ -13,8 +13,13 @@ import {
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { useAuth } from "@/features/auth";
 import { FAILURES_LIST_PATH } from "@/features/failures/list/paths";
-import { APPROVALS_PATH, parseSelectedPatchId } from "./actions";
+import {
+  APPROVALS_PATH,
+  approvalActionDisabledReason,
+  parseSelectedPatchId,
+} from "./actions";
 import { ApprovalRow } from "./approval-row";
 import {
   ApprovalsEmptyState,
@@ -52,6 +57,8 @@ type ApprovalsLoadState =
  * row-level conflict/error alerts.
  */
 function ApprovalsScreen(): React.ReactElement {
+  const { auth } = useAuth();
+  const role = auth?.role ?? null;
   const searchParams = useSearchParams();
   const selectedPatchId = parseSelectedPatchId(searchParams.toString());
   const [state, setState] = useState<ApprovalsLoadState>({ status: "loading" });
@@ -126,10 +133,11 @@ function ApprovalsScreen(): React.ReactElement {
   const handleRequestAction = useCallback(
     (item: ApprovalQueueItem, action: ApprovalAction): void => {
       if (pendingRef.current) return;
+      if (approvalActionDisabledReason(item, action, role) !== null) return;
       setFeedback((previous) => clearApprovalFeedback(previous, item.id));
       setDialogTarget({ item, action });
     },
-    [],
+    [role],
   );
 
   const handleCancel = useCallback((): void => {
@@ -278,6 +286,7 @@ function ApprovalsScreen(): React.ReactElement {
                   pending?.patchId === item.id ? pending.action : null
                 }
                 anyPending={pending !== null}
+                role={role}
                 feedback={feedback[item.id] ?? null}
                 selected={
                   hasSelectedPatch && item.id === selectedPatchId
