@@ -20,6 +20,7 @@ import { ApprovalDiffSummary } from "./approval-diff-summary";
 import { ApprovalReview } from "./approval-review";
 import {
   approvalActionCopy,
+  approvalActionDisabledReason,
   approvalFeedbackTitle,
   availableActionsForStatus,
 } from "./actions";
@@ -42,6 +43,8 @@ export interface ApprovalRowProps {
   pendingAction: ApprovalAction | null;
   /** Disables every row action while any mutation is in flight. */
   anyPending: boolean;
+  /** Session role; non-owners have every mutation disabled with a reason. */
+  role: string | null;
   feedback: ApprovalRowFeedback | null;
   /** Highlights the row targeted by the `?patch=` deep link. */
   selected?: boolean;
@@ -70,11 +73,23 @@ export function ApprovalRow({
   item,
   pendingAction,
   anyPending,
+  role,
   feedback,
   selected = false,
   onRequestAction,
 }: ApprovalRowProps): React.ReactElement {
-  const actions = availableActionsForStatus(item.status);
+  const actions = availableActionsForStatus(item.status).map((action) => ({
+    action,
+    copy: approvalActionCopy(action),
+    disabledReason: approvalActionDisabledReason(item, action, role),
+  }));
+  const disabledReasons = Array.from(
+    new Set(
+      actions
+        .map((entry) => entry.disabledReason)
+        .filter((reason): reason is string => reason !== null),
+    ),
+  );
   const replay = approvalReplaySummary(item);
 
   return (
@@ -155,21 +170,31 @@ export function ApprovalRow({
       <CardFooter className="min-w-0 border-t border-border">
         {actions.length > 0 ? (
           <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            {actions.map((action) => {
-              const copy = approvalActionCopy(action);
-              return (
-                <Button
-                  key={action}
-                  variant={copy.rowVariant}
-                  size="sm"
-                  className="w-full sm:w-auto"
-                  disabled={anyPending}
-                  onClick={() => onRequestAction(item, action)}
-                >
-                  {copy.label}
-                </Button>
-              );
-            })}
+            {actions.map(({ action, copy, disabledReason }) => (
+              <Button
+                key={action}
+                variant={copy.rowVariant}
+                size="sm"
+                className="w-full sm:w-auto"
+                disabled={anyPending || disabledReason !== null}
+                title={disabledReason ?? undefined}
+                onClick={() => onRequestAction(item, action)}
+              >
+                {copy.label}
+              </Button>
+            ))}
+            {disabledReasons.length > 0 ? (
+              <div
+                data-slot="approval-action-reason"
+                className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground"
+              >
+                {disabledReasons.map((reason) => (
+                  <p key={reason} className="text-pretty">
+                    {reason}
+                  </p>
+                ))}
+              </div>
+            ) : null}
             {pendingAction !== null ? (
               <span
                 aria-live="polite"

@@ -1,13 +1,16 @@
-/** Public barrel for the approvals queue feature (issue #106/#417). */
+/** Public barrel for the approvals queue feature (issue #106/#417/#477). */
 
 export { ApprovalsPage } from "./approvals-page";
 export { ApprovalReview } from "./approval-review";
 export { fetchApprovals, performApprovalAction } from "./client";
 export {
   APPROVALS_PATH,
+  APPROVAL_OWNER_ONLY_REASON,
   approvalActionCopy,
+  approvalActionDisabledReason,
   approvalActionPath,
   approvalFeedbackTitle,
+  approvalReplayPassed,
   availableActionsForStatus,
   canonicalActionStatus,
   isApprovalQueueVisible,

@@ -118,6 +118,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     rows (and composed inside onboarding), using a freshly rotated webhook
     secret for the Error Workflow JSON; no new installs, registry components,
     or token changes.
+  - issue #477: reused the existing `card`, `badge`, `alert`, and `button`
+    primitives on `/app/approvals` to gate approve & publish on a passed latest replay
+    and disable every approval mutation for non-owner roles, with
+    adjacent muted disabled-state reasons rendered in the existing action bar;
+    no new installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

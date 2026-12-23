@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   APPROVALS_PATH,
+  APPROVAL_OWNER_ONLY_REASON,
   approvalActionCopy,
+  approvalActionDisabledReason,
   approvalActionPath,
   approvalFeedbackTitle,
+  approvalReplayPassed,
   availableActionsForStatus,
   canonicalActionStatus,
   isApprovalQueueVisible,
@@ -316,6 +319,105 @@ describe("approval status and action rules", () => {
     expect(availableActionsForStatus("rolled_back")).toEqual([]);
     expect(availableActionsForStatus("sent_back")).toEqual([]);
     expect(availableActionsForStatus("dismissed")).toEqual([]);
+  });
+
+  it("derives replay-passed from outcome first, then status", () => {
+    expect(
+      approvalReplayPassed({ replayOutcome: "passed", replayStatus: "passed" }),
+    ).toBe(true);
+    expect(
+      approvalReplayPassed({ replayOutcome: "pass", replayStatus: null }),
+    ).toBe(true);
+    expect(
+      approvalReplayPassed({ replayOutcome: "success", replayStatus: null }),
+    ).toBe(true);
+    expect(
+      approvalReplayPassed({ replayOutcome: null, replayStatus: "Passed" }),
+    ).toBe(true);
+    expect(
+      approvalReplayPassed({ replayOutcome: null, replayStatus: "replay_passed" }),
+    ).toBe(false);
+    expect(approvalReplayPassed({ replayOutcome: null, replayStatus: null })).toBe(
+      false,
+    );
+    expect(
+      approvalReplayPassed({ replayOutcome: "failed", replayStatus: "passed" }),
+    ).toBe(false);
+    expect(
+      approvalReplayPassed({ replayOutcome: null, replayStatus: "failed" }),
+    ).toBe(false);
+  });
+
+  it("allows owner approve only when the latest replay passed", () => {
+    expect(
+      approvalActionDisabledReason(
+        item({ replayOutcome: "passed", replayStatus: "passed" }),
+        "approve",
+        "owner",
+      ),
+    ).toBeNull();
+    expect(
+      approvalActionDisabledReason(
+        item({ replayOutcome: null, replayStatus: "passed" }),
+        "approve",
+        " Owner ",
+      ),
+    ).toBeNull();
+
+    const missingReplay = item({ replayOutcome: null, replayStatus: null });
+    expect(approvalActionDisabledReason(missingReplay, "approve", "owner")).toBe(
+      "Approve & publish is disabled — no replay has been recorded yet.",
+    );
+
+    for (const token of ["failed", "queued", "running", "error"]) {
+      const row = item({ replayOutcome: null, replayStatus: token });
+      expect(approvalActionDisabledReason(row, "approve", "owner")).toBe(
+        `Approve & publish is disabled — the latest replay has not passed (${token}).`,
+      );
+    }
+
+    const failedOutcome = item({
+      replayOutcome: "failed",
+      replayStatus: "passed",
+    });
+    expect(
+      approvalActionDisabledReason(failedOutcome, "approve", "owner"),
+    ).toBe(
+      "Approve & publish is disabled — the latest replay has not passed (failed).",
+    );
+  });
+
+  it("keeps non-approve actions available to owners regardless of replay", () => {
+    const missingReplay = item({ replayOutcome: null, replayStatus: null });
+    const failedReplay = item({
+      replayOutcome: "failed",
+      replayStatus: "failed",
+    });
+    for (const action of ["rollback", "send_back", "dismiss", "reject"] as const) {
+      expect(
+        approvalActionDisabledReason(missingReplay, action, "owner"),
+      ).toBeNull();
+      expect(
+        approvalActionDisabledReason(failedReplay, action, "owner"),
+      ).toBeNull();
+    }
+  });
+
+  it("blocks every approval mutation for non-owner roles", () => {
+    const passed = item({ replayOutcome: "passed", replayStatus: "passed" });
+    for (const role of ["member", "Member", "viewer", "", null, undefined]) {
+      for (const action of [
+        "approve",
+        "rollback",
+        "send_back",
+        "dismiss",
+        "reject",
+      ] as const) {
+        expect(approvalActionDisabledReason(passed, action, role), action).toBe(
+          APPROVAL_OWNER_ONLY_REASON,
+        );
+      }
+    }
   });
 
   it("maps actions to canonical outcomes and encoded POST endpoints", () => {
