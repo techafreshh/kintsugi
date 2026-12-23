@@ -120,6 +120,11 @@ describe("golden eval harness", () => {
 
     const fieldMapping = result.cases.find((entry) => entry.id === "http-422-field-mapping");
     expect(fieldMapping?.patch_ops).toEqual(["set_expression"]);
+
+    const propertyExpression = result.cases.find(
+      (entry) => entry.id === "property-expression-error",
+    );
+    expect(propertyExpression?.patch_ops).toEqual(["set_expression"]);
   });
 
   it("fails the 90% gate when a case expectation regresses and honors a lower threshold", async () => {

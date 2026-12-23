@@ -1,0 +1,262 @@
+import { describe, expect, it } from "vitest";
+import {
+  planPatch,
+  type PatchDiagnosisView,
+} from "../apps/server/src/pipeline/patch-plan.js";
+
+const workflowFixture = () => ({
+  name: "Order Mapping",
+  nodes: [
+    {
+      id: "webhook-1",
+      name: "Order Webhook",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2,
+      parameters: { path: "orders", httpMethod: "POST" },
+    },
+    {
+      id: "map-1",
+      name: "Map Fields",
+      type: "n8n-nodes-base.set",
+      typeVersion: 3.4,
+      parameters: {
+        assignments: {
+          assignments: [
+            {
+              id: "customer-email",
+              name: "customer_email",
+              value: "={{ $json.customer_email }}",
+              type: "string",
+            },
+          ],
+        },
+      },
+    },
+  ],
+  connections: {
+    "Order Webhook": {
+      main: [[{ node: "Map Fields", type: "main", index: 0 }]],
+    },
+  },
+});
+
+const expressionDiagnosis: PatchDiagnosisView = {
+  failureClass: "expression_error",
+  failure_class: "expression_error",
+  rootCause: "Property or reference error: an expression read a missing or undefined property",
+  ruleHits: ["property_error"],
+  rule_hits: ["property_error"],
+  affectedNodes: ["Map Fields"],
+  affected_nodes: ["Map Fields"],
+};
+
+function executionWithJson(json: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: "exec-475",
+    workflowId: "wf-475",
+    status: "error",
+    data: {
+      resultData: {
+        runData: {
+          "Map Fields": [
+            {
+              executionStatus: "error",
+              error: {
+                message:
+                  "Cannot read properties of undefined (reading 'customer_email')",
+              },
+              data: { main: [[{ json }]] },
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+function runExpressionPlan(input: {
+  workflow?: Record<string, unknown>;
+  diagnosis?: PatchDiagnosisView;
+  execution?: unknown;
+}) {
+  const result = planPatch({
+    workflow: input.workflow ?? workflowFixture(),
+    diagnosis: input.diagnosis ?? expressionDiagnosis,
+    affectedNodes: ["Map Fields"],
+    execution: input.execution,
+  });
+  expect(result.status).toBe("patch_ready");
+  if (result.status !== "patch_ready") throw new Error("expected patch_ready");
+  return result;
+}
+
+describe("expression/property patch planning (issue #475)", () => {
+  it("rewrites the failing Set expression to the observed incoming field", () => {
+    const workflow = workflowFixture();
+    const snapshot = JSON.parse(JSON.stringify(workflow)) as typeof workflow;
+    const result = runExpressionPlan({
+      workflow,
+      execution: executionWithJson({ email: "buyer@example.test" }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.email }}",
+      },
+    ]);
+    expect(result.ops.some((op) => op.op === "set_retry")).toBe(false);
+    expect(result.changedNodes).toEqual(["Map Fields"]);
+    expect(result.riskLevel).toBe("low");
+    const nodes = result.patchedWorkflow.nodes as Array<Record<string, unknown>>;
+    expect(nodes[1]).toMatchObject({
+      name: "Map Fields",
+      parameters: {
+        assignments: {
+          assignments: [{ value: "={{ $json.email }}" }],
+        },
+      },
+    });
+    expect(workflow).toEqual(snapshot);
+  });
+
+  it("still picks email when unrelated observed fields are present", () => {
+    const result = runExpressionPlan({
+      execution: executionWithJson({
+        id: "ord-475",
+        status: "new",
+        created_at: "2026-03-01T10:00:00.000Z",
+        invoiceId: "inv-1",
+        email: "buyer@example.test",
+      }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.email }}",
+      },
+    ]);
+  });
+
+  it("guards unresolved property chains when no incoming fields are observable", () => {
+    const workflow = workflowFixture();
+    const node = (workflow.nodes as Array<Record<string, unknown>>)[1] as Record<
+      string,
+      unknown
+    >;
+    node.parameters = {
+      assignments: {
+        assignments: [
+          {
+            id: "greeting",
+            name: "greeting",
+            value: "={{ 'Hello ' + $json.customer.name }}",
+            type: "string",
+          },
+          {
+            id: "email",
+            name: "email",
+            value: "={{ $json['customer_email'] }}",
+            type: "string",
+          },
+        ],
+      },
+    };
+    const result = runExpressionPlan({
+      workflow,
+      diagnosis: {
+        ...expressionDiagnosis,
+        affectedNodes: ["Map Fields"],
+        affected_nodes: ["Map Fields"],
+      },
+      execution: null,
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ 'Hello ' + $json?.customer?.name }}",
+      },
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.1.value",
+        value: "={{ $json?.['customer_email'] }}",
+      },
+    ]);
+    expect(result.ops.some((op) => op.op === "set_retry")).toBe(false);
+  });
+
+  it("leaves references already present on the observed item unguarded", () => {
+    const workflow = workflowFixture();
+    const node = (workflow.nodes as Array<Record<string, unknown>>)[1] as Record<
+      string,
+      unknown
+    >;
+    node.parameters = {
+      assignments: {
+        assignments: [
+          {
+            id: "customer-email",
+            name: "customer_email",
+            value: "={{ $json.email }}",
+            type: "string",
+          },
+        ],
+      },
+    };
+    const result = runExpressionPlan({
+      workflow,
+      execution: executionWithJson({ email: "buyer@example.test" }),
+    });
+    expect(result.ops).toEqual([
+      { op: "set_retry", nodeId: "Map Fields", retries: 3, retryOnFail: true },
+    ]);
+  });
+
+  it("rewrites legacy values.string[0].value paths without mutating the workflow", () => {
+    const workflow = {
+      name: "Legacy Set Mapping",
+      nodes: [
+        {
+          name: "Map",
+          type: "n8n-nodes-base.set",
+          parameters: {
+            values: {
+              string: [{ name: "user", value: "={{ $json.old_name }}" }],
+            },
+            options: {},
+          },
+        },
+      ],
+      connections: {},
+    };
+    const snapshot = JSON.parse(JSON.stringify(workflow)) as typeof workflow;
+    const result = planPatch({
+      workflow,
+      diagnosis: {
+        failureClass: "field_mapping_or_schema",
+        affectedNodes: ["Map"],
+      },
+      affectedNodes: ["Map"],
+      execution: executionWithJson({ new_name: "Ada" }),
+    });
+    expect(result.status).toBe("patch_ready");
+    if (result.status !== "patch_ready") throw new Error("expected patch_ready");
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map.parameters.values.string.0.value",
+        value: "={{ $json.new_name }}",
+      },
+    ]);
+    expect(result.changedNodes).toEqual(["Map"]);
+    const nodes = result.patchedWorkflow.nodes as Array<Record<string, unknown>>;
+    expect(nodes[0]).toMatchObject({
+      parameters: {
+        values: { string: [{ name: "user", value: "={{ $json.new_name }}" }] },
+      },
+    });
+    expect(workflow).toEqual(snapshot);
+  });
+});

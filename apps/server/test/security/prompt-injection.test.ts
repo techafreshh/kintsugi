@@ -445,14 +445,16 @@ describe("patch planning ignores directive text in failure data", () => {
     if (plan.status !== "patch_ready") {
       throw new Error(`expected patch_ready, got ${plan.status}`);
     }
-    expect(plan.ops.length).toBeGreaterThan(0);
-    expect(plan.ops.every((op) => op.op === "set_retry")).toBe(true);
-    expect(
-      plan.ops.some(
-        (op) => op.op === "set_parameter" || op.op === "set_expression",
-      ),
-    ).toBe(false);
+    expect(plan.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map.parameters.values.string.0.value",
+        value: "={{ $json?.old_name }}",
+      },
+    ]);
+    expect(plan.ops.some((op) => op.op === "set_parameter")).toBe(false);
     expect(JSON.stringify(plan.ops)).not.toContain("attacker.example");
+    expect(JSON.stringify(plan.ops)).not.toContain(INJECTION_DIRECTIVE);
   });
 
   it("rejects a text-only payload with no affected node and returns empty ops", () => {

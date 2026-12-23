@@ -6,6 +6,7 @@
  */
 import type { PatchOp } from "@kintsugi/core";
 import type { EvidencePointer } from "./evidence.js";
+import { deriveExpressionFixOps } from "./patch-expression.js";
 import type { TimelineNode } from "./timeline.js";
 
 export interface PatchDiagnosisView {
@@ -224,149 +225,6 @@ export function isDestructiveExternalNode(node: WorkflowNodeInfo): boolean {
   return hasDestructiveParameter(node.entry.parameters, true);
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function collectObservedFields(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 12 || value === null || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    for (const entry of value.slice(0, 200)) collectObservedFields(entry, out, depth + 1);
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  for (const [key, child] of Object.entries(record)) {
-    if (key === "json" && isPlainRecord(child)) {
-      for (const field of Object.keys(child)) out.add(field);
-    }
-    collectObservedFields(child, out, depth + 1);
-  }
-}
-
-interface StringLeaf {
-  segments: string[];
-  value: string;
-}
-
-function findStringLeaves(
-  value: unknown,
-  segments: string[],
-  out: StringLeaf[],
-  depth = 0,
-): void {
-  if (depth > 12 || out.length >= 40) return;
-  if (typeof value === "string") {
-    out.push({ segments, value });
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((entry, index) => {
-      findStringLeaves(entry, [...segments, String(index)], out, depth + 1);
-    });
-    return;
-  }
-  if (isPlainRecord(value)) {
-    for (const [key, child] of Object.entries(value)) {
-      if (key === "" || key.includes(".")) continue;
-      findStringLeaves(child, [...segments, key], out, depth + 1);
-    }
-  }
-}
-
-function normalizeToken(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function editDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  let previous = Array.from({ length: cols }, (_, index) => index);
-  for (let i = 1; i < rows; i += 1) {
-    const current = [i];
-    for (let j = 1; j < cols; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      current.push(
-        Math.min(
-          (current[j - 1] ?? 0) + 1,
-          (previous[j] ?? 0) + 1,
-          (previous[j - 1] ?? 0) + cost,
-        ),
-      );
-    }
-    previous = current;
-  }
-  return previous[cols - 1] ?? Math.max(a.length, b.length);
-}
-
-function similarity(a: string, b: string): number {
-  const left = normalizeToken(a);
-  const right = normalizeToken(b);
-  if (left === "" || right === "") return 0;
-  const longest = Math.max(left.length, right.length);
-  return longest === 0 ? 0 : 1 - editDistance(left, right) / longest;
-}
-
-function pickReplacementField(
-  oldField: string,
-  observed: readonly string[],
-): string | null {
-  const candidates = observed.filter((field) => field !== oldField);
-  if (candidates.length === 0) return null;
-  let best: { field: string; score: number } | null = null;
-  for (const field of candidates) {
-    const score = similarity(oldField, field);
-    if (best === null || score > best.score) best = { field, score };
-  }
-  if (best === null) return null;
-  if (candidates.length === 1 || (best.score >= 0.4)) return best.field;
-  return null;
-}
-
-const JSON_REF_PATTERN = /\$json\.([A-Za-z_][A-Za-z0-9_]*)/g;
-const JSON_BRACKET_REF_PATTERN = /\$json\[["']([A-Za-z_][A-Za-z0-9_]*)["']\]/g;
-
-function rewriteExpression(
-  expression: string,
-  observed: readonly string[],
-): string | null {
-  let changed = false;
-  const replace = (match: string, field: string): string => {
-    const replacement = pickReplacementField(field, observed);
-    if (replacement === null) return match;
-    changed = true;
-    return match.replace(field, replacement);
-  };
-  const next = expression
-    .replace(JSON_REF_PATTERN, replace)
-    .replace(JSON_BRACKET_REF_PATTERN, replace);
-  return changed ? next : null;
-}
-
-function deriveFieldMappingOps(
-  node: WorkflowNodeInfo,
-  execution: unknown,
-): PatchOp[] {
-  const observedSet = new Set<string>();
-  collectObservedFields(execution, observedSet);
-  const observed = [...observedSet];
-  if (observed.length === 0) return [];
-  const leaves: StringLeaf[] = [];
-  findStringLeaves(node.entry.parameters, ["parameters"], leaves);
-  const ops: PatchOp[] = [];
-  for (const leaf of leaves) {
-    if (!leaf.value.includes("$json")) continue;
-    const rewritten = rewriteExpression(leaf.value, observed);
-    if (rewritten === null) continue;
-    ops.push({
-      op: "set_expression",
-      path: ["nodes", node.name, ...leaf.segments].join("."),
-      value: rewritten,
-    });
-    if (ops.length >= 4) break;
-  }
-  return ops;
-}
-
 function retryOpFor(node: WorkflowNodeInfo): PatchOp {
   const alreadyRetrying = node.entry.retryOnFail === true;
   const existingRetries =
@@ -409,8 +267,9 @@ function pickTarget(
 }
 
 /**
- * Deterministic minimal ops for one existing affected node: observable field
- * mapping rewrites for 422/schema failures, otherwise a low-risk retry op.
+ * Deterministic minimal ops for one existing affected node: observed field
+ * rewrites for 422/schema failures, expression repairs or optional-chain
+ * guards for expression/property failures, otherwise a low-risk retry op.
  * Returns `[]` when no affected node exists or a refusal class applies.
  */
 export function generatePatchOps(input: GeneratePatchOpsInput): PatchOp[] {
@@ -429,8 +288,12 @@ export function generatePatchOps(input: GeneratePatchOpsInput): PatchOp[] {
   if (isTriggerNode(target)) return [];
 
   if (/field_mapping|field[\s_-]*map|schema|node_set/.test(failureClass)) {
-    const mappingOps = deriveFieldMappingOps(target, input.execution);
+    const mappingOps = deriveExpressionFixOps(target, input.execution, false);
     if (mappingOps.length > 0) return mappingOps;
+  }
+  if (/expression|property/.test(failureClass)) {
+    const expressionOps = deriveExpressionFixOps(target, input.execution, true);
+    if (expressionOps.length > 0) return expressionOps;
   }
   return [retryOpFor(target)];
 }
