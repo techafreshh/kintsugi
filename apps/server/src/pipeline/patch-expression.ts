@@ -120,14 +120,25 @@ function fieldMatchScore(oldField: string, candidate: string): number {
   return score * (rightTokens.size === 0 ? 0 : shared / rightTokens.size);
 }
 
+type FieldReplacementMode = "field_mapping" | "guard";
+
+/**
+ * Selects an observed field to replace a missing `$json` reference. In
+ * `field_mapping` mode a lone observed field is accepted even without lexical
+ * similarity (issue #484), because schema drift often renames a field entirely;
+ * `guard` mode and multi-candidate selection both keep the 0.5 threshold so
+ * expression/property repairs guard unresolved chains instead of guessing.
+ */
 function pickReplacementField(
   oldField: string,
   observed: readonly string[],
-  allowSingleCandidate: boolean,
+  mode: FieldReplacementMode,
 ): string | null {
   const candidates = observed.filter((field) => field !== oldField);
   if (candidates.length === 0) return null;
-  if (allowSingleCandidate && candidates.length === 1) return candidates[0] ?? null;
+  if (mode === "field_mapping" && candidates.length === 1) {
+    return candidates[0] ?? null;
+  }
   let best: { field: string; score: number; subset: boolean } | null = null;
   for (const field of candidates) {
     const score = fieldMatchScore(oldField, field);
@@ -246,7 +257,11 @@ function rewriteChain(
     if (segments.length === 1 || !guard) return null;
     return `$json${first.raw}${segments.slice(1).map(guardSegment).join("")}`;
   }
-  const replacement = pickReplacementField(first.field, observed, !guard);
+  const replacement = pickReplacementField(
+    first.field,
+    observed,
+    guard ? "guard" : "field_mapping",
+  );
   if (replacement !== null) {
     const firstAccess = formatSegment(first.kind, first.quote, replacement);
     const rest = segments

@@ -51,6 +51,34 @@ const expressionDiagnosis: PatchDiagnosisView = {
   affected_nodes: ["Map Fields"],
 };
 
+const fieldMappingDiagnosis: PatchDiagnosisView = {
+  failureClass: "field_mapping_or_schema",
+  failure_class: "field_mapping_or_schema",
+  affectedNodes: ["Map Fields"],
+  affected_nodes: ["Map Fields"],
+};
+
+function workflowWithExpression(value: string) {
+  const workflow = workflowFixture();
+  const node = (workflow.nodes as Array<Record<string, unknown>>)[1] as Record<
+    string,
+    unknown
+  >;
+  node.parameters = {
+    assignments: {
+      assignments: [
+        {
+          id: "customer-email",
+          name: "customer_email",
+          value,
+          type: "string",
+        },
+      ],
+    },
+  };
+  return workflow;
+}
+
 function executionWithJson(
   json: Record<string, unknown>,
   nodeName = "Map Fields",
@@ -388,5 +416,112 @@ describe("expression/property patch planning (issue #475)", () => {
       },
     });
     expect(workflow).toEqual(snapshot);
+  });
+});
+
+describe("single-candidate field-mapping fallback (issue #484)", () => {
+  it("rewrites a dissimilar lone observed field for field-mapping drift", () => {
+    const result = runExpressionPlan({
+      workflow: workflowWithExpression("={{ $json.full_name }}"),
+      diagnosis: fieldMappingDiagnosis,
+      execution: executionWithJson({ displayName: "Ada" }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.displayName }}",
+      },
+    ]);
+    expect(result.ops.some((op) => op.op === "set_retry")).toBe(false);
+    const nodes = result.patchedWorkflow.nodes as Array<Record<string, unknown>>;
+    expect(nodes[1]).toMatchObject({
+      name: "Map Fields",
+      parameters: {
+        assignments: {
+          assignments: [{ value: "={{ $json.displayName }}" }],
+        },
+      },
+    });
+  });
+
+  it("rewrites a lone upstream observed field when the target node has no items", () => {
+    const workflow = workflowWithExpression("={{ $json.full_name }}");
+    (workflow.nodes as Array<Record<string, unknown>>).splice(1, 0, {
+      id: "fetch-1",
+      name: "Fetch Order",
+      type: "n8n-nodes-base.httpRequest",
+      parameters: {},
+    });
+    (workflow as { connections: Record<string, unknown> }).connections = {
+      "Fetch Order": {
+        main: [[{ node: "Map Fields", type: "main", index: 0 }]],
+      },
+    };
+    const result = runExpressionPlan({
+      workflow,
+      diagnosis: fieldMappingDiagnosis,
+      execution: {
+        id: "exec-484",
+        workflowId: "wf-484",
+        status: "error",
+        data: {
+          resultData: {
+            runData: {
+              "Map Fields": [
+                {
+                  executionStatus: "error",
+                  error: { message: "Cannot read properties of undefined" },
+                },
+              ],
+              "Fetch Order": [
+                {
+                  executionStatus: "success",
+                  data: { main: [[{ json: { displayName: "Ada" } }]] },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.displayName }}",
+      },
+    ]);
+    expect(result.ops.some((op) => op.op === "set_retry")).toBe(false);
+  });
+
+  it("still retries when multiple candidates are below the match threshold", () => {
+    const result = runExpressionPlan({
+      workflow: workflowWithExpression("={{ $json.full_name }}"),
+      diagnosis: fieldMappingDiagnosis,
+      execution: executionWithJson({
+        displayName: "Ada",
+        email: "ada@example.test",
+      }),
+    });
+    expect(result.ops).toEqual([
+      { op: "set_retry", nodeId: "Map Fields", retries: 3, retryOnFail: true },
+    ]);
+  });
+
+  it("keeps guard mode from rewriting to a dissimilar lone observed field", () => {
+    const result = runExpressionPlan({
+      workflow: workflowWithExpression("={{ $json.full_name }}"),
+      diagnosis: expressionDiagnosis,
+      execution: executionWithJson({ displayName: "Ada" }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json?.full_name }}",
+      },
+    ]);
+    expect(result.ops.some((op) => op.op === "set_retry")).toBe(false);
   });
 });
