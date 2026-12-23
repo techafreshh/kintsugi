@@ -27,16 +27,25 @@ export function registerTracing(
     for (const [name, value] of Object.entries(trace.responseHeaders)) {
       c.header(name, value);
     }
-    await trace.run(
-      () => next(),
-      () => {
+    const response = await trace.run(
+      async () => {
+        await next();
+        return c.res;
+      },
+      (result) => {
         try {
-          const status = c.res?.status;
+          const status = result?.status ?? c.res?.status;
           return typeof status === "number" ? status : 200;
         } catch {
           return 500;
         }
       },
+      {
+        holdUntilBodyComplete: () => c.get("streamingResponse") === true,
+      },
     );
+    if (response !== c.res) {
+      c.res = response;
+    }
   });
 }

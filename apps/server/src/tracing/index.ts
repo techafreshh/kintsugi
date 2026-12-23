@@ -50,4 +50,5 @@ export {
   type HttpHeaderSource,
   type HttpTrace,
   type HttpTraceRequest,
+  type HttpTraceRunOptions,
 } from "./http.js";

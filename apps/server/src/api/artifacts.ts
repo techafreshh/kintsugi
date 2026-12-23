@@ -78,6 +78,7 @@ export function registerArtifactRoutes(
 
     c.header("Content-Type", opened.contentType || DEFAULT_CONTENT_TYPE);
     c.header("Content-Length", String(opened.size));
+    c.set("streamingResponse", true);
     return stream(c, async (streaming) => {
       const source = opened.stream;
       streaming.onAbort(() => {
