@@ -410,16 +410,32 @@ describe("failure list routes", () => {
 
   it("matches collapsed PRD status filters across persisted statuses", async () => {
     const { app, repository, headersA } = makeHarness();
-    repository.add(
-      failureRecord({ id: FAILURE_DISMISSED, status: "dismissed" }),
+    const persistedStatuses = [
+      "new",
+      "received",
+      "patched",
+      "patching",
+      "verifying",
+      "verified",
+      "replay_failed",
+      "failed",
+      "awaiting_approval",
+      "flagged",
+      "published",
+      "promoted",
+      "rolled_back",
+      "reverted",
+      "dismissed",
+      "rejected",
+    ] as const;
+    const idByStatus = new Map<string, string>(
+      persistedStatuses.map((status) => [status, `status-${status}`]),
     );
-    repository.add(
-      failureRecord({ id: FAILURE_REJECTED, status: "rejected" }),
-    );
-    repository.add(
-      failureRecord({ id: FAILURE_REPLAY_FAILED, status: "replay_failed" }),
-    );
-    repository.add(failureRecord({ id: FAILURE_FAILED, status: "failed" }));
+    for (const status of persistedStatuses) {
+      repository.add(
+        failureRecord({ id: idByStatus.get(status)!, status }),
+      );
+    }
 
     const idsFor = async (status: string): Promise<string[]> => {
       const response = await app.request(`/api/failures?status=${status}`, {
@@ -429,19 +445,45 @@ describe("failure list routes", () => {
       const body = (await response.json()) as {
         failures: Array<Record<string, unknown>>;
       };
-      return body.failures.map((failure) => String(failure.id));
+      return body.failures.map((failure) => String(failure.id)).sort();
     };
 
-    expect(await idsFor("dismissed")).toEqual([
-      FAILURE_DISMISSED,
-      FAILURE_REJECTED,
-    ]);
-    expect(await idsFor("rejected")).toEqual([FAILURE_REJECTED]);
-    expect(await idsFor("replay_failed")).toEqual([
-      FAILURE_REPLAY_FAILED,
-      FAILURE_FAILED,
-    ]);
-    expect(await idsFor("failed")).toEqual([FAILURE_FAILED]);
+    const expectGroup = async (
+      statuses: readonly string[],
+      tokens: readonly string[],
+    ): Promise<void> => {
+      const expected = statuses
+        .map((status) => idByStatus.get(status)!)
+        .sort();
+      for (const token of tokens) {
+        expect(await idsFor(token), token).toEqual(expected);
+      }
+    };
+
+    await expectGroup(["new", "received"], ["new", "received"]);
+    await expectGroup(
+      ["patched", "patching"],
+      ["patch_ready", "patched", "patching"],
+    );
+    await expectGroup(["verifying"], ["replaying", "verifying"]);
+    await expectGroup(
+      ["replay_failed", "failed"],
+      ["replay_failed", "replayFailed", "failed"],
+    );
+    await expectGroup(
+      ["awaiting_approval", "flagged"],
+      ["awaiting_approval", "awaiting-approval", "flagged"],
+    );
+    await expectGroup(["published", "promoted"], ["published", "promoted"]);
+    await expectGroup(["verified"], ["verified"]);
+    await expectGroup(
+      ["rolled_back", "reverted"],
+      ["rolled_back", "rolledBack", "reverted"],
+    );
+    await expectGroup(
+      ["dismissed", "rejected"],
+      ["dismissed", "rejected"],
+    );
   });
 });
 
