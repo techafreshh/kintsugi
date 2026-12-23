@@ -3,9 +3,10 @@
  * #154): the only SQL touched by seeding. Ensures the `demo` tenant by slug
  * through the caller-supplied admin/migration pool because `kintsugi_app` has
  * no direct `tenants` privileges, then upserts the fixed-id instance,
- * failures, diagnoses, patches, and replays inside one `tenantScope`
- * transaction. `ON CONFLICT (id) DO UPDATE` keeps reruns idempotent with
- * stable ids and no duplicate rows.
+ * failures, and diagnoses inside one `tenantScope` transaction, persisting
+ * patch/replay children only when the fixture carries them and deleting stale
+ * child rows for refused failures so reseeding converges. `ON CONFLICT (id)
+ * DO UPDATE` keeps reruns idempotent with stable ids and no duplicate rows.
  */
 import type {
   DemoFixture,
@@ -116,10 +117,10 @@ async function upsertFailure(
        $1, $2, $3, $4, $5, $6,
        $7::jsonb, $8, NULL, NULL, $9::jsonb,
        NULL, NULL, NULL,
-       $10::timestamptz, NULL,
+       $10::timestamptz, $11::text,
        NULL, NULL, NULL,
        NULL, NULL, NULL,
-       $11::timestamptz, $12, $13, $14::timestamptz, $15::timestamptz
+       $12::timestamptz, $13, $14, $15::timestamptz, $16::timestamptz
      )
      ON CONFLICT (id) DO UPDATE SET
        instance_id = EXCLUDED.instance_id,
@@ -130,6 +131,7 @@ async function upsertFailure(
        error_message = EXCLUDED.error_message,
        timeline = EXCLUDED.timeline,
        capture_completed_at = EXCLUDED.capture_completed_at,
+       patch_refusal_reason = EXCLUDED.patch_refusal_reason,
        verified_at = EXCLUDED.verified_at,
        verified_execution_id = EXCLUDED.verified_execution_id,
        mttr_ms = EXCLUDED.mttr_ms,
@@ -146,6 +148,7 @@ async function upsertFailure(
       failure.errorMessage,
       JSON.stringify(failure.timeline),
       failure.captureCompletedAt,
+      failure.patchRefusalReason ?? null,
       failure.verifiedAt ?? null,
       failure.verifiedExecutionId ?? null,
       failure.mttrMs ?? null,
@@ -304,6 +307,48 @@ async function upsertReplay(
   );
 }
 
+async function syncFailureChildren(
+  client: TenantClient,
+  tenantId: string,
+  failure: DemoFixtureFailure,
+): Promise<void> {
+  if (failure.patch === null) {
+    await deleteFailureRows(client, "replays", tenantId, failure.id);
+    await deleteFailureRows(client, "patches", tenantId, failure.id);
+    return;
+  }
+  await upsertPatch(
+    client,
+    tenantId,
+    failure.id,
+    failure.diagnosis.id,
+    failure.patch,
+  );
+  if (failure.replay === null) {
+    await deleteFailureRows(client, "replays", tenantId, failure.id);
+    return;
+  }
+  await upsertReplay(
+    client,
+    tenantId,
+    failure.id,
+    failure.patch.id,
+    failure.replay,
+  );
+}
+
+async function deleteFailureRows(
+  client: TenantClient,
+  table: "patches" | "replays",
+  tenantId: string,
+  failureId: string,
+): Promise<void> {
+  await client.query(
+    `DELETE FROM ${table} WHERE tenant_id = $1 AND failure_id = $2`,
+    [tenantId, failureId],
+  );
+}
+
 async function countRows(client: TenantClient): Promise<DemoSeedCounts> {
   const query = async (sql: string): Promise<number> => {
     const result = await client.query(sql);
@@ -328,20 +373,7 @@ export function createDemoRepository(pool: DemoDbPool): DemoSeedRepository {
         for (const failure of fixture.failures) {
           await upsertFailure(client, tenantId, failure);
           await upsertDiagnosis(client, tenantId, failure.id, failure.diagnosis);
-          await upsertPatch(
-            client,
-            tenantId,
-            failure.id,
-            failure.diagnosis.id,
-            failure.patch,
-          );
-          await upsertReplay(
-            client,
-            tenantId,
-            failure.id,
-            failure.patch.id,
-            failure.replay,
-          );
+          await syncFailureChildren(client, tenantId, failure);
         }
         return countRows(client);
       });

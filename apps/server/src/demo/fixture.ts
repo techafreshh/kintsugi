@@ -1,9 +1,9 @@
 /**
- * Pure deterministic demo fixture (issue #109): one demo instance, three
- * realistic failures (verified, patched, diagnosed), each with a diagnosis,
- * a minimal patch plan, and a mocked replay report. Fixed ids and timestamps
- * keep seeding idempotent; labels avoid mutation terminology so the public
- * preview renders as a read-only proof surface.
+ * Pure deterministic demo fixture (issue #109): one demo instance with a
+ * verified failure, a patched failure, and an HTTP 401 credential-or-permission
+ * failure refused by patch planning (`credentials`, no patch or replay).
+ * Fixed ids and timestamps keep seeding idempotent; labels avoid mutation
+ * terminology so the public preview renders as a read-only proof surface.
  */
 import {
   DEMO_DIAGNOSIS_DIAGNOSED_ID,
@@ -13,10 +13,8 @@ import {
   DEMO_FAILURE_PATCHED_ID,
   DEMO_FAILURE_VERIFIED_ID,
   DEMO_INSTANCE_ID,
-  DEMO_PATCH_DIAGNOSED_ID,
   DEMO_PATCH_PATCHED_ID,
   DEMO_PATCH_VERIFIED_ID,
-  DEMO_REPLAY_DIAGNOSED_ID,
   DEMO_REPLAY_PATCHED_ID,
   DEMO_REPLAY_VERIFIED_ID,
   DEMO_TENANT_ID,
@@ -391,77 +389,9 @@ const DIAGNOSED_FAILURE: DemoFixtureFailure = {
     complex: true,
     createdAt: "2026-03-08T11:08:00.000Z",
   },
-  patch: {
-    id: DEMO_PATCH_DIAGNOSED_ID,
-    status: "patch_ready",
-    riskLevel: "medium",
-    patch: {
-      ops: [
-        {
-          op: "set_parameter",
-          nodeId: "Lookup Customer",
-          path: "nodes.Lookup Customer.parameters.authentication",
-          value: "predefinedCredentialType",
-        },
-      ],
-      diff: {
-        added: [],
-        removed: [],
-        changed: [
-          {
-            name: "Lookup Customer",
-            leaf_path:
-              "nodes.Lookup Customer.parameters.authentication",
-            before: "genericCredentialType",
-            after: "predefinedCredentialType",
-          },
-        ],
-      },
-      changed_nodes: ["Lookup Customer"],
-      affected_nodes: ["Lookup Customer"],
-    },
-    createdAt: "2026-03-08T11:14:00.000Z",
-    updatedAt: "2026-03-08T11:14:00.000Z",
-  },
-  replay: {
-    id: DEMO_REPLAY_DIAGNOSED_ID,
-    status: "failed",
-    runnerType: "runner",
-    outcome: "failed",
-    mockedCalls: 1,
-    violations: 0,
-    durationMs: 960,
-    startedAt: "2026-03-08T11:16:00.000Z",
-    completedAt: "2026-03-08T11:16:01.000Z",
-    assertions: [
-      assertion(
-        "failing_node_succeeds",
-        false,
-        "Lookup Customer still returned HTTP 401 with the sample cassette.",
-      ),
-      assertion(
-        "zero_live_outbound_calls",
-        true,
-        "No live outbound calls left the cassette.",
-      ),
-      assertion(
-        "expected_downstream_call_counts",
-        true,
-        "Expected 1 mocked call and observed 1.",
-      ),
-      assertion(
-        "output_shape",
-        false,
-        "Lookup output is missing the customer tier field.",
-      ),
-      assertion("timeout", true, "Replay finished within the 30s budget."),
-    ],
-    result: {
-      outcome: "failed",
-      summary: "Two assertions failed on the sample ticket payload.",
-    },
-    createdAt: "2026-03-08T11:16:01.000Z",
-  },
+  patch: null,
+  replay: null,
+  patchRefusalReason: "credentials",
 };
 
 /** Builds the fixed demo workspace fixture; pure and deterministic per call. */
