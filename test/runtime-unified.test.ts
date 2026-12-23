@@ -164,6 +164,33 @@ describe("unified receiver runtime", () => {
         expect(detailText, forbidden).not.toContain(forbidden);
       }
 
+      const refusedResponse = await fetch(
+        `${base}/api/demo/failures/${DEMO_FAILURE_DIAGNOSED_ID}`,
+      );
+      expect(refusedResponse.status).toBe(200);
+      const refused = (await refusedResponse.json()) as {
+        ok: boolean;
+        id: string;
+        status: string;
+        patch_refusal_reason: string | null;
+        refusal_reason: string | null;
+        diagnosis: { failure_class: string };
+        patches: unknown[];
+        replays: unknown[];
+      };
+      expect(refused).toMatchObject({
+        ok: true,
+        id: DEMO_FAILURE_DIAGNOSED_ID,
+        status: "diagnosed",
+        patch_refusal_reason: "credentials",
+        refusal_reason: "credentials",
+      });
+      expect(refused.diagnosis.failure_class).toBe(
+        "credential_or_permission",
+      );
+      expect(refused.patches).toEqual([]);
+      expect(refused.replays).toEqual([]);
+
       const unknownDetail = await fetch(
         `${base}/api/demo/failures/00000000-0000-4000-8000-000000000099`,
       );

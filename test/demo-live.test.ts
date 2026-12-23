@@ -14,6 +14,7 @@ import type {
 } from "../apps/server/src/auth/service.js";
 import { resolveDatabaseUrl } from "../apps/server/src/config.js";
 import {
+  DEMO_DIAGNOSIS_DIAGNOSED_ID,
   DEMO_FAILURE_DIAGNOSED_ID,
   DEMO_FAILURE_PATCHED_ID,
   DEMO_FAILURE_VERIFIED_ID,
@@ -218,8 +219,8 @@ describeLive("demo seeder and public API against live Postgres", () => {
         instances: 1,
         failures: 3,
         diagnoses: 3,
-        patches: 3,
-        replays: 3,
+        patches: 2,
+        replays: 2,
       },
     });
 
@@ -231,14 +232,13 @@ describeLive("demo seeder and public API against live Postgres", () => {
     );
     expect(tenants.rows).toHaveLength(1);
     expect(String(tenants.rows[0]?.id)).toBe(DEMO_TENANT_ID);
-    for (const table of [
-      "instances",
-      "failures",
-      "diagnoses",
-      "patches",
-      "replays",
-    ]) {
-      const expected = table === "instances" ? 1 : 3;
+    for (const [table, expected] of Object.entries({
+      instances: 1,
+      failures: 3,
+      diagnoses: 3,
+      patches: 2,
+      replays: 2,
+    })) {
       expect(await tableCount(table), table).toBe(expected);
     }
     for (const table of ["users", "approvals", "audit_events", "llm_traces"]) {
@@ -253,6 +253,50 @@ describeLive("demo seeder and public API against live Postgres", () => {
       DEMO_FAILURE_PATCHED_ID,
       DEMO_FAILURE_DIAGNOSED_ID,
     ]);
+  });
+
+  it("converges stale patch and replay rows for the refused failure on reseed", async () => {
+    const stalePatchId = "d4000000-0000-4000-8000-000000000003";
+    const staleReplayId = "d5000000-0000-4000-8000-000000000003";
+    await adminPool!.query(
+      `INSERT INTO patches (
+         id, tenant_id, failure_id, diagnosis_id, status, risk_level, patch,
+         created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, 'patch_ready', 'medium', '{}'::jsonb, now(), now())`,
+      [
+        stalePatchId,
+        DEMO_TENANT_ID,
+        DEMO_FAILURE_DIAGNOSED_ID,
+        DEMO_DIAGNOSIS_DIAGNOSED_ID,
+      ],
+    );
+    await adminPool!.query(
+      `INSERT INTO replays (
+         id, tenant_id, failure_id, patch_id, status, result, created_at
+       ) VALUES ($1, $2, $3, $4, 'failed', '{}'::jsonb, now())`,
+      [staleReplayId, DEMO_TENANT_ID, DEMO_FAILURE_DIAGNOSED_ID, stalePatchId],
+    );
+    expect(await tableCount("patches")).toBe(3);
+    expect(await tableCount("replays")).toBe(3);
+
+    const seeder = createDemoSeeder({
+      repository: createDemoRepository(adminPool!),
+    });
+    const summary = await seeder.run();
+    expect(summary.counts).toMatchObject({ patches: 2, replays: 2 });
+
+    const stalePatches = await adminPool!.query(
+      "SELECT id FROM patches WHERE failure_id = $1",
+      [DEMO_FAILURE_DIAGNOSED_ID],
+    );
+    expect(stalePatches.rows).toEqual([]);
+    const staleReplays = await adminPool!.query(
+      "SELECT id FROM replays WHERE failure_id = $1",
+      [DEMO_FAILURE_DIAGNOSED_ID],
+    );
+    expect(staleReplays.rows).toEqual([]);
+    expect(await tableCount("patches")).toBe(2);
+    expect(await tableCount("replays")).toBe(2);
   });
 
   it("serves public demo reads without a session and protects app mutations", async () => {
@@ -283,6 +327,24 @@ describeLive("demo seeder and public API against live Postgres", () => {
     );
     expect(detailBody.patches).toHaveLength(1);
     expect(detailBody.replays).toHaveLength(1);
+    const refusedResponse = await app.request(
+      `/api/demo/failures/${DEMO_FAILURE_DIAGNOSED_ID}`,
+    );
+    expect(refusedResponse.status).toBe(200);
+    const refusedBody = (await refusedResponse.json()) as Record<string, unknown>;
+    expect(refusedBody).toMatchObject({
+      ok: true,
+      id: DEMO_FAILURE_DIAGNOSED_ID,
+      status: "diagnosed",
+      patch_refusal_reason: "credentials",
+      refusal_reason: "credentials",
+      patches: [],
+      replays: [],
+    });
+    expect(
+      (refusedBody.diagnosis as Record<string, unknown>).failure_class,
+    ).toBe("credential_or_permission");
+
     const detailText = JSON.stringify(detailBody);
     for (const forbidden of [
       "tenant_id",

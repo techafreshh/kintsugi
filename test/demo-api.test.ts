@@ -11,6 +11,7 @@ import type {
 } from "../apps/server/src/auth/service.js";
 import { buildDemoFixture } from "../apps/server/src/demo/fixture.js";
 import {
+  DEMO_FAILURE_DIAGNOSED_ID,
   DEMO_FAILURE_PATCHED_ID,
   DEMO_FAILURE_VERIFIED_ID,
   DEMO_TENANT_ID,
@@ -87,8 +88,11 @@ function toFailureRecord(
     errorMessage: failure.errorMessage,
     payload: failure.payload,
     captureCompletedAt: failure.captureCompletedAt,
-    patchRefusalReason: null,
-    snapshotArtifactKey: `tenant/${tenantId}/snapshot-${failure.patch.id}`,
+    patchRefusalReason: failure.patchRefusalReason ?? null,
+    snapshotArtifactKey:
+      failure.patch === null
+        ? null
+        : `tenant/${tenantId}/snapshot-${failure.patch.id}`,
     snapshotVersionId: "version-1",
     publishedVersionId: "version-2",
     publishedAt: failure.updatedAt,
@@ -126,46 +130,52 @@ function toDiagnosis(
 }
 
 function toPatch(tenantId: string, failure: DemoFixtureFailure): FailurePatch {
+  if (failure.patch === null) throw new Error("fixture patch missing");
+  const patch = failure.patch;
   return {
-    id: failure.patch.id,
+    id: patch.id,
     tenantId,
     failureId: failure.id,
     diagnosisId: failure.diagnosis.id,
-    status: failure.patch.status,
-    riskLevel: failure.patch.riskLevel,
-    snapshotArtifactKey: `tenant/${tenantId}/snapshot-${failure.patch.id}`,
+    status: patch.status,
+    riskLevel: patch.riskLevel,
+    snapshotArtifactKey: `tenant/${tenantId}/snapshot-${patch.id}`,
     snapshotVersionId: "version-1",
     publishedVersionId: "version-2",
     publishedAt: failure.updatedAt,
     rolledBackAt: null,
     restoredVersionId: null,
-    verifiedAt: failure.patch.verifiedAt ?? null,
-    verifiedExecutionId: failure.patch.verifiedExecutionId ?? null,
-    mttrMs: failure.patch.mttrMs ?? null,
-    patch: failure.patch.patch,
-    createdAt: failure.patch.createdAt,
-    updatedAt: failure.patch.updatedAt,
+    verifiedAt: patch.verifiedAt ?? null,
+    verifiedExecutionId: patch.verifiedExecutionId ?? null,
+    mttrMs: patch.mttrMs ?? null,
+    patch: patch.patch,
+    createdAt: patch.createdAt,
+    updatedAt: patch.updatedAt,
   };
 }
 
 function toReplay(tenantId: string, failure: DemoFixtureFailure): FailureReplay {
+  if (failure.patch === null || failure.replay === null) {
+    throw new Error("fixture replay missing");
+  }
+  const replay = failure.replay;
   return {
-    id: failure.replay.id,
+    id: replay.id,
     tenantId,
     failureId: failure.id,
     patchId: failure.patch.id,
-    status: failure.replay.status,
-    runnerType: failure.replay.runnerType,
-    assertions: failure.replay.assertions,
-    outcome: failure.replay.outcome,
-    mockedCalls: failure.replay.mockedCalls,
-    violations: failure.replay.violations,
+    status: replay.status,
+    runnerType: replay.runnerType,
+    assertions: replay.assertions,
+    outcome: replay.outcome,
+    mockedCalls: replay.mockedCalls,
+    violations: replay.violations,
     logsObjectKey: `tenant/${tenantId}/${failure.id}-logs`,
-    durationMs: failure.replay.durationMs,
-    startedAt: failure.replay.startedAt,
-    completedAt: failure.replay.completedAt,
-    result: failure.replay.result,
-    createdAt: failure.replay.createdAt,
+    durationMs: replay.durationMs,
+    startedAt: replay.startedAt,
+    completedAt: replay.completedAt,
+    result: replay.result,
+    createdAt: replay.createdAt,
   };
 }
 
@@ -176,8 +186,8 @@ function toDetailData(
   return {
     ...toFailureRecord(tenantId, failure),
     diagnosis: toDiagnosis(tenantId, failure),
-    patches: [toPatch(tenantId, failure)],
-    replays: [toReplay(tenantId, failure)],
+    patches: failure.patch === null ? [] : [toPatch(tenantId, failure)],
+    replays: failure.replay === null ? [] : [toReplay(tenantId, failure)],
     auditEvents: [
       {
         id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
@@ -361,6 +371,28 @@ describe("public demo routes", () => {
       headers: { cookie: `kintsugi_session=${TOKEN_UNKNOWN}` },
     });
     expect(withCookie.status).toBe(200);
+    expect(auth.verifyCalls).toEqual([]);
+  });
+
+  it("serves the diagnosed 401 demo failure as a credential refusal with no patch or replay", async () => {
+    const { app, auth } = makeHarness();
+    const response = await app.request(
+      `/api/demo/failures/${DEMO_FAILURE_DIAGNOSED_ID}`,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      ok: true,
+      id: DEMO_FAILURE_DIAGNOSED_ID,
+      status: "diagnosed",
+      patch_refusal_reason: "credentials",
+      refusal_reason: "credentials",
+      patches: [],
+      replays: [],
+    });
+    expect(
+      (body.diagnosis as Record<string, unknown>).failure_class,
+    ).toBe("credential_or_permission");
     expect(auth.verifyCalls).toEqual([]);
   });
 

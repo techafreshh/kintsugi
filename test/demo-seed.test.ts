@@ -9,10 +9,8 @@ import {
   DEMO_FAILURE_PATCHED_ID,
   DEMO_FAILURE_VERIFIED_ID,
   DEMO_INSTANCE_ID,
-  DEMO_PATCH_DIAGNOSED_ID,
   DEMO_PATCH_PATCHED_ID,
   DEMO_PATCH_VERIFIED_ID,
-  DEMO_REPLAY_DIAGNOSED_ID,
   DEMO_REPLAY_PATCHED_ID,
   DEMO_REPLAY_VERIFIED_ID,
   DEMO_TENANT_ID,
@@ -55,8 +53,14 @@ class MemoryDemoSeedRepository implements DemoSeedRepository {
   readonly instances = new Map<string, DemoFixture["instance"]>();
   readonly failures = new Map<string, DemoFixture["failures"][number]>();
   readonly diagnoses = new Map<string, DemoFixture["failures"][number]["diagnosis"]>();
-  readonly patches = new Map<string, DemoFixture["failures"][number]["patch"]>();
-  readonly replays = new Map<string, DemoFixture["failures"][number]["replay"]>();
+  readonly patches = new Map<
+    string,
+    NonNullable<DemoFixture["failures"][number]["patch"]>
+  >();
+  readonly replays = new Map<
+    string,
+    NonNullable<DemoFixture["failures"][number]["replay"]>
+  >();
 
   async seed(fixture: DemoFixture): Promise<DemoSeedSummary> {
     this.tenants.set(fixture.tenant.id, fixture.tenant);
@@ -64,8 +68,10 @@ class MemoryDemoSeedRepository implements DemoSeedRepository {
     for (const failure of fixture.failures) {
       this.failures.set(failure.id, failure);
       this.diagnoses.set(failure.diagnosis.id, failure.diagnosis);
-      this.patches.set(failure.patch.id, failure.patch);
-      this.replays.set(failure.replay.id, failure.replay);
+      if (failure.patch !== null) this.patches.set(failure.patch.id, failure.patch);
+      if (failure.replay !== null) {
+        this.replays.set(failure.replay.id, failure.replay);
+      }
     }
     const counts: DemoSeedCounts = {
       tenants: this.tenants.size,
@@ -108,15 +114,15 @@ describe("demo fixture", () => {
       DEMO_DIAGNOSIS_PATCHED_ID,
       DEMO_DIAGNOSIS_DIAGNOSED_ID,
     ]);
-    expect(fixture.failures.map((failure) => failure.patch.id)).toEqual([
+    expect(fixture.failures.map((failure) => failure.patch?.id ?? null)).toEqual([
       DEMO_PATCH_VERIFIED_ID,
       DEMO_PATCH_PATCHED_ID,
-      DEMO_PATCH_DIAGNOSED_ID,
+      null,
     ]);
-    expect(fixture.failures.map((failure) => failure.replay.id)).toEqual([
+    expect(fixture.failures.map((failure) => failure.replay?.id ?? null)).toEqual([
       DEMO_REPLAY_VERIFIED_ID,
       DEMO_REPLAY_PATCHED_ID,
-      DEMO_REPLAY_DIAGNOSED_ID,
+      null,
     ]);
 
     const ids = [
@@ -125,8 +131,8 @@ describe("demo fixture", () => {
       ...fixture.failures.flatMap((failure) => [
         failure.id,
         failure.diagnosis.id,
-        failure.patch.id,
-        failure.replay.id,
+        ...(failure.patch === null ? [] : [failure.patch.id]),
+        ...(failure.replay === null ? [] : [failure.replay.id]),
       ]),
     ];
     expect(new Set(ids).size).toBe(ids.length);
@@ -137,20 +143,33 @@ describe("demo fixture", () => {
       expect(failure.timeline.length).toBeGreaterThan(0);
       expect(failure.diagnosis.evidence.length).toBeGreaterThan(0);
       expect(failure.diagnosis.ruleHits.length).toBeGreaterThan(0);
-      expect(failure.patch.patch.ops).toBeInstanceOf(Array);
-      expect(failure.replay.assertions).toHaveLength(5);
-      expect(failure.replay.assertions.map((item) => item.type)).toEqual([
-        "failing_node_succeeds",
-        "zero_live_outbound_calls",
-        "expected_downstream_call_counts",
-        "output_shape",
-        "timeout",
-      ]);
       expect(Number.isFinite(Date.parse(failure.createdAt))).toBe(true);
       expect(Number.isFinite(Date.parse(failure.diagnosis.createdAt))).toBe(true);
-      expect(Number.isFinite(Date.parse(failure.patch.createdAt))).toBe(true);
-      expect(Number.isFinite(Date.parse(failure.replay.createdAt))).toBe(true);
+      if (failure.patch !== null) {
+        expect(failure.patch.patch.ops).toBeInstanceOf(Array);
+        expect(Number.isFinite(Date.parse(failure.patch.createdAt))).toBe(true);
+      }
+      if (failure.replay !== null) {
+        expect(failure.replay.assertions).toHaveLength(5);
+        expect(failure.replay.assertions.map((item) => item.type)).toEqual([
+          "failing_node_succeeds",
+          "zero_live_outbound_calls",
+          "expected_downstream_call_counts",
+          "output_shape",
+          "timeout",
+        ]);
+        expect(Number.isFinite(Date.parse(failure.replay.createdAt))).toBe(true);
+      }
     }
+
+    const refused = fixture.failures[2];
+    expect(refused).toMatchObject({
+      status: "diagnosed",
+      patch: null,
+      replay: null,
+      patchRefusalReason: "credentials",
+    });
+    expect(refused?.diagnosis.failureClass).toBe("credential_or_permission");
   });
 
   it("is deterministic across calls and avoids mutation terminology", () => {
@@ -159,9 +178,10 @@ describe("demo fixture", () => {
     expect(first).toEqual(second);
     expect(first).not.toBe(second);
     expect(JSON.stringify(first)).not.toMatch(MUTATION_WORDING);
-    expect(first.failures[0]?.replay.outcome).toBe("passed");
-    expect(first.failures[1]?.replay.outcome).toBe("passed");
-    expect(first.failures[2]?.replay.outcome).toBe("failed");
+    expect(first.failures[0]?.replay?.outcome).toBe("passed");
+    expect(first.failures[1]?.replay?.outcome).toBe("passed");
+    expect(first.failures[2]?.replay).toBeNull();
+    expect(first.failures[2]?.patch).toBeNull();
   });
 });
 
@@ -191,8 +211,8 @@ describe("demo seeder idempotency", () => {
         instances: 1,
         failures: 3,
         diagnoses: 3,
-        patches: 3,
-        replays: 3,
+        patches: 2,
+        replays: 2,
       },
     });
     expect({
@@ -205,6 +225,8 @@ describe("demo seeder idempotency", () => {
     }).toEqual(firstIds);
     expect(repository.tenants.size).toBe(1);
     expect(repository.failures.size).toBe(3);
+    expect(repository.patches.size).toBe(2);
+    expect(repository.replays.size).toBe(2);
   });
 });
 

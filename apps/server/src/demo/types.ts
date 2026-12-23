@@ -92,8 +92,9 @@ export interface DemoFixtureFailure {
   verifiedExecutionId?: string;
   mttrMs?: number;
   diagnosis: DemoFixtureDiagnosis;
-  patch: DemoFixturePatch;
-  replay: DemoFixtureReplay;
+  patch: DemoFixturePatch | null;
+  replay: DemoFixtureReplay | null;
+  patchRefusalReason?: string | null;
 }
 
 export interface DemoFixture {
