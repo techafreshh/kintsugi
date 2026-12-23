@@ -51,7 +51,10 @@ const expressionDiagnosis: PatchDiagnosisView = {
   affected_nodes: ["Map Fields"],
 };
 
-function executionWithJson(json: Record<string, unknown>): Record<string, unknown> {
+function executionWithJson(
+  json: Record<string, unknown>,
+  nodeName = "Map Fields",
+): Record<string, unknown> {
   return {
     id: "exec-475",
     workflowId: "wf-475",
@@ -59,7 +62,7 @@ function executionWithJson(json: Record<string, unknown>): Record<string, unknow
     data: {
       resultData: {
         runData: {
-          "Map Fields": [
+          [nodeName]: [
             {
               executionStatus: "error",
               error: {
@@ -366,7 +369,7 @@ describe("expression/property patch planning (issue #475)", () => {
         affectedNodes: ["Map"],
       },
       affectedNodes: ["Map"],
-      execution: executionWithJson({ new_name: "Ada" }),
+      execution: executionWithJson({ new_name: "Ada" }, "Map"),
     });
     expect(result.status).toBe("patch_ready");
     if (result.status !== "patch_ready") throw new Error("expected patch_ready");
