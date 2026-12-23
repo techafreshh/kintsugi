@@ -136,12 +136,23 @@ route (never `/login`), show the `Preview` badge and seeded ready content, have
 no mobile horizontal overflow, pass PNG validation, and differ byte-for-byte
 from the login baseline; the browser context also keeps `POST /api/instances`
 at `403 {"error":"demo_read_only"}` and `GET /api/approvals` populated from the
-seeded demo workspace. The E2E database fixture seeds that demo workspace with
-`apps/server/dist/demo/seed-cli.js`, and screenshots remain under the
-gitignored `e2e/artifacts/screenshots/` directory. Covered by
+seeded demo workspace. After the tour the spec asserts the captured paths
+and labels exactly match all 12 manifest entries (including `/instances`,
+`/app/instances`, `/audit`, `/app/audit`, `/reports`, `/app/reports`, and
+`/settings`) and writes the deterministic visual-evidence bundle
+`e2e/artifacts/screenshots/guarded-route-tour.json` (`routeCount: 12`, the
+login baseline, and each route's path, label, desktop `1280×720` and mobile
+`390×844` filenames) plus the self-contained `guarded-route-tour.html`
+gallery; generation fails if a route is missing, extra, duplicated,
+mislabeled, or lacks a valid PNG capture. The E2E database fixture seeds
+that demo workspace with `apps/server/dist/demo/seed-cli.js`, and generated
+screenshots and bundle files remain under the gitignored
+`e2e/artifacts/screenshots/` directory. Covered by
 [e2e/guarded-routes-tour.spec.ts](../e2e/guarded-routes-tour.spec.ts),
-[e2e/fixtures/route-tour.ts](../e2e/fixtures/route-tour.ts), and
-[test/guarded-route-tour.test.ts](../test/guarded-route-tour.test.ts).
+[e2e/fixtures/route-tour.ts](../e2e/fixtures/route-tour.ts),
+[e2e/fixtures/route-evidence.ts](../e2e/fixtures/route-evidence.ts),
+[test/guarded-route-tour.test.ts](../test/guarded-route-tour.test.ts), and
+[test/guarded-route-tour-evidence.test.ts](../test/guarded-route-tour-evidence.test.ts).
 
 ### Manual compose path
 

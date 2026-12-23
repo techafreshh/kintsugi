@@ -96,8 +96,15 @@ Additional security coverage lives in
   `Preview` badge, asserts `GET /api/approvals` is populated and preview
   mutations stay `403 demo_read_only`, and captures desktop `1280×720` plus
   mobile `390×844` screenshots that are each byte-distinct from the `/login`
-  baseline. Generated PNGs live under the gitignored
-  `e2e/artifacts/screenshots/` directory and are not committed.
+  baseline. The same run writes a deterministic `guarded-route-tour.json`
+  manifest and `guarded-route-tour.html` gallery via
+  [e2e/fixtures/route-evidence.ts](../e2e/fixtures/route-evidence.ts)
+  covering the `/login` baseline and desktop/mobile captures for all 12
+  routes (both `/instances` paths, both audit paths, both reports paths,
+  and `/settings`), failing if any route is omitted, extra, duplicated,
+  mislabeled, or lacks a valid PNG. Generated PNGs and the bundle live under
+  the gitignored `e2e/artifacts/screenshots/` directory and are not
+  committed.
 
 ## Reproduce
 

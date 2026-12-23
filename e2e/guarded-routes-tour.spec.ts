@@ -1,10 +1,17 @@
 /**
- * Guarded-route visual tour coverage (issue #377): anonymous guarded routes
- * still redirect to `/login`, while the public-demo preview browser walks
- * every `(app)` screen with seeded data, writes desktop + mobile screenshots
- * distinct from the login baseline, and stays read-only on mutations.
+ * Guarded-route visual tour coverage (issue #377/#487): anonymous guarded
+ * routes still redirect to `/login`, while the public-demo preview browser
+ * walks every `(app)` screen with seeded data, writes desktop + mobile
+ * screenshots distinct from the login baseline, emits a complete manifest and
+ * gallery, and stays read-only on mutations.
  */
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
+import { GUARDED_ROUTE_TOUR } from "@kintsugi/shared";
+import {
+  writeGuardedRouteTourEvidence,
+  type GuardedRouteTourEvidence,
+} from "./fixtures/route-evidence.js";
 import { captureGuardedRouteTour } from "./fixtures/route-tour.js";
 import { readE2eState } from "./fixtures/state.js";
 
@@ -27,8 +34,43 @@ test("guarded-route preview tour captures every authenticated screen", async ({
   });
 
   const tour = await captureGuardedRouteTour(page, state);
-  expect(tour.routes.length).toBeGreaterThan(0);
-  expect(tour.routes.map((route) => route.path)).toContain("/app/approvals");
+  const expectedPaths = GUARDED_ROUTE_TOUR.map((entry) => entry.path);
+  const expectedLabels = GUARDED_ROUTE_TOUR.map((entry) => entry.label);
+  expect(tour.routes.map((route) => route.path)).toEqual(expectedPaths);
+  expect(tour.routes.map((route) => route.label)).toEqual(expectedLabels);
+
+  await test.step("writes complete visual-evidence bundle for every guarded route", async () => {
+    const evidence = writeGuardedRouteTourEvidence(tour, state.screenshotDir);
+    const manifest = JSON.parse(
+      readFileSync(evidence.manifestPath, "utf8"),
+    ) as GuardedRouteTourEvidence;
+    expect(manifest.version).toBe(1);
+    expect(manifest.source).toBe("GUARDED_ROUTE_TOUR");
+    expect(manifest.routeCount).toBe(GUARDED_ROUTE_TOUR.length);
+    expect(manifest.routeCount).toBe(12);
+    expect(manifest.routes.map((route) => route.path)).toEqual(expectedPaths);
+    expect(manifest.routes.map((route) => route.label)).toEqual(expectedLabels);
+    expect(manifest.loginBaseline).toEqual({
+      desktop: {
+        filename: "login-baseline-desktop-1280x720.png",
+        width: 1280,
+        height: 720,
+      },
+      mobile: {
+        filename: "login-baseline-mobile-390x844.png",
+        width: 390,
+        height: 844,
+      },
+    });
+
+    const gallery = readFileSync(evidence.galleryPath, "utf8");
+    for (const route of manifest.routes) {
+      expect(gallery, route.path).toContain(route.path);
+      expect(gallery, route.path).toContain(route.label);
+      expect(gallery, route.path).toContain(route.desktop.filename);
+      expect(gallery, route.path).toContain(route.mobile.filename);
+    }
+  });
 
   await test.step("preview context is read-only with seeded approvals", async () => {
     const me = await page.request.get(`${state.baseUrl}/api/auth/me`);

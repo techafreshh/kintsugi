@@ -16,15 +16,24 @@ import {
   SESSION_HINT_COOKIE_NAME,
 } from "@kintsugi/shared";
 import {
+  DESKTOP_VIEWPORT,
+  LOGIN_BASELINE_DESKTOP,
+  LOGIN_BASELINE_MOBILE,
+  MOBILE_VIEWPORT,
+  guardedRouteScreenshotName,
+  type GuardedRouteCapture,
+  type GuardedRouteTourResult,
+} from "./route-evidence.js";
+import {
   assertScreenshotArtifact,
   captureViewportScreenshot,
 } from "./screenshots.js";
 import type { E2eState } from "./state.js";
 
-const DESKTOP = { width: 1280, height: 720 } as const;
-const MOBILE = { width: 390, height: 844 } as const;
-const LOGIN_BASELINE_DESKTOP = "login-baseline-desktop-1280x720.png";
-const LOGIN_BASELINE_MOBILE = "login-baseline-mobile-390x844.png";
+export type {
+  GuardedRouteCapture,
+  GuardedRouteTourResult,
+} from "./route-evidence.js";
 
 interface RouteReadiness {
   headings?: readonly string[];
@@ -90,31 +99,6 @@ const ROUTE_READINESS: Record<string, RouteReadiness> = {
   },
 };
 
-export interface GuardedRouteCapture {
-  path: string;
-  label: string;
-  desktop: string;
-  mobile: string;
-}
-
-export interface GuardedRouteTourResult {
-  loginBaseline: { desktop: string; mobile: string };
-  routes: GuardedRouteCapture[];
-}
-
-function routeSlug(path: string): string {
-  return (
-    path
-      .replace(/^\/+/, "")
-      .replace(/[^a-z0-9]+/gi, "-")
-      .replace(/^-+|-+$/g, "") || "root"
-  );
-}
-
-function screenshotName(path: string, suffix: string): string {
-  return `guarded-${routeSlug(path)}-${suffix}.png`;
-}
-
 async function captureLoginBaseline(
   page: Page,
   state: E2eState,
@@ -127,10 +111,10 @@ async function captureLoginBaseline(
   ).toBeVisible();
   const desktop = join(state.screenshotDir, LOGIN_BASELINE_DESKTOP);
   const mobile = join(state.screenshotDir, LOGIN_BASELINE_MOBILE);
-  await captureViewportScreenshot(page, { path: desktop, ...DESKTOP });
+  await captureViewportScreenshot(page, { path: desktop, ...DESKTOP_VIEWPORT });
   await captureViewportScreenshot(page, {
     path: mobile,
-    ...MOBILE,
+    ...MOBILE_VIEWPORT,
     assertNoHorizontalOverflow: true,
   });
   return { desktop, mobile };
@@ -219,16 +203,19 @@ export async function captureGuardedRouteTour(
 
     const desktop = join(
       state.screenshotDir,
-      screenshotName(entry.path, "desktop-1280x720"),
+      guardedRouteScreenshotName(entry.path, "desktop-1280x720"),
     );
     const mobile = join(
       state.screenshotDir,
-      screenshotName(entry.path, "mobile-390x844"),
+      guardedRouteScreenshotName(entry.path, "mobile-390x844"),
     );
-    await captureViewportScreenshot(page, { path: desktop, ...DESKTOP });
+    await captureViewportScreenshot(page, {
+      path: desktop,
+      ...DESKTOP_VIEWPORT,
+    });
     await captureViewportScreenshot(page, {
       path: mobile,
-      ...MOBILE,
+      ...MOBILE_VIEWPORT,
       assertNoHorizontalOverflow: true,
     });
     routes.push({ path: entry.path, label: entry.label, desktop, mobile });
