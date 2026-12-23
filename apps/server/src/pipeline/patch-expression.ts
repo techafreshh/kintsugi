@@ -219,20 +219,20 @@ function pickReplacementField(
   const candidates = observed.filter((field) => field !== oldField);
   if (candidates.length === 0) return null;
   if (allowSingleCandidate && candidates.length === 1) return candidates[0] ?? null;
-  let best: { field: string; score: number } | null = null;
-  let bestSubset: { field: string; score: number } | null = null;
+  let best: { field: string; score: number; subset: boolean } | null = null;
   for (const field of candidates) {
     const score = fieldMatchScore(oldField, field);
     if (score < MATCH_THRESHOLD) continue;
-    if (isTokenSubset(field, oldField)) {
-      if (bestSubset === null || score > bestSubset.score) {
-        bestSubset = { field, score };
-      }
-    } else if (best === null || score > best.score) {
-      best = { field, score };
+    const subset = isTokenSubset(field, oldField);
+    if (
+      best === null ||
+      score > best.score ||
+      (score === best.score && subset && !best.subset)
+    ) {
+      best = { field, score, subset };
     }
   }
-  return bestSubset?.field ?? best?.field ?? null;
+  return best?.field ?? null;
 }
 
 const JSON_CHAIN_PATTERN =
@@ -342,7 +342,7 @@ function rewriteChain(
     const firstAccess = formatSegment(first.kind, first.quote, replacement);
     const rest = segments
       .slice(1)
-      .map((segment) => segment.raw)
+      .map((segment) => (guard ? guardSegment(segment) : segment.raw))
       .join("");
     return `$json${firstAccess}${rest}`;
   }

@@ -3,6 +3,7 @@ import {
   planPatch,
   type PatchDiagnosisView,
 } from "../apps/server/src/pipeline/patch-plan.js";
+import { evaluateExpression } from "../runner/src/expression-eval.js";
 
 const workflowFixture = () => ({
   name: "Order Mapping",
@@ -270,6 +271,56 @@ describe("expression/property patch planning (issue #475)", () => {
         op: "set_expression",
         path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
         value: "={{ $json.customer?.profile?.email }}",
+      },
+    ]);
+  });
+
+  it("guards deeper segments when a missing head is rewritten to an observed field", () => {
+    const workflow = workflowFixture();
+    const node = (workflow.nodes as Array<Record<string, unknown>>)[1] as Record<
+      string,
+      unknown
+    >;
+    node.parameters = {
+      assignments: {
+        assignments: [
+          {
+            id: "customer-email-name",
+            name: "customer_email_name",
+            value: "={{ $json.customer_email.name }}",
+            type: "string",
+          },
+        ],
+      },
+    };
+    const result = runExpressionPlan({
+      workflow,
+      execution: executionWithJson({ email: null }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.email?.name }}",
+      },
+    ]);
+    expect(
+      evaluateExpression("$json.email?.name", { scope: { $json: { email: null } } }),
+    ).toBeUndefined();
+  });
+
+  it("prefers the best-scoring observed field over a lower-scoring token subset", () => {
+    const result = runExpressionPlan({
+      execution: executionWithJson({
+        customerEmail: "buyer@example.test",
+        email: "other@example.test",
+      }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.customerEmail }}",
       },
     ]);
   });
