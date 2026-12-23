@@ -1,11 +1,12 @@
 /**
- * Deterministic expression repair (issues #96/#475): rewrites missing `$json`
- * property references to fields observed on the incoming item and, for
- * expression/property failures, guards unresolved property chains with
- * optional chaining. Pure: no I/O or framework imports, and the input node
- * is only read.
+ * Deterministic expression repair (issues #96/#475/#483): rewrites missing
+ * `$json` property references to fields observed on the node's scoped incoming
+ * items and, for expression/property failures, guards unresolved property
+ * chains with optional chaining. Pure: no I/O or framework imports, and the
+ * input node is only read.
  */
 import type { PatchOp } from "@kintsugi/core";
+import { collectObservedFields } from "./observed-fields.js";
 
 export interface ExpressionPatchTarget {
   name: string;
@@ -13,104 +14,12 @@ export interface ExpressionPatchTarget {
 }
 
 const MAX_DEPTH = 12;
-const MAX_ARRAY_ENTRIES = 200;
 const MAX_LEAVES = 40;
 const MAX_OPS = 4;
 const MATCH_THRESHOLD = 0.5;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function collectJsonRecordFields(
-  value: unknown,
-  out: Set<string>,
-  depth: number,
-): void {
-  if (depth > MAX_DEPTH || value === null || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    for (const entry of value.slice(0, MAX_ARRAY_ENTRIES)) {
-      collectJsonRecordFields(entry, out, depth + 1);
-    }
-    return;
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (key === "json" && isRecord(child)) {
-      for (const field of Object.keys(child)) out.add(field);
-    }
-    collectJsonRecordFields(child, out, depth + 1);
-  }
-}
-
-function collectInputRecordFields(
-  input: unknown,
-  out: Set<string>,
-): void {
-  if (Array.isArray(input)) {
-    for (const entry of input.slice(0, MAX_ARRAY_ENTRIES)) {
-      collectInputRecordFields(entry, out);
-    }
-    return;
-  }
-  if (!isRecord(input)) return;
-  if (isRecord(input.json)) {
-    for (const field of Object.keys(input.json)) out.add(field);
-    return;
-  }
-  for (const field of Object.keys(input)) out.add(field);
-}
-
-function collectNamedInputFields(
-  value: unknown,
-  out: Set<string>,
-  depth: number,
-): void {
-  if (depth > MAX_DEPTH || value === null || typeof value !== "object") return;
-  if (Array.isArray(value)) {
-    for (const entry of value.slice(0, MAX_ARRAY_ENTRIES)) {
-      collectNamedInputFields(entry, out, depth + 1);
-    }
-    return;
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (key === "input") collectInputRecordFields(child, out);
-    collectNamedInputFields(child, out, depth + 1);
-  }
-}
-
-function looksLikeExecutionEnvelope(record: Record<string, unknown>): boolean {
-  if (isRecord(record.data) && (record.data.resultData !== undefined || record.data.runData !== undefined)) {
-    return true;
-  }
-  return ["resultData", "runData", "workflowData", "workflow", "credentials", "executionStatus"].some(
-    (key) => Object.hasOwn(record, key),
-  );
-}
-
-function collectBareItemFields(value: unknown, out: Set<string>): void {
-  if (Array.isArray(value)) {
-    for (const entry of value.slice(0, MAX_ARRAY_ENTRIES)) {
-      if (isRecord(entry) && !looksLikeExecutionEnvelope(entry)) {
-        for (const field of Object.keys(entry)) out.add(field);
-      }
-    }
-    return;
-  }
-  if (!isRecord(value) || looksLikeExecutionEnvelope(value)) return;
-  for (const field of Object.keys(value)) out.add(field);
-}
-
-/**
- * Incoming item fields come from execution `json` records; only when none are
- * present do we fall back to an `input` record or a bare item record. The
- * Error Trigger payload envelope is never consulted.
- */
-function observedFields(execution: unknown): string[] {
-  const fields = new Set<string>();
-  collectJsonRecordFields(execution, fields, 0);
-  if (fields.size === 0) collectNamedInputFields(execution, fields, 0);
-  if (fields.size === 0) collectBareItemFields(execution, fields);
-  return [...fields];
 }
 
 interface StringLeaf {
@@ -375,10 +284,11 @@ function rewriteExpression(
  */
 export function deriveExpressionFixOps(
   node: ExpressionPatchTarget,
+  workflow: unknown,
   execution: unknown,
   guard: boolean,
 ): PatchOp[] {
-  const observed = observedFields(execution);
+  const observed = collectObservedFields(workflow, node.name, execution);
   const leaves: StringLeaf[] = [];
   findStringLeaves(node.entry.parameters, ["parameters"], leaves, 0);
   const ops: PatchOp[] = [];

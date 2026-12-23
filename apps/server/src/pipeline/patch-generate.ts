@@ -288,11 +288,11 @@ export function generatePatchOps(input: GeneratePatchOpsInput): PatchOp[] {
   if (isTriggerNode(target)) return [];
 
   if (/field_mapping|field[\s_-]*map|schema|node_set/.test(failureClass)) {
-    const mappingOps = deriveExpressionFixOps(target, input.execution, false);
+    const mappingOps = deriveExpressionFixOps(target, workflow, input.execution, false);
     if (mappingOps.length > 0) return mappingOps;
   }
   if (/expression|property/.test(failureClass)) {
-    const expressionOps = deriveExpressionFixOps(target, input.execution, true);
+    const expressionOps = deriveExpressionFixOps(target, workflow, input.execution, true);
     if (expressionOps.length > 0) return expressionOps;
   }
   return [retryOpFor(target)];
