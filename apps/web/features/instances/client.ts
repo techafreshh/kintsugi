@@ -4,6 +4,7 @@
  * the issue #89 instance routes plus the #107 test-failure route.
  */
 import {
+  errorWorkflowEndpoint,
   instanceEndpoint,
   INSTANCES_API_PATH,
   rotateKeyEndpoint,
@@ -22,6 +23,7 @@ import { latestFailureByInstance } from "@/features/instances/state";
 import type {
   CreateInstanceResult,
   DisconnectResult,
+  FetchErrorWorkflowResult,
   FetchInstancesResult,
   FetchLastEventsResult,
   InstanceTransportErrorKind,
@@ -40,6 +42,8 @@ const MALFORMED_MESSAGE =
   "The server returned an unexpected instances response. Try again.";
 const SERVER_MESSAGE =
   "The server could not complete this request right now. Try again.";
+const ERROR_WORKFLOW_INVALID_MESSAGE =
+  "The server returned an invalid Error Workflow. Try again.";
 
 async function readJson(response: Response): Promise<unknown> {
   try {
@@ -236,6 +240,75 @@ export async function sendTestFailure(
     return failure(
       "conflict",
       "This instance is disconnected. Reconnect it before sending a test failure.",
+    );
+  }
+  return failure("server", apiMessageFrom(body) ?? SERVER_MESSAGE);
+}
+
+function isErrorWorkflowRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    Array.isArray(record.nodes) &&
+    typeof record.connections === "object" &&
+    record.connections !== null &&
+    !Array.isArray(record.connections)
+  );
+}
+
+/**
+ * Fetches the canonical Error Workflow JSON. Without a known secret it GETs
+ * placeholder credentials; a freshly rotated secret is POSTed so the server
+ * substitutes it without persisting it in the browser.
+ */
+export async function fetchErrorWorkflow(
+  id: string,
+  options: { webhookSecret?: string | null } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<FetchErrorWorkflowResult> {
+  const secret = (options.webhookSecret ?? "").trim();
+  const useSecret = secret !== "";
+  let response: Response;
+  try {
+    const init: RequestInit & { cache?: "no-store" } = {
+      method: useSecret ? "POST" : "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: useSecret
+        ? { ...JSON_HEADERS, "content-type": "application/json" }
+        : JSON_HEADERS,
+      ...(useSecret ? { body: JSON.stringify({ secret }) } : {}),
+    };
+    response = await fetchFn(errorWorkflowEndpoint(id), init);
+  } catch {
+    return failure("network", NETWORK_MESSAGE);
+  }
+  const auth = authFailure(response.status);
+  if (auth !== null) return auth;
+  const body = await readJson(response);
+  if (response.status === 200) {
+    if (!isErrorWorkflowRecord(body)) {
+      return failure("malformed", ERROR_WORKFLOW_INVALID_MESSAGE);
+    }
+    return { ok: true, workflowJson: `${JSON.stringify(body, null, 2)}\n` };
+  }
+  if (response.status === 404) {
+    return failure(
+      "not_found",
+      "This instance is no longer active or does not exist. Refresh the list and try again.",
+    );
+  }
+  if (response.status === 400) {
+    const apiMessage = apiMessageFrom(body);
+    return failure(
+      "bad_request",
+      apiMessage !== null && apiMessage !== "invalid_request"
+        ? apiMessage
+        : "The Error Workflow request was invalid. Refresh the instance and try again.",
     );
   }
   return failure("server", apiMessageFrom(body) ?? SERVER_MESSAGE);

@@ -4,6 +4,7 @@ export { InstancesPage } from "./instances-page";
 export {
   createInstance,
   disconnectInstance,
+  fetchErrorWorkflow,
   fetchInstances,
   fetchLastEvents,
   rotateInstanceKey,
@@ -11,6 +12,7 @@ export {
 } from "./client";
 export {
   availableInstanceActions,
+  errorWorkflowEndpoint,
   instanceActionCopy,
   instanceCountLabel,
   instanceEndpoint,
@@ -45,7 +47,12 @@ export {
 export {
   buildErrorWorkflow,
   ERROR_WORKFLOW_FILENAME,
+  ERROR_WORKFLOW_NAME,
+  ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+  ERROR_WORKFLOW_TOKEN_PLACEHOLDER,
+  ERROR_TRIGGER_NODE_NAME,
   errorWorkflowFilename,
+  HTTP_REQUEST_NODE_NAME,
   serializeErrorWorkflow,
 } from "./error-workflow";
 export {
@@ -67,6 +74,7 @@ export {
 export type {
   CreateInstanceResult,
   DisconnectResult,
+  FetchErrorWorkflowResult,
   FetchInstancesResult,
   FetchLastEventsResult,
   InstanceAction,

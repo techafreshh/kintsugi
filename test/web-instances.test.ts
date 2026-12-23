@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableInstanceActions,
+  errorWorkflowEndpoint,
   instanceActionCopy,
   instanceCountLabel,
   instanceEndpoint,
@@ -17,6 +18,7 @@ import {
 import {
   createInstance,
   disconnectInstance,
+  fetchErrorWorkflow,
   fetchInstances,
   fetchLastEvents,
   rotateInstanceKey,
@@ -25,6 +27,8 @@ import {
 import {
   buildErrorWorkflow,
   ERROR_WORKFLOW_FILENAME,
+  ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+  ERROR_WORKFLOW_TOKEN_PLACEHOLDER,
   errorWorkflowFilename,
   serializeErrorWorkflow,
 } from "../apps/web/features/instances/error-workflow.js";
@@ -268,6 +272,9 @@ describe("instance screen rules", () => {
     );
     expect(testFailureEndpoint(INSTANCE_ID)).toBe(
       `/api/instances/${INSTANCE_ID}/test-failure`,
+    );
+    expect(errorWorkflowEndpoint(INSTANCE_ID)).toBe(
+      `/api/instances/${INSTANCE_ID}/error-workflow`,
     );
     expect(instanceCountLabel(0)).toBe("0 instances");
     expect(instanceCountLabel(1)).toBe("1 instance");
@@ -711,6 +718,107 @@ describe("instances transport", () => {
       ok: false,
       error: "not_found",
     });
+  });
+
+  it("fetches the Error Workflow JSON with GET placeholders or POST secret", async () => {
+    const workflow = buildErrorWorkflow(
+      "https://kintsugi.example/hooks/REPLACE_WITH_WEBHOOK_TOKEN",
+      ERROR_WORKFLOW_SECRET_PLACEHOLDER,
+    );
+    const calls: Array<{
+      input: Parameters<typeof fetch>[0];
+      init?: RequestInit;
+    }> = [];
+    const fetchFn = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      calls.push({ input, init });
+      return jsonResponse(workflow);
+    }) as typeof fetch;
+
+    const placeholder = await fetchErrorWorkflow(INSTANCE_ID, {}, fetchFn);
+    expect(placeholder.ok).toBe(true);
+    if (placeholder.ok) {
+      expect(placeholder.workflowJson.endsWith("\n")).toBe(true);
+      expect(placeholder.workflowJson).toContain("\n  \"name\"");
+      expect(JSON.parse(placeholder.workflowJson)).toEqual(workflow);
+    }
+    expect(String(calls[0].input)).toBe(
+      `/api/instances/${INSTANCE_ID}/error-workflow`,
+    );
+    expect(calls[0].init).toMatchObject({
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    expect(calls[0].init?.body).toBeUndefined();
+
+    const rotated = await fetchErrorWorkflow(
+      INSTANCE_ID,
+      { webhookSecret: " whs_rotated " },
+      fetchFn,
+    );
+    expect(rotated.ok).toBe(true);
+    expect(String(calls[1].input)).toBe(
+      `/api/instances/${INSTANCE_ID}/error-workflow`,
+    );
+    expect(calls[1].init).toMatchObject({
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({
+      secret: "whs_rotated",
+    });
+    expect(ERROR_WORKFLOW_TOKEN_PLACEHOLDER).toBe("REPLACE_WITH_WEBHOOK_TOKEN");
+    expect(ERROR_WORKFLOW_SECRET_PLACEHOLDER).toBe(
+      "REPLACE_WITH_WEBHOOK_SECRET",
+    );
+  });
+
+  it("maps Error Workflow transport failures and malformed payloads", async () => {
+    const offline = (async () => {
+      throw new Error("offline");
+    }) as typeof fetch;
+    expect(await fetchErrorWorkflow(INSTANCE_ID, {}, offline)).toMatchObject({
+      ok: false,
+      error: "network",
+    });
+    const unauthorized = (async () =>
+      jsonResponse({ error: "unauthorized" }, 401)) as typeof fetch;
+    expect(
+      await fetchErrorWorkflow(INSTANCE_ID, {}, unauthorized),
+    ).toMatchObject({ ok: false, error: "unauthorized" });
+    const forbidden = (async () =>
+      jsonResponse({ error: "forbidden" }, 403)) as typeof fetch;
+    expect(
+      await fetchErrorWorkflow(INSTANCE_ID, {}, forbidden),
+    ).toMatchObject({ ok: false, error: "forbidden" });
+    const missing = (async () =>
+      jsonResponse({ error: "not_found" }, 404)) as typeof fetch;
+    expect(
+      await fetchErrorWorkflow(INSTANCE_ID, {}, missing),
+    ).toMatchObject({ ok: false, error: "not_found" });
+    const badRequest = (async () =>
+      jsonResponse({ error: "invalid_request" }, 400)) as typeof fetch;
+    expect(
+      await fetchErrorWorkflow(INSTANCE_ID, { webhookSecret: "s" }, badRequest),
+    ).toMatchObject({ ok: false, error: "bad_request" });
+    const server = (async () =>
+      jsonResponse({ message: "upstream failed" }, 500)) as typeof fetch;
+    const serverResult = await fetchErrorWorkflow(INSTANCE_ID, {}, server);
+    expect(serverResult).toMatchObject({
+      ok: false,
+      error: "server",
+      message: "upstream failed",
+    });
+    for (const body of [{}, { nodes: [] }, [], null]) {
+      const malformed = (async () => jsonResponse(body)) as typeof fetch;
+      expect(
+        await fetchErrorWorkflow(INSTANCE_ID, {}, malformed),
+      ).toMatchObject({ ok: false, error: "malformed" });
+    }
   });
 
   it("fetches last events best-effort from the failures list", async () => {
