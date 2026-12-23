@@ -1,15 +1,123 @@
 import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../apps/server/src/app.js";
+import type {
+  AuthContext,
+  AuthService,
+  LoginInput,
+  LoginResult,
+} from "../apps/server/src/auth/service.js";
 import {
   buildWorkflowsProbeUrl,
   detectDeploymentType,
   probeInstance,
 } from "../apps/server/src/instances/health.js";
+import {
+  createInstanceService,
+  type InstanceRecord,
+  type InstanceRepository,
+  type RotateKeyRecord,
+} from "../apps/server/src/instances/service.js";
+import { loadEncryptionConfig } from "../apps/server/src/security/crypto.js";
+import { runWithSpanContext } from "../apps/server/src/tracing/context.js";
+import { createTelemetry } from "../apps/server/src/tracing/telemetry.js";
 
 function fixture(parts: string[]): string {
   return parts.join("");
 }
 
 const API_KEY = fixture(["probe", "-api-", "key-", "42"]);
+const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+const PARENT_ID = "00f067aa0ba902b7";
+const SPAN_ID = "b7ad6b7169203331";
+const TENANT_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const SESSION_TOKEN = "session-token-probe-trace";
+
+class FakeProbeAuth implements AuthService {
+  async login(_input: LoginInput): Promise<LoginResult | null> {
+    return null;
+  }
+
+  async verifySession(token: string): Promise<AuthContext | null> {
+    if (token !== SESSION_TOKEN) return null;
+    return { tenantId: TENANT_ID, userId: USER_ID, role: "owner" };
+  }
+
+  async logout(_token: string, _tenantId: string): Promise<void> {}
+}
+
+class MemoryProbeInstanceRepository implements InstanceRepository {
+  rows = new Map<string, InstanceRecord>();
+
+  async listByTenant(tenantId: string): Promise<InstanceRecord[]> {
+    return [...this.rows.values()].filter((row) => row.tenantId === tenantId);
+  }
+
+  async findById(
+    tenantId: string,
+    id: string,
+  ): Promise<InstanceRecord | null> {
+    const row = this.rows.get(id);
+    return row !== undefined && row.tenantId === tenantId ? { ...row } : null;
+  }
+
+  async create(input: InstanceRecord): Promise<InstanceRecord> {
+    this.rows.set(input.id, { ...input });
+    return { ...input };
+  }
+
+  async updateRotatedKey(
+    input: RotateKeyRecord,
+  ): Promise<InstanceRecord | null> {
+    const row = this.rows.get(input.id);
+    if (
+      row === undefined ||
+      row.tenantId !== input.tenantId ||
+      row.status !== "active"
+    ) {
+      return null;
+    }
+    const updated: InstanceRecord = {
+      ...row,
+      apiKeyEncrypted: input.apiKeyEncrypted,
+      encryptionKeyId: input.encryptionKeyId,
+      webhookSecretHash: input.webhookSecretHash,
+      updatedAt: input.updatedAt,
+    };
+    this.rows.set(input.id, updated);
+    return { ...updated };
+  }
+
+  async disconnect(
+    tenantId: string,
+    id: string,
+    at: Date,
+  ): Promise<InstanceRecord | null> {
+    const row = this.rows.get(id);
+    if (row === undefined || row.tenantId !== tenantId) return null;
+    const updated: InstanceRecord = {
+      ...row,
+      status: "disconnected",
+      webhookTokenHash: null,
+      webhookSecretHash: null,
+      disconnectedAt: at,
+      updatedAt: at,
+    };
+    this.rows.set(id, updated);
+    return { ...updated };
+  }
+
+  async findActiveByWebhookTokenHash(
+    tokenHash: string,
+  ): Promise<InstanceRecord | null> {
+    for (const row of this.rows.values()) {
+      if (row.status === "active" && row.webhookTokenHash === tokenHash) {
+        return { ...row };
+      }
+    }
+    return null;
+  }
+}
 
 describe("deployment type and probe URL", () => {
   it("classifies *.n8n.cloud as cloud and other hosts as self_hosted", () => {
@@ -134,6 +242,123 @@ describe("probeInstance", () => {
     });
     expect(timedOut.ok).toBe(false);
     expect(timedOut.httpStatus).toBeNull();
+  });
+
+  it("propagates active W3C trace context alongside auth headers", async () => {
+    let sentHeaders: Record<string, string> = {};
+    const result = await runWithSpanContext(
+      {
+        traceId: TRACE_ID,
+        spanId: SPAN_ID,
+        traceFlags: "01",
+        tracestate: "vendor=abc",
+      },
+      async () =>
+        probeInstance({
+          baseUrl: "http://127.0.0.1:5678",
+          apiKey: API_KEY,
+          fetchFn: (async (
+            _url: string | URL | Request,
+            init?: RequestInit,
+          ) => {
+            sentHeaders = { ...(init?.headers as Record<string, string>) };
+            return new Response('{"data":[]}', { status: 200 });
+          }) as typeof fetch,
+        }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(sentHeaders).toMatchObject({
+      Accept: "application/json",
+      "X-N8N-API-KEY": API_KEY,
+      traceparent: `00-${TRACE_ID}-${SPAN_ID}-01`,
+      tracestate: "vendor=abc",
+    });
+    expect(Object.keys(sentHeaders)).not.toContain("undefined");
+  });
+
+  it("sends no trace headers outside an active span", async () => {
+    let sentHeaders: Record<string, string> = {};
+    const result = await probeInstance({
+      baseUrl: "http://127.0.0.1:5678",
+      apiKey: API_KEY,
+      fetchFn: (async (
+        _url: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        sentHeaders = { ...(init?.headers as Record<string, string>) };
+        return new Response('{"data":[]}', { status: 200 });
+      }) as typeof fetch,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(sentHeaders).toMatchObject({
+      Accept: "application/json",
+      "X-N8N-API-KEY": API_KEY,
+    });
+    expect(sentHeaders.traceparent).toBeUndefined();
+    expect(sentHeaders.tracestate).toBeUndefined();
+  });
+
+  it("propagates the traced onboarding request context into the probe", async () => {
+    const probeCalls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchFn = vi.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        probeCalls.push({ url: String(url), init: init ?? {} });
+        return new Response(
+          JSON.stringify({ data: [], scopes: ["workflow:read"] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    );
+    vi.stubGlobal("fetch", fetchFn as unknown as typeof fetch);
+    try {
+      const repository = new MemoryProbeInstanceRepository();
+      const encryption = loadEncryptionConfig({
+        KINTSUGI_ENCRYPTION_KEY: "a".repeat(64),
+        KINTSUGI_ENCRYPTION_KEY_ID: "probe-trace-test",
+      });
+      const instances = createInstanceService({ repository, encryption });
+      const app = createApp({
+        auth: new FakeProbeAuth(),
+        instances,
+        telemetry: createTelemetry({ env: {}, serviceName: "api" }),
+        publicUrl: null,
+      });
+
+      const response = await app.request("/api/instances", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: `kintsugi_session=${SESSION_TOKEN}`,
+          traceparent: `00-${TRACE_ID}-${PARENT_ID}-01`,
+          tracestate: "vendor=abc",
+        },
+        body: JSON.stringify({
+          label: "Traced n8n",
+          base_url: "http://127.0.0.1:5678",
+          api_key: API_KEY,
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const bodyText = await response.text();
+      expect(bodyText).not.toContain(API_KEY);
+      expect(probeCalls).toHaveLength(1);
+      const sentHeaders = probeCalls[0]?.init.headers as Record<string, string>;
+      const responseTraceparent = response.headers.get("traceparent");
+      const spanId = response.headers.get("x-span-id");
+      expect(spanId).toBeTruthy();
+      expect(responseTraceparent).toBe(`00-${TRACE_ID}-${spanId}-01`);
+      expect(sentHeaders).toMatchObject({
+        Accept: "application/json",
+        "X-N8N-API-KEY": API_KEY,
+        traceparent: responseTraceparent,
+        tracestate: "vendor=abc",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not call fetch for invalid base URLs or empty API keys", async () => {

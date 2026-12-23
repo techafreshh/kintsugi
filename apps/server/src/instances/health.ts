@@ -4,6 +4,7 @@
  * and reachability. Results never contain the API key.
  */
 import { normalizeInstanceScopes } from "@kintsugi/shared";
+import { buildN8nHeaders } from "../n8n/headers.js";
 
 export type DeploymentType = "cloud" | "self_hosted";
 
@@ -162,10 +163,7 @@ export async function probeInstance(input: ProbeInput): Promise<ProbeResult> {
   const operation = (async (): Promise<ProbeResult> => {
     const response = await fetchFn(probeUrl, {
       method: "GET",
-      headers: {
-        Accept: "application/json",
-        "X-N8N-API-KEY": input.apiKey,
-      },
+      headers: buildN8nHeaders({ apiKey: input.apiKey }),
       signal: controller.signal,
     });
     const status =
