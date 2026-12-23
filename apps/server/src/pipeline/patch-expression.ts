@@ -174,6 +174,12 @@ function editDistance(a: string, b: string): number {
   return previous[b.length] ?? Math.max(a.length, b.length);
 }
 
+function isTokenSubset(candidate: string, oldField: string): boolean {
+  const leftTokens = new Set(tokensOf(oldField));
+  const rightTokens = new Set(tokensOf(candidate));
+  return rightTokens.size > 0 && [...rightTokens].every((token) => leftTokens.has(token));
+}
+
 function fieldMatchScore(oldField: string, candidate: string): number {
   const left = normalizeToken(oldField);
   const right = normalizeToken(candidate);
@@ -196,21 +202,37 @@ function fieldMatchScore(oldField: string, candidate: string): number {
       : 0;
   const similarity =
     1 - editDistance(left, right) / Math.max(left.length, right.length);
-  return Math.max(tokenOverlap, containment, similarity);
+  const score = Math.max(tokenOverlap, containment, similarity);
+  let addsToken = false;
+  for (const token of rightTokens) {
+    if (!leftTokens.has(token)) addsToken = true;
+  }
+  if (!addsToken || shared !== leftTokens.size) return score;
+  return score * (rightTokens.size === 0 ? 0 : shared / rightTokens.size);
 }
 
 function pickReplacementField(
   oldField: string,
   observed: readonly string[],
+  allowSingleCandidate: boolean,
 ): string | null {
+  const candidates = observed.filter((field) => field !== oldField);
+  if (candidates.length === 0) return null;
+  if (allowSingleCandidate && candidates.length === 1) return candidates[0] ?? null;
   let best: { field: string; score: number } | null = null;
-  for (const field of observed) {
-    if (field === oldField) continue;
+  let bestSubset: { field: string; score: number } | null = null;
+  for (const field of candidates) {
     const score = fieldMatchScore(oldField, field);
-    if (best === null || score > best.score) best = { field, score };
+    if (score < MATCH_THRESHOLD) continue;
+    if (isTokenSubset(field, oldField)) {
+      if (bestSubset === null || score > bestSubset.score) {
+        bestSubset = { field, score };
+      }
+    } else if (best === null || score > best.score) {
+      best = { field, score };
+    }
   }
-  if (best === null || best.score < MATCH_THRESHOLD) return null;
-  return best.field;
+  return bestSubset?.field ?? best?.field ?? null;
 }
 
 const JSON_CHAIN_PATTERN =
@@ -311,8 +333,11 @@ function rewriteChain(
   if (first.field === null) {
     return guard ? `$json${segments.map(guardSegment).join("")}` : null;
   }
-  if (observed.includes(first.field)) return null;
-  const replacement = pickReplacementField(first.field, observed);
+  if (observed.includes(first.field)) {
+    if (segments.length === 1 || !guard) return null;
+    return `$json${first.raw}${segments.slice(1).map(guardSegment).join("")}`;
+  }
+  const replacement = pickReplacementField(first.field, observed, !guard);
   if (replacement !== null) {
     const firstAccess = formatSegment(first.kind, first.quote, replacement);
     const rest = segments

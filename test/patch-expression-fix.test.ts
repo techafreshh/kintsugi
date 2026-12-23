@@ -214,6 +214,82 @@ describe("expression/property patch planning (issue #475)", () => {
     ]);
   });
 
+  it("guards unresolved deeper segments when the chain head is observed", () => {
+    const first = workflowFixture();
+    const firstNode = (first.nodes as Array<Record<string, unknown>>)[1] as Record<
+      string,
+      unknown
+    >;
+    firstNode.parameters = {
+      assignments: {
+        assignments: [
+          {
+            id: "customer-email",
+            name: "customer_email",
+            value: "={{ $json.customer.email }}",
+            type: "string",
+          },
+        ],
+      },
+    };
+    const firstResult = runExpressionPlan({
+      workflow: first,
+      execution: executionWithJson({ customer: null }),
+    });
+    expect(firstResult.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.customer?.email }}",
+      },
+    ]);
+
+    const second = workflowFixture();
+    const secondNode = (second.nodes as Array<Record<string, unknown>>)[1] as Record<
+      string,
+      unknown
+    >;
+    secondNode.parameters = {
+      assignments: {
+        assignments: [
+          {
+            id: "customer-profile-email",
+            name: "customer_profile_email",
+            value: "={{ $json.customer.profile.email }}",
+            type: "string",
+          },
+        ],
+      },
+    };
+    const secondResult = runExpressionPlan({
+      workflow: second,
+      execution: executionWithJson({ customer: { profile: null } }),
+    });
+    expect(secondResult.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.customer?.profile?.email }}",
+      },
+    ]);
+  });
+
+  it("prefers the token-subset field over a longer superstring candidate", () => {
+    const result = runExpressionPlan({
+      execution: executionWithJson({
+        customer_email_verified: true,
+        email: "buyer@example.test",
+      }),
+    });
+    expect(result.ops).toEqual([
+      {
+        op: "set_expression",
+        path: "nodes.Map Fields.parameters.assignments.assignments.0.value",
+        value: "={{ $json.email }}",
+      },
+    ]);
+  });
+
   it("rewrites legacy values.string[0].value paths without mutating the workflow", () => {
     const workflow = {
       name: "Legacy Set Mapping",
