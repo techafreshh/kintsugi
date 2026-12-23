@@ -41,6 +41,8 @@ describe("instances route and UI contracts", () => {
       "client.ts",
       "instances-states.tsx",
       "instance-row.tsx",
+      "error-workflow-installer.tsx",
+      "send-test-failure-control.tsx",
       "one-time-credentials.tsx",
       "onboarding-dialog.tsx",
       "confirm-dialog.tsx",
@@ -125,24 +127,56 @@ describe("instances route and UI contracts", () => {
     expect(states).toContain("Could not load instances");
   });
 
-  it("shows one-time hook credentials only in the wizard success step", () => {
+  it("shows one-time hook credentials only in the wizard success step and composes shared controls", () => {
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
     expect(oneTime).toContain("Hook URL");
     expect(oneTime).toContain("Webhook secret");
     expect(oneTime).toContain("Copy hook URL");
     expect(oneTime).toContain("Copy webhook secret");
-    expect(oneTime).toContain("Download Error Workflow JSON");
-    expect(oneTime).toContain("Copy Error Workflow JSON");
-    expect(oneTime).toContain("serializeErrorWorkflow");
-    expect(oneTime).toContain("errorWorkflowFilename");
-    expect(oneTime).toContain("Blob");
-    expect(oneTime).toContain("Send test failure");
-    expect(oneTime).toContain("sendTestFailure");
-    expect(oneTime).toContain("Test failure sent");
-    expect(oneTime).toContain("failureId");
-    expect(oneTime).toContain('variant="success"');
     expect(oneTime).toContain("Save these credentials now");
+    expect(oneTime).toContain("<ErrorWorkflowInstaller");
+    expect(oneTime).toContain("<SendTestFailureControl");
+    expect(oneTime).toContain("instanceId={credentials.instanceId}");
+    expect(oneTime).toContain("hookUrl={credentials.hookUrl}");
+    expect(oneTime).toContain("webhookSecret={credentials.webhookSecret}");
+    expect(oneTime).not.toContain("serializeErrorWorkflow");
+    expect(oneTime).not.toContain("errorWorkflowFilename");
+    expect(oneTime).not.toContain("Blob");
+    expect(oneTime).not.toContain("sendTestFailure");
     expect(oneTime).not.toContain("dangerouslySetInnerHTML");
+
+    const installer = read(`${featureDir}/error-workflow-installer.tsx`);
+    expect(installer).toContain("Install the Error Workflow");
+    expect(installer).toContain("Download Error Workflow JSON");
+    expect(installer).toContain("Copy Error Workflow JSON");
+    expect(installer).toContain("serializeErrorWorkflow");
+    expect(installer).toContain("errorWorkflowFilename");
+    expect(installer).toContain("Blob");
+    expect(installer).toContain("fetchErrorWorkflow");
+    expect(installer).toContain("ERROR_WORKFLOW_TOKEN_PLACEHOLDER");
+    expect(installer).toContain("ERROR_WORKFLOW_SECRET_PLACEHOLDER");
+    expect(installer).toContain("navigator.clipboard");
+    expect(installer).toContain("aria-live=\"polite\"");
+    expect(installer).toContain('role="status"');
+    expect(installer).toContain('variant="outline"');
+    expect(installer).not.toContain("dangerouslySetInnerHTML");
+
+    const testControl = read(`${featureDir}/send-test-failure-control.tsx`);
+    expect(testControl).toContain("Send a test failure");
+    expect(testControl).toContain("Send test failure");
+    expect(testControl).toContain("sendTestFailure");
+    expect(testControl).toContain("Test failure sent");
+    expect(testControl).toContain("Test failure failed");
+    expect(testControl).toContain("failureId");
+    expect(testControl).toContain("failureDetailPath");
+    expect(testControl).toContain("<Link");
+    expect(testControl).toContain('variant="success"');
+    expect(testControl).toContain('variant="error"');
+    expect(testControl).toContain("Sending test failure…");
+    expect(testControl).toContain("aria-live=\"polite\"");
+    expect(testControl).toContain("loading={sending}");
+    expect(testControl).toContain("disabled={sending || disabled}");
+    expect(testControl).not.toContain("dangerouslySetInnerHTML");
 
     const onboarding = read(`${featureDir}/onboarding-dialog.tsx`);
     expect(onboarding).toContain("OneTimeCredentials");
@@ -157,6 +191,8 @@ describe("instances route and UI contracts", () => {
       "instances-page.tsx",
       "onboarding-dialog.tsx",
       "one-time-credentials.tsx",
+      "error-workflow-installer.tsx",
+      "send-test-failure-control.tsx",
       "instance-row.tsx",
       "state.ts",
     ]) {
@@ -169,6 +205,34 @@ describe("instances route and UI contracts", () => {
       expect(source, file).not.toContain("node:crypto");
       expect(source, file).not.toContain("X-N8N-API-KEY");
     }
+  });
+
+  it("keeps the Error Workflow installer and Send test failure persistent on active rows", () => {
+    const row = read(`${featureDir}/instance-row.tsx`);
+    expect(row).toContain("<ErrorWorkflowInstaller");
+    expect(row).toContain("<SendTestFailureControl");
+    expect(row).toContain("isActiveInstance");
+    expect(row).toContain(
+      "isActiveInstance(item.status) && !suppressActions",
+    );
+    expect(row).toContain("webhookSecret={rotatedSecret}");
+    expect(row).toContain('feedback.action === "rotate"');
+    expect(row).toContain('feedback.kind === "success"');
+    expect(row).toContain("This instance is disconnected.");
+    expect(row).toContain("disabled={anyPending}");
+
+    const index = read(`${featureDir}/index.ts`);
+    expect(index).toContain("fetchErrorWorkflow");
+    expect(index).toContain("errorWorkflowEndpoint");
+    expect(index).toContain("ERROR_WORKFLOW_TOKEN_PLACEHOLDER");
+    expect(index).toContain("ERROR_WORKFLOW_SECRET_PLACEHOLDER");
+    expect(index).toContain("FetchErrorWorkflowResult");
+    const actions = read(`${featureDir}/actions.ts`);
+    expect(actions).toContain("errorWorkflowEndpoint");
+    expect(actions).toContain("/error-workflow");
+    const types = read(`${featureDir}/types.ts`);
+    expect(types).toContain("FetchErrorWorkflowResult");
+    expect(types).toContain("workflowJson");
   });
 
   it("builds a validated onboarding wizard with coss Dialog and accessible fields", () => {
@@ -227,6 +291,9 @@ describe("instances route and UI contracts", () => {
     expect(client).toContain("instanceEndpoint");
     expect(client).toContain("rotateKeyEndpoint");
     expect(client).toContain("testFailureEndpoint");
+    expect(client).toContain("errorWorkflowEndpoint");
+    expect(client).toContain("fetchErrorWorkflow");
+    expect(client).toContain("isErrorWorkflowRecord");
     expect(client).toContain('credentials: "same-origin"');
     expect(client).toContain('cache: "no-store"');
     expect(client).toContain('method: "GET"');
@@ -238,6 +305,8 @@ describe("instances route and UI contracts", () => {
     expect(errorWorkflow).toContain('from "@kintsugi/shared"');
     expect(errorWorkflow).toContain("buildErrorWorkflow");
     expect(errorWorkflow).toContain("serializeErrorWorkflow");
+    expect(errorWorkflow).toContain("ERROR_WORKFLOW_TOKEN_PLACEHOLDER");
+    expect(errorWorkflow).toContain("ERROR_WORKFLOW_SECRET_PLACEHOLDER");
     expect(errorWorkflow).not.toContain("n8n-nodes-base.errorTrigger");
     expect(errorWorkflow).not.toContain("n8n-nodes-base.httpRequest");
     expect(errorWorkflow).not.toContain("x-kintsugi-secret");
@@ -263,13 +332,18 @@ describe("instances route and UI contracts", () => {
     const row = read(`${featureDir}/instance-row.tsx`);
     const dialog = read(`${featureDir}/onboarding-dialog.tsx`);
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
-    for (const source of [page, row, dialog, oneTime]) {
+    const installer = read(`${featureDir}/error-workflow-installer.tsx`);
+    const testControl = read(`${featureDir}/send-test-failure-control.tsx`);
+    for (const source of [page, row, dialog, oneTime, installer, testControl]) {
       expect(source).toContain("min-w-0");
       expect(source).toContain("flex-col");
     }
     expect(page).toContain("w-full sm:w-auto");
     expect(oneTime).toContain("break-all");
     expect(dialog).toContain("break-words");
+    expect(installer).toContain("w-full sm:w-auto");
+    expect(testControl).toContain("w-full sm:w-auto");
+    expect(testControl).toContain("break-all");
     expect(page).not.toContain("overflow-x-scroll");
     expect(navRoute).not.toContain("SectionPlaceholder");
     const nav = read("apps/web/features/shell/nav.ts");
@@ -290,5 +364,10 @@ describe("instances route and UI contracts", () => {
     const readme = read("README.md");
     expect(readme).toContain("POST` | `/api/instances/:id/test-failure`");
     expect(readme).toContain("instance_inactive");
+    expect(ledger).toContain("issue #476");
+    expect(ledger).toContain("Error Workflow installer");
+    expect(agents).toContain("error-workflow-installer.tsx");
+    expect(agents).toContain("send-test-failure-control.tsx");
+    expect(readme).toContain("Error Workflow installer");
   });
 });

@@ -27,6 +27,10 @@ export function testFailureEndpoint(id: string): string {
   return `${instanceEndpoint(id)}/test-failure`;
 }
 
+export function errorWorkflowEndpoint(id: string): string {
+  return `${instanceEndpoint(id)}/error-workflow`;
+}
+
 export function normalizeToken(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
 }

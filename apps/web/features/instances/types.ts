@@ -98,6 +98,10 @@ export type SendTestFailureResult =
   | { ok: true; failureId: string; created: boolean }
   | { ok: false; error: InstanceTransportErrorKind; message: string };
 
+export type FetchErrorWorkflowResult =
+  | { ok: true; workflowJson: string }
+  | { ok: false; error: InstanceTransportErrorKind; message: string };
+
 export type FetchLastEventsResult =
   | { ok: true; events: Record<string, InstanceLastEvent> }
   | { ok: false; message: string };

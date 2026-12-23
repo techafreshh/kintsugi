@@ -20,7 +20,10 @@ import {
   availableInstanceActions,
   instanceActionCopy,
   instanceFeedbackTitle,
+  isActiveInstance,
 } from "./actions";
+import { ErrorWorkflowInstaller } from "./error-workflow-installer";
+import { SendTestFailureControl } from "./send-test-failure-control";
 import {
   deploymentBadgeVariant,
   deploymentTypeLabel,
@@ -82,7 +85,14 @@ export function InstanceRow({
   onRequestAction,
 }: InstanceRowProps): React.ReactElement {
   const actions = availableInstanceActions(item.status);
-  const rotatedSecret = feedback === null ? null : feedback.webhookSecret;
+  const rotatedSecret =
+    feedback !== null &&
+    feedback.action === "rotate" &&
+    feedback.kind === "success"
+      ? feedback.webhookSecret
+      : null;
+  const showPersistentControls =
+    isActiveInstance(item.status) && !suppressActions;
   const [copiedSecret, setCopiedSecret] = useState(false);
   const scopes = normalizeInstanceScopes(item.scopes);
   const currentScopeState = scopeState(scopes);
@@ -259,6 +269,19 @@ export function InstanceRow({
               ) : null}
             </AlertDescription>
           </Alert>
+        ) : null}
+
+        {showPersistentControls ? (
+          <>
+            <ErrorWorkflowInstaller
+              instanceId={item.id}
+              webhookSecret={rotatedSecret}
+            />
+            <SendTestFailureControl
+              instanceId={item.id}
+              disabled={anyPending}
+            />
+          </>
         ) : null}
       </CardPanel>
 
