@@ -3,6 +3,7 @@
  * `GET /api/v1/workflows?limit=1` request records deployment class, scopes,
  * and reachability. Results never contain the API key.
  */
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 
 export type DeploymentType = "cloud" | "self_hosted";
 
@@ -72,7 +73,7 @@ function parseScopeHeader(value: string | null): string[] {
 
 function parseScopes(header: string | null, body: unknown): string[] {
   const fromHeader = parseScopeHeader(header);
-  if (fromHeader.length > 0) return fromHeader;
+  if (fromHeader.length > 0) return normalizeInstanceScopes(fromHeader);
   if (typeof body === "object" && body !== null && !Array.isArray(body)) {
     const scopes = (body as Record<string, unknown>).scopes;
     if (Array.isArray(scopes)) {
@@ -82,7 +83,7 @@ function parseScopes(header: string | null, body: unknown): string[] {
         const trimmedScope = item.trim();
         if (trimmedScope !== "") unique.add(trimmedScope);
       }
-      if (unique.size > 0) return [...unique];
+      if (unique.size > 0) return normalizeInstanceScopes([...unique]);
     }
   }
   // Empty scopes mean legacy instances or full-access keys whose scopes were

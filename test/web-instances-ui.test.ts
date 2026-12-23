@@ -108,6 +108,11 @@ describe("instances route and UI contracts", () => {
     expect(format).toContain("scopeState");
     expect(format).toContain("scopeWarning");
     expect(format).toContain("scopeBadgeLabel");
+    expect(format).toContain("@kintsugi/shared");
+    expect(format).toContain("isLegacyPlaceholderScopes");
+    expect(row).toContain("@kintsugi/shared");
+    expect(row).toContain("normalizeInstanceScopes");
+    expect(row).toContain("const scopes = normalizeInstanceScopes(item.scopes)");
 
     const states = read(`${featureDir}/instances-states.tsx`);
     expect(states).toContain("<Skeleton");

@@ -5,6 +5,7 @@
  * Framework- and pg-free: persistence goes through `InstanceRepository`.
  */
 import { randomUUID } from "node:crypto";
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 import {
   decryptApiKey,
   encryptApiKey,
@@ -143,6 +144,13 @@ export interface InstanceServiceOptions {
   generateSecret?: () => string;
 }
 
+function normalizeScopes(record: InstanceRecord): InstanceRecord {
+  return {
+    ...record,
+    scopes: normalizeInstanceScopes(record.scopes),
+  };
+}
+
 function failedProbe(baseUrl: string): ProbeResult {
   return {
     ok: false,
@@ -204,7 +212,7 @@ export function createInstanceService(
         webhookTokenHash: hashWebhookToken(webhookToken),
         webhookSecretHash: hashWebhookSecret(webhookSecret),
         deploymentType: result.deploymentType,
-        scopes: [...result.scopes],
+        scopes: normalizeInstanceScopes(result.scopes),
         healthStatus: result.ok ? "healthy" : "unreachable",
         lastCheckedAt: checkedAt,
         disconnectedAt: null,
@@ -212,16 +220,22 @@ export function createInstanceService(
         updatedAt: checkedAt,
       };
       const persisted = await repository.create(record, actor);
-      return { instance: persisted, webhookToken, webhookSecret };
+      return {
+        instance: normalizeScopes(persisted),
+        webhookToken,
+        webhookSecret,
+      };
     },
 
     async list(tenantId: string): Promise<InstanceRecord[]> {
-      return repository.listByTenant(tenantId);
+      const records = await repository.listByTenant(tenantId);
+      return records.map(normalizeScopes);
     },
 
     async get(tenantId: string, id: string): Promise<InstanceRecord | null> {
       if (!isInstanceId(id)) return null;
-      return repository.findById(tenantId, id);
+      const record = await repository.findById(tenantId, id);
+      return record === null ? null : normalizeScopes(record);
     },
 
     async rotateKey(
@@ -265,7 +279,7 @@ export function createInstanceService(
         actor,
       );
       if (updated === null) return null;
-      return { instance: updated, webhookSecret };
+      return { instance: normalizeScopes(updated), webhookSecret };
     },
 
     async disconnect(
@@ -274,7 +288,8 @@ export function createInstanceService(
       actor?: string | null,
     ): Promise<InstanceRecord | null> {
       if (!isInstanceId(id)) return null;
-      return repository.disconnect(tenantId, id, now(), actor);
+      const record = await repository.disconnect(tenantId, id, now(), actor);
+      return record === null ? null : normalizeScopes(record);
     },
 
     async authenticateHook(input: {
@@ -298,7 +313,7 @@ export function createInstanceService(
       ) {
         return { status: "unauthorized" };
       }
-      return { status: "ok", instance: record };
+      return { status: "ok", instance: normalizeScopes(record) };
     },
   };
 }

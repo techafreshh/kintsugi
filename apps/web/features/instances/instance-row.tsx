@@ -14,6 +14,7 @@ import {
   CardPanel,
   CardTitle,
 } from "@/components/ui/card";
+import { normalizeInstanceScopes } from "@kintsugi/shared";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import {
   availableInstanceActions,
@@ -83,11 +84,10 @@ export function InstanceRow({
   const actions = availableInstanceActions(item.status);
   const rotatedSecret = feedback === null ? null : feedback.webhookSecret;
   const [copiedSecret, setCopiedSecret] = useState(false);
-  const currentScopeState = scopeState(item.scopes);
-  const scopeNotice = scopeWarning(item.scopes);
-  const recordedScopes = item.scopes.filter(
-    (scope) => scope.trim() !== "",
-  );
+  const scopes = normalizeInstanceScopes(item.scopes);
+  const currentScopeState = scopeState(scopes);
+  const scopeNotice = scopeWarning(scopes);
+  const recordedScopes = scopes.filter((scope) => scope.trim() !== "");
 
   async function copyRotatedSecret(secret: string): Promise<void> {
     try {
@@ -141,7 +141,7 @@ export function InstanceRow({
               className="font-mono"
               data-scope-state={currentScopeState}
             >
-              {scopeBadgeLabel(item.scopes)}
+              {scopeBadgeLabel(scopes)}
             </Badge>
           ) : null}
         </div>

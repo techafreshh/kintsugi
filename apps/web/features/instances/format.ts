@@ -2,6 +2,7 @@
  * Presentation helpers for the instances screen (issue #107): canonical
  * lowercase status/type/health labels and DESIGN.md semantic badge variants.
  */
+import { isLegacyPlaceholderScopes } from "@kintsugi/shared";
 import { formatTimestamp } from "@/features/failures/format";
 import { statusBadgeVariant } from "@/features/failures/list/status";
 import type { InstanceItem, InstanceLastEvent } from "./types.js";
@@ -122,6 +123,7 @@ function normalizedScopes(scopes: readonly string[]): string[] {
 export function scopeState(scopes: readonly string[]): ScopeState {
   const normalized = normalizedScopes(scopes);
   if (normalized.length === 0) return "empty";
+  if (isLegacyPlaceholderScopes(normalized)) return "empty";
   if (
     normalized.some((scope) => FULL_ACCESS_SCOPES.has(scope.toLowerCase()))
   ) {
