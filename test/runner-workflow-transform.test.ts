@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  rewriteHttpUrl,
   rewriteWorkflowHttpUrls,
   transformWorkflow,
 } from "../runner/src/workflow-transform.js";
@@ -8,6 +9,11 @@ const PROXY_BASE = "http://127.0.0.1:18080";
 
 function proxied(url: string): string {
   return `${PROXY_BASE}/__proxy?url=${encodeURIComponent(url)}`;
+}
+
+function proxiedForNode(url: string, nodeName: string): string {
+  const encodedNode = encodeURIComponent(nodeName).replace(/'/g, "%27");
+  return `={{ '${proxied(url)}' + '&node=${encodedNode}&item=' + ($itemIndex || 0) }}`;
 }
 
 describe("runner workflow HTTP URL rewrite", () => {
@@ -63,7 +69,7 @@ describe("runner workflow HTTP URL rewrite", () => {
     );
     expect(node).toBeDefined();
     const parameters = (node?.parameters ?? {}) as Record<string, unknown>;
-    expect(parameters.url).toBe(proxied(targetUrl));
+    expect(parameters.url).toBe(proxiedForNode(targetUrl, "Send Hook"));
     expect(new URL(proxied(targetUrl)).searchParams.get("url")).toBe(targetUrl);
     expect(parameters.jsonBody).toEqual(jsonBody);
     expect(parameters.body).toEqual(body);
@@ -93,7 +99,7 @@ describe("runner workflow HTTP URL rewrite", () => {
     const graphqlNode = (graphqlResult.nodes as Array<Record<string, unknown>>)[0];
     const graphqlParameters = graphqlNode?.parameters as Record<string, unknown>;
     expect(graphqlParameters.endpoint).toBe(
-      proxied("https://graphql.example.test/graphql"),
+      proxiedForNode("https://graphql.example.test/graphql", "Query API"),
     );
     expect(graphqlParameters.body).toEqual({
       endpoint: "https://body.example.test/graphql",
@@ -125,13 +131,13 @@ describe("runner workflow HTTP URL rewrite", () => {
     const aliasResult = rewriteWorkflowHttpUrls(aliasWorkflow, PROXY_BASE);
     const aliasNodes = aliasResult.nodes as Array<Record<string, unknown>>;
     expect((aliasNodes[0]?.parameters as Record<string, unknown>).requestUrl).toBe(
-      proxied("https://alias.example.test/request"),
+      proxiedForNode("https://alias.example.test/request", "Request Url Alias"),
     );
     expect((aliasNodes[0]?.parameters as Record<string, unknown>).body).toEqual({
       requestUrl: "https://body.example.test/request",
     });
     expect((aliasNodes[1]?.parameters as Record<string, unknown>).uri).toBe(
-      proxied("https://alias.example.test/uri"),
+      proxiedForNode("https://alias.example.test/uri", "Uri Alias"),
     );
     expect((aliasNodes[1]?.parameters as Record<string, unknown>).body).toEqual({
       uri: "https://body.example.test/uri",
@@ -160,12 +166,65 @@ describe("runner workflow HTTP URL rewrite", () => {
     const parameters = ((result.nodes as Array<Record<string, unknown>>)[0]
       ?.parameters ?? {}) as Record<string, unknown>;
     expect(parameters.url).toBe(
-      `={{ '${PROXY_BASE}/__proxy?url=' + encodeURIComponent($json.url) }}`,
+      `={{ '${PROXY_BASE}/__proxy?url=' + encodeURIComponent($json.url) + '&node=Dynamic%20Request&item=' + ($itemIndex || 0) }}`,
     );
     expect(parameters.body).toEqual({
       url: "={{ $json.callbackUrl }}",
       template: "{{ $json.id }}",
     });
+  });
+
+  it("keeps legacy plain rewrites when no node name is supplied", () => {
+    expect(rewriteHttpUrl("https://api.example.test/v1?a=1", PROXY_BASE)).toBe(
+      proxied("https://api.example.test/v1?a=1"),
+    );
+    expect(rewriteHttpUrl("={{ $json.url }}", PROXY_BASE)).toBe(
+      `={{ '${PROXY_BASE}/__proxy?url=' + encodeURIComponent($json.url) }}`,
+    );
+    expect(rewriteHttpUrl("=https://api.example.test/static", PROXY_BASE)).toBe(
+      proxied("https://api.example.test/static"),
+    );
+  });
+
+  it("encodes node names safely and scopes static and template URLs", () => {
+    const nodeName = "Fetch O'Brien Data";
+    const workflow = {
+      nodes: [
+        {
+          name: nodeName,
+          type: "n8n-nodes-base.httpRequest",
+          parameters: {
+            url: "https://api.example.test/orders",
+            jsonBody: { url: "https://keep.example.test/body" },
+          },
+        },
+        {
+          name: "Template Call",
+          type: "n8n-nodes-base.httpRequest",
+          parameters: { url: "=https://api.example.test/items/{{ $json.id }}" },
+        },
+      ],
+      connections: {},
+    };
+
+    const result = rewriteWorkflowHttpUrls(workflow, PROXY_BASE);
+    const nodes = result.nodes as Array<Record<string, unknown>>;
+    const staticUrl = String((nodes[0]?.parameters as Record<string, unknown>).url);
+    expect(staticUrl).toBe(proxiedForNode("https://api.example.test/orders", nodeName));
+    expect(staticUrl).toContain("&node=Fetch%20O%27Brien%20Data&item=' + ($itemIndex || 0) }}");
+    expect(staticUrl).not.toContain("O'Brien");
+    expect((nodes[0]?.parameters as Record<string, unknown>).jsonBody).toEqual({
+      url: "https://keep.example.test/body",
+    });
+
+    const templateUrl = String((nodes[1]?.parameters as Record<string, unknown>).url);
+    expect(templateUrl).toBe(
+      `={{ '${PROXY_BASE}/__proxy?url=' + encodeURIComponent(\`https://api.example.test/items/\${ $json.id }\`) + '&node=Template%20Call&item=' + ($itemIndex || 0) }}`,
+    );
+    expect(templateUrl).toContain("&node=Template%20Call&item=' + ($itemIndex || 0) }}");
+    expect(rewriteHttpUrl("=https://api.example.test/static", PROXY_BASE, "Node A")).toBe(
+      `={{ '${proxied("https://api.example.test/static")}' + '&node=Node%20A&item=' + ($itemIndex || 0) }}`,
+    );
   });
 
   it("leaves non-HTTP nodes untouched", () => {

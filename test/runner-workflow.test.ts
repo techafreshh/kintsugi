@@ -127,10 +127,13 @@ describe("workflow transformation", () => {
     expect(httpParameters.authentication).toBe("none");
     expect(httpParameters).not.toHaveProperty("genericAuthType");
     const url = String(httpParameters.url ?? "");
-    expect(url).toContain("http://127.0.0.1:18080/__proxy?url=");
-    expect(decodeURIComponent(url.split("url=")[1] ?? "")).toBe(
-      "https://api.example.test/v1/items",
+    expect(url).toBe(
+      `={{ 'http://127.0.0.1:18080/__proxy?url=${encodeURIComponent(
+        "https://api.example.test/v1/items",
+      )}' + '&node=HTTP&item=' + ($itemIndex || 0) }}`,
     );
+    const encodedTarget = /__proxy\?url=([^']*)/.exec(url)?.[1] ?? "";
+    expect(decodeURIComponent(encodedTarget)).toBe("https://api.example.test/v1/items");
     const connections = transformed.workflow.connections as Record<string, unknown>;
     expect(connections[KINTSUGI_TRIGGER_NODE]).toBeTruthy();
     expect(connections[KINTSUGI_PAYLOAD_NODE]).toBeTruthy();
@@ -459,6 +462,174 @@ describe("local runner backend execution", () => {
     expect(httpNode.status).toBe("success");
     expect(httpNode.attempts).toBe(2);
     expect(JSON.stringify(httpNode.output)).toContain("retried");
+  });
+
+  it("isolates retry recovery attempts between distinct nodes issuing the same request", async () => {
+    const url = "https://api.example.test/shared-nodes";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "First HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 2,
+            parameters: { url, method: "GET" },
+          },
+          {
+            name: "Second HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 2,
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "First HTTP", type: "main", index: 0 }]] },
+          "First HTTP": { main: [[{ node: "Second HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.error ?? null).toBeNull();
+    expect(result.workflowFailed).toBe(false);
+    expect(result.mockedCalls).toBe(4);
+    expect(
+      (result.calls ?? []).map((call) => (call as { status: number }).status),
+    ).toEqual([429, 200, 429, 200]);
+    for (const name of ["First HTTP", "Second HTTP"]) {
+      const node = result.nodeResults.find(
+        (entry) => (entry as { name: string }).name === name,
+      ) as Record<string, unknown>;
+      expect(node.status).toBe("success");
+      expect(node.attempts).toBe(2);
+    }
+  });
+
+  it("does not leak retry recovery from a retrying node to another node", async () => {
+    const url = "https://api.example.test/shared-boundary";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "Retry HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 2,
+            parameters: { url, method: "GET" },
+          },
+          {
+            name: "Plain HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "Retry HTTP", type: "main", index: 0 }]] },
+          "Retry HTTP": { main: [[{ node: "Plain HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.workflowFailed).toBe(true);
+    expect(result.mockedCalls).toBe(3);
+    expect(
+      (result.calls ?? []).map((call) => (call as { status: number }).status),
+    ).toEqual([429, 200, 429]);
+    const retryNode = result.nodeResults.find(
+      (entry) => (entry as { name: string }).name === "Retry HTTP",
+    ) as Record<string, unknown>;
+    expect(retryNode.status).toBe("success");
+    expect(retryNode.attempts).toBe(2);
+    const plainNode = result.nodeResults.find(
+      (entry) => (entry as { name: string }).name === "Plain HTTP",
+    ) as Record<string, unknown>;
+    expect(plainNode.status).toBe("error");
+    expect(plainNode.attempts).toBeUndefined();
+    expect(plainNode.error).toBe("Request failed with status code 429");
+  });
+
+  it("scopes retry recovery per item in a multi-item HTTP batch", async () => {
+    const url = "https://api.example.test/shared-batch";
+    const job = normalizeRunnerJob({
+      workflow: {
+        nodes: [
+          { name: "Start", type: "n8n-nodes-base.manualTrigger", parameters: {} },
+          {
+            name: "Seed",
+            type: "n8n-nodes-base.code",
+            parameters: {
+              jsCode: "return [{ json: { idx: 1 } }, { json: { idx: 2 } }];",
+            },
+          },
+          {
+            name: "Batch HTTP",
+            type: "n8n-nodes-base.httpRequest",
+            retryOnFail: true,
+            maxTries: 3,
+            parameters: { url, method: "GET" },
+          },
+        ],
+        connections: {
+          Start: { main: [[{ node: "Seed", type: "main", index: 0 }]] },
+          Seed: { main: [[{ node: "Batch HTTP", type: "main", index: 0 }]] },
+        },
+      },
+      cassette: [
+        {
+          request: { method: "GET", url },
+          response: {
+            status: 429,
+            headers: { "content-type": "application/json" },
+            body: { error: "rate_limited" },
+          },
+        },
+      ],
+    });
+    const backend = createLocalBackend({ config: config() });
+    const result = await backend.execute(job, {
+      limits: resolveJobLimits(config(), job.limits),
+    });
+    expect(result.error ?? null).toBeNull();
+    expect(result.workflowFailed).toBe(false);
+    expect(result.mockedCalls).toBe(5);
+    expect(
+      (result.calls ?? []).map((call) => (call as { status: number }).status),
+    ).toEqual([429, 200, 429, 200, 200]);
+    const batchNode = result.nodeResults.find(
+      (entry) => (entry as { name: string }).name === "Batch HTTP",
+    ) as Record<string, unknown>;
+    expect(batchNode.status).toBe("success");
+    expect(batchNode.attempts).toBe(3);
+    expect((batchNode.output as unknown[]).length).toBe(2);
   });
 
   it("fails a recorded 429 when the node does not enable retries", async () => {

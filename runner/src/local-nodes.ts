@@ -7,6 +7,7 @@
 import http from "node:http";
 import { evaluateCode, evaluateExpression } from "./expression-eval.js";
 import { MAX_STRING_LENGTH } from "./expression-runtime.js";
+import { appendProxyCallerQuery, type ProxyCallerParts } from "./proxy-caller.js";
 import { KINTSUGI_PAYLOAD_NODE } from "./workflow-transform.js";
 
 type UnknownRecord = Record<string, unknown>;
@@ -457,6 +458,7 @@ function loopbackRequest(
   originalUrl: string,
   body: string | undefined,
   headers: Record<string, string>,
+  caller: ProxyCallerParts,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }> {
@@ -465,7 +467,10 @@ function loopbackRequest(
       reject(new Error("execution aborted"));
       return;
     }
-    const path = `/__proxy?url=${encodeURIComponent(originalUrl)}`;
+    const path = appendProxyCallerQuery(
+      `/__proxy?url=${encodeURIComponent(originalUrl)}`,
+      caller,
+    );
     const requestHeaders: Record<string, string> = { ...headers };
     if (body !== undefined) {
       requestHeaders["content-length"] = String(Buffer.byteLength(body));
@@ -531,7 +536,7 @@ async function executeHttp(
   ctx: LocalNodeContext,
 ): Promise<LocalItem[]> {
   const outputs: LocalItem[] = [];
-  for (const item of items) {
+  for (const [itemIndex, item] of items.entries()) {
     const parameters = evaluateParameters(node, ctx, [item]);
     const rawMethod = parameters.method ?? parameters.requestMethod ?? parameters.httpMethod ?? "GET";
     const method = String(rawMethod || "GET").toUpperCase();
@@ -547,6 +552,7 @@ async function executeHttp(
       url,
       body,
       headers,
+      { node: node.name, item: itemIndex },
       remaining,
       ctx.signal,
     );
