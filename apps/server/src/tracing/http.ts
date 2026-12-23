@@ -28,6 +28,7 @@ export interface HttpTraceRunOptions<T> {
   /**
    * When true and the handler result is a Response with a readable body, the
    * span and request log stay open until the body closes, errors, or cancels.
+   * HEAD responses never hold because their bodies are discarded unread.
    */
   holdUntilBodyComplete?: (result: T) => boolean;
 }
@@ -230,6 +231,7 @@ export function startHttpTrace(
               ? resolved
               : 200;
           if (
+            method !== "HEAD" &&
             options?.holdUntilBodyComplete?.(result) === true &&
             isStreamingResponse(result)
           ) {
