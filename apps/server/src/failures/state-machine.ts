@@ -6,31 +6,16 @@
  * `replay_failed` is a terminal error status like `failed`: it has no incoming
  * pipeline edges and is dismissable through the `api` stage.
  */
-import { normalizeFailureStatus } from "@kintsugi/shared";
+import {
+  FAILURE_LIFECYCLE_STATUSES,
+  isFailureDismissBlocked,
+  normalizeFailureLifecycleStatus,
+  normalizeFailureStatus,
+} from "@kintsugi/shared";
 import type { FailureStage, FailureStatus } from "./types.js";
 
-export const FAILURE_STATUSES: readonly FailureStatus[] = [
-  "received",
-  "new",
-  "diagnosing",
-  "diagnosed",
-  "patching",
-  "patched",
-  "verifying",
-  "verified",
-  "awaiting_approval",
-  "published",
-  "rolled_back",
-  "promoted",
-  "failed",
-  "replay_failed",
-  "flagged",
-  "rejected",
-  "reverted",
-  "dismissed",
-];
-
-const STATUS_SET = new Set<string>(FAILURE_STATUSES);
+export const FAILURE_STATUSES: readonly FailureStatus[] =
+  FAILURE_LIFECYCLE_STATUSES;
 
 const STAGES: readonly FailureStage[] = [
   "capture",
@@ -70,12 +55,6 @@ const EXPLICIT_OWNERS: Readonly<Record<string, FailureStage>> = {
   "promoted->reverted": "revert",
 };
 
-const DISMISS_BLOCKED = new Set<FailureStatus>([
-  "published",
-  "verified",
-  "rolled_back",
-]);
-
 const ACTIVE_FAILURE_STATUSES = new Set<FailureStatus>([
   "received",
   "new",
@@ -93,19 +72,7 @@ const ACTIVE_FAILURE_STATUSES = new Set<FailureStatus>([
 
 /** Normalizes status aliases (`awaiting-approval`, camelCase) to canonical names. */
 export function normalizeStatus(value: unknown): FailureStatus | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  const key = trimmed.toLowerCase().replace(/[\s-]+/g, "_");
-  if (key === "awaitingapproval" || key === "awaiting_approval") {
-    return "awaiting_approval";
-  }
-  if (key === "rolledback" || key === "rolled_back") return "rolled_back";
-  if (key === "replayfailed" || key === "replay_failed") {
-    return "replay_failed";
-  }
-  if (key === "published") return "published";
-  return STATUS_SET.has(key) ? (key as FailureStatus) : null;
+  return normalizeFailureLifecycleStatus(value);
 }
 
 const PERSISTED_STATUS_GROUPS: Readonly<
@@ -155,7 +122,7 @@ function edgeKey(from: FailureStatus, to: FailureStatus): string {
 
 function ownerOf(from: FailureStatus, to: FailureStatus): FailureStage | null {
   if (to === "dismissed") {
-    return DISMISS_BLOCKED.has(from) ? null : "api";
+    return isFailureDismissBlocked(from) ? null : "api";
   }
   const explicit = EXPLICIT_OWNERS[edgeKey(from, to)];
   if (explicit !== undefined) return explicit;

@@ -97,10 +97,36 @@ describe("failure dismiss rules", () => {
     expect(isDismissibleStatus("Awaiting-Approval")).toBe(true);
     expect(isDismissibleStatus("REPLAY FAILED")).toBe(true);
     expect(isDismissibleStatus("replayFailed")).toBe(true);
+    expect(isDismissibleStatus("replayfailed")).toBe(true);
+    expect(isDismissibleStatus("REPLAYFAILED")).toBe(true);
     expect(dismissDisabledReason("Awaiting Approval", false)).toBeNull();
+    expect(dismissDisabledReason("replayfailed", false)).toBeNull();
     expect(dismissDisabledReason("rolled-back", false)).toBe(
       DISMISS_BLOCKED_REASON,
     );
+  });
+
+  it("rejects non-canonical PRD pill tokens instead of enabling dismiss", () => {
+    for (const status of [
+      "patch_ready",
+      "replaying",
+      "replay_passed",
+      "publishing",
+      "PATCH_READY",
+      " Replaying ",
+      "replay-passed",
+      "publishing",
+    ]) {
+      expect(isDismissibleStatus(status), JSON.stringify(status)).toBe(false);
+      expect(
+        dismissDisabledReason(status, false),
+        JSON.stringify(status),
+      ).toBe(DISMISS_UNAVAILABLE_REASON);
+      expect(
+        dismissDisabledReason(status, true),
+        JSON.stringify(status),
+      ).toBe(DISMISS_PREVIEW_REASON);
+    }
   });
 
   it("blocks published, verified, rolled_back, dismissed, and unknown statuses", () => {
@@ -301,10 +327,13 @@ describe("failure detail dismiss control contracts", () => {
     const actions = read(`${featureDir}/dismiss-actions.ts`);
     expect(actions).not.toContain('from "react"');
     expect(actions).not.toContain("fetch(");
-    expect(actions).toContain("normalizeStatusKey");
-    expect(actions).toContain("published");
-    expect(actions).toContain("verified");
-    expect(actions).toContain("rolled_back");
+    expect(actions).toContain('from "@kintsugi/shared"');
+    expect(actions).toContain("isDismissibleFailureStatus");
+    expect(actions).toContain("isFailureDismissBlocked");
+    expect(actions).toContain("normalizeFailureLifecycleStatus");
+    expect(actions).not.toContain("normalizeStatusKey");
+    expect(actions).not.toContain("DISMISS_BLOCKED_STATUSES");
+    expect(actions).not.toContain("DISMISSIBLE_STATUSES");
     expect(actions).toContain("dismissed");
 
     const client = read(`${featureDir}/client.ts`);

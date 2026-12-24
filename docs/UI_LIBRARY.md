@@ -138,6 +138,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     a dedicated normalized token/variant presenter (`patch_ready`,
     `awaiting_approval`, distinct `rejected`/`sent_back` semantics); no new
     installs, registry components, or token changes.
+  - issue #506: reused the existing `button` and `alert` primitives on the
+    `/app/failures/[id]` dismiss control while moving dismiss availability to
+    the shared failure lifecycle contract; no new installs, registry
+    components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
