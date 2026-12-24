@@ -430,6 +430,47 @@ describe("instance presentation", () => {
     expect(lastEventStatusLabel(event)).toBe("new");
     expect(lastEventTimestampLabel(event)).toContain("2026");
     expect(lastEventBadgeVariant(event)).toBe("info");
+
+    const statusEvent = (status: string) => ({
+      failureId: FAILURE_ID,
+      status,
+      createdAt: "2026-04-01T11:00:00.000Z",
+    });
+    const aliasCases: Array<[string, string, string]> = [
+      ["patched", "patch_ready", "warning"],
+      ["patching", "patch_ready", "warning"],
+      ["received", "new", "info"],
+      ["verifying", "replaying", "info"],
+      ["failed", "replay_failed", "error"],
+      ["rejected", "dismissed", "secondary"],
+      ["flagged", "awaiting_approval", "warning"],
+      ["promoted", "published", "success"],
+      ["reverted", "rolled_back", "secondary"],
+    ];
+    for (const [raw, pill, variant] of aliasCases) {
+      const aliasEvent = statusEvent(raw);
+      expect(lastEventStatusLabel(aliasEvent), raw).toBe(pill);
+      expect(lastEventBadgeVariant(aliasEvent), raw).toBe(variant);
+    }
+    for (const pill of [
+      "new",
+      "diagnosing",
+      "diagnosed",
+      "patch_ready",
+      "replaying",
+      "replay_passed",
+      "replay_failed",
+      "awaiting_approval",
+      "publishing",
+      "published",
+      "verified",
+      "rolled_back",
+      "dismissed",
+    ]) {
+      expect(lastEventStatusLabel(statusEvent(pill)), pill).toBe(pill);
+    }
+    expect(lastEventStatusLabel(statusEvent("  "))).toBe("unknown");
+    expect(lastEventBadgeVariant(statusEvent("  "))).toBe("outline");
   });
 });
 
