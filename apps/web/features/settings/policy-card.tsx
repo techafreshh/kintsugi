@@ -26,7 +26,7 @@ const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   {
     name: "Operator decision",
     summary:
-      "Every publish and rollback waits in the approvals queue for an owner to approve, send back, dismiss, or reject; passing checks and model suggestions never bypass review.",
+      "Every publish and rollback waits in the approvals queue for an owner to approve, send back, or dismiss; passing checks and model suggestions never bypass review.",
   },
   {
     name: "Snapshot and rollback",

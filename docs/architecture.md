@@ -94,8 +94,11 @@ it. Dismissal is blocked from
 at `/api/patches/:id/send-back` and approval aliases): it marks the reviewed
 patch and approval `sent_back` with an `approval_sent_back` audit and returns
 active failures to `diagnosed` while the sent-back patch stays terminal, with
-`409` from `published`/`verified`/`rolled_back`/`dismissed`; an existing
-recurrence proposal targeting that patch is withdrawn to the null-target shape.
+`409` from `published`/`verified`/`rolled_back`/`dismissed`; the
+`/app/approvals` queue exposes one Send back row action (listed as approve,
+send back, or dismiss) while `/reject` remains the documented API alias; an
+existing recurrence proposal targeting that patch is withdrawn to the
+null-target shape.
 
 ## Component ownership
 
@@ -138,7 +141,7 @@ Node I/O.
   public `/demo` and `/api/demo` routes expose safe projections only.
 - **Authenticated mutations and owner role:** approvals, rollbacks, instance
   changes, and artifact reads require a session; approval/rollback/send-back/
-  dismiss/reject require the owner role. Public webhook intake requires the per-hook
+  dismiss (and the `/reject` send-back alias) require the owner role. Public webhook intake requires the per-hook
   secret, enforces payload caps and rate limits, and is idempotent per
   execution id; a new failure claim appends one secret-free `failure_captured`
   audit event only after the failure row, artifact write, and capture job
