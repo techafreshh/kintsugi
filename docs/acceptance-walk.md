@@ -125,8 +125,9 @@ with `preview: true`, `/api/failures` returns the three seeded demo failures,
 mutations answer `403 {"error":"demo_read_only"}`, and
 `POST /api/auth/logout` clears the preview, hint, and session cookies. Without
 those cookies the same pages still redirect `302 /login` with
-`Cache-Control: no-store`, and `/api/*` still returns
-`401 {"error":"unauthorized"}`. The flow is covered by
+`Cache-Control: no-store`; unauthenticated *protected* `/api/*` routes still
+return `401 {"error":"unauthorized"}` while unknown `/api/*` routes return
+JSON `404 {"error":"not_found"}`. The flow is covered by
 [test/auth-preview.test.ts](../test/auth-preview.test.ts),
 [test/web-auth-shell.test.ts](../test/web-auth-shell.test.ts),
 [test/web-failure-detail-preview.test.ts](../test/web-failure-detail-preview.test.ts),
