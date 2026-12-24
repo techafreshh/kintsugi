@@ -34,6 +34,7 @@ import { extractNodeTimeline } from "../apps/server/src/pipeline/timeline.js";
 import { CAPTURE_QUEUE } from "../apps/server/src/queue/contracts.js";
 import type { QueueStore } from "../apps/server/src/queue/store.js";
 import { redactJson, redactText } from "../apps/server/src/security/redact.js";
+import { collectSecretValues, scrubSecretsInText } from "../apps/server/src/security/secrets.js";
 import { sanitizeText } from "../apps/server/src/security/sanitize.js";
 import { createCaptureJobHandler } from "../apps/server/src/worker/handlers/capture.js";
 import { createConsumers } from "../apps/server/src/worker/handlers/index.js";
@@ -172,6 +173,31 @@ describe("security redaction and sanitizer adapters", () => {
     }) as { text: string };
     expect(redacted.text).not.toContain(GITHUB_TOKEN);
     expect(redacted.text).not.toContain("\u200B");
+  });
+
+  it("redacts JSON-embedded secret fields inside stored response body strings", () => {
+    const jsonToken = secretFixture(["live", "secret", "token", "should", "redact"]);
+    const body = `HTTP 429: {"token":"${jsonToken}"}`;
+    const redacted = redactJson({ payload: { body } }) as {
+      payload: { body: string };
+    };
+    expect(redacted.payload.body).toBe('HTTP 429: {"token":"[REDACTED]"}');
+    expect(JSON.stringify(redacted)).not.toContain(jsonToken);
+    expect(redactJson(redacted)).toEqual(redacted);
+
+    const collectedValue = secretFixture([
+      "live",
+      "hidden",
+      "value",
+      "should",
+      "redact",
+    ]);
+    const collectedBody = `HTTP 429: {"token":"${collectedValue}"}`;
+    const secrets = collectSecretValues({ body: collectedBody });
+    expect(secrets).toContain(collectedValue);
+    expect(scrubSecretsInText(`echo ${collectedBody}`, secrets)).toBe(
+      'echo HTTP 429: {"token":"[REDACTED]"}',
+    );
   });
 
   it("redacts JSON idempotently and handles cycles without throwing", () => {
@@ -541,6 +567,67 @@ describe("capture pipeline service", () => {
     expect(payloadDoc.timeline).toHaveLength(1);
     expect(JSON.stringify(payloadDoc.workflow)).toContain("Capture workflow");
     expect(completion.errorMessage ?? "").not.toContain(GITHUB_TOKEN);
+  });
+
+  it("redacts JSON-embedded secret fields in payload and execution artifacts", async () => {
+    const { repository, artifacts, client, failure, service, job } = makeCaptureHarness();
+    const embeddedSecret = secretFixture([
+      "live",
+      "secret",
+      "token",
+      "should",
+      "redact",
+    ]);
+    const body = `HTTP 429: {"token":"${embeddedSecret}"}`;
+    failure.payload = {
+      execution_id: "exec-1",
+      error_message: body,
+      body,
+      execution: { error: { message: body } },
+    };
+    failure.errorMessage = body;
+    client.execution = {
+      ...(client.execution as Record<string, unknown>),
+      data: {
+        resultData: {
+          runData: {
+            "HTTP Request": [
+              {
+                executionStatus: "error",
+                error: { message: body },
+                data: { main: [[{ json: { body } }]] },
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    expect(await service.capture(job)).toEqual({ status: "captured" });
+
+    for (const artifact of artifacts.files.values()) {
+      expect(artifact.data).not.toContain(embeddedSecret);
+      expect(parseArtifact(artifact)).toBeDefined();
+    }
+    const payloadDoc = parseArtifact(
+      artifacts.files.get(`${TENANT_A}:${failure.id}-payload`)!,
+    ) as { payload: { body: string } };
+    expect(payloadDoc.payload.body).toBe('HTTP 429: {"token":"[REDACTED]"}');
+    const executionDoc = parseArtifact(
+      artifacts.files.get(`${TENANT_A}:${failure.id}-execution`)!,
+    ) as {
+      data: {
+        resultData: {
+          runData: Record<string, Array<{ error: { message: string } }>>;
+        };
+      };
+    };
+    expect(executionDoc.data.resultData.runData["HTTP Request"]?.[0]?.error.message).toBe(
+      'HTTP 429: {"token":"[REDACTED]"}',
+    );
+    const completion = repository.completions[0]!;
+    expect(completion.errorMessage).toBe('HTTP 429: {"token":"[REDACTED]"}');
+    expect(JSON.stringify(completion)).not.toContain(embeddedSecret);
   });
 
   it("returns already_captured on duplicate delivery without I/O or side effects", async () => {

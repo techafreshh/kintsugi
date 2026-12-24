@@ -29,15 +29,17 @@ const BARE_SECRET_PATTERNS: readonly RegExp[] = [
 const BEARER_VALUE = /\b(bearer)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
 
 /**
- * Keyed secret assignments: a known secret field name followed by : or = and a
- * quoted or bare value. The key name is preserved, only the value is replaced.
- * api[-_]?key covers apiKey / api_key / api-key. The bare-value class stops at
- * whitespace, quotes, brackets, and closing punctuation so surrounding prose
- * survives and an already-redacted "[REDACTED]" value is not re-captured
- * (that would append stray brackets on every pass and break idempotence).
+ * Keyed secret assignments: a known secret field name followed by an optional
+ * closing quote (plain or backslash-escaped, for JSON-embedded fields), then
+ * : or = and a quoted or bare value. The key and separator are preserved, only
+ * the value is replaced. api[-_]?key covers apiKey / api_key / api-key. The
+ * bare-value class stops at whitespace, quotes, brackets, and closing
+ * punctuation so surrounding prose survives and an already-redacted quoted
+ * "[REDACTED]" value is not re-captured (that would append stray brackets on
+ * every pass and break idempotence).
  */
 const KEYED_SECRET =
-  /\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|client[-_]?secret|private[-_]?key|authorization)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]\[{}]+)/gi;
+  /\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\b(\\?["']?\s*[:=]\s*)(\\"[^"]*\\"|\\'[^']*\\'|"[^"]*"|'[^']*'|[^\s"',;)\]\[{}]+)/gi;
 
 /**
  * Entropy-assignment rule: any key=value whose value has >= 20 chars drawn
@@ -63,8 +65,10 @@ const URL_SCHEMES = new Set([
   "rsync",
 ]);
 
-/** Secrets removed only their value; surrounding punctuation stays parseable. */
+/** Secrets removed only their value; surrounding punctuation/quotes stay parseable. */
 function redactQuotedValue(value: string): string {
+  if (value.startsWith('\\"') && value.endsWith('\\"')) return `\\"${REDACTED}\\"`;
+  if (value.startsWith("\\'") && value.endsWith("\\'")) return `\\'${REDACTED}\\'`;
   const quote = value.charAt(0);
   if (quote === '"' || quote === "'") return `${quote}${REDACTED}${quote}`;
   return REDACTED;
