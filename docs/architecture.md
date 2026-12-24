@@ -86,11 +86,12 @@ successful post-publish execution within 24 hours and transitions
 `published` → `verified`, recording `mttr_ms`. Rollback republishes the
 snapshot version and marks `rolled_back`; a new same-fingerprint failure links
 to the earlier failure and proposes that rollback without executing it. Dismissal is blocked from
-`published`, `verified`, and `rolled_back`; rejection closes an unpublished
-patch as `rejected` (patch, failure, and approval) with an `approval_rejected`
-audit and is blocked once published, verified, rolled back, sent back, or
-dismissed; send-back returns active failures to `diagnosed` while the
-sent-back patch stays terminal.
+`published`, `verified`, and `rolled_back`; the documented PRD §10.2
+`POST /api/patches/:id/reject` route is the send-back endpoint (also exposed
+at `/api/patches/:id/send-back` and approval aliases): it marks the reviewed
+patch and approval `sent_back` with an `approval_sent_back` audit and returns
+active failures to `diagnosed` while the sent-back patch stays terminal, with
+`409` from `published`/`verified`/`rolled_back`/`dismissed`.
 
 ## Component ownership
 

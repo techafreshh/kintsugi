@@ -428,7 +428,7 @@ describe("approval status and action rules", () => {
     expect(canonicalActionStatus("rollback")).toBe("rolled_back");
     expect(canonicalActionStatus("send_back")).toBe("sent_back");
     expect(canonicalActionStatus("dismiss")).toBe("dismissed");
-    expect(canonicalActionStatus("reject")).toBe("rejected");
+    expect(canonicalActionStatus("reject")).toBe("sent_back");
     expect(APPROVALS_PATH).toBe("/app/approvals");
     expect(approvalActionPath("approve", "patch/1 2")).toBe(
       "/api/patches/patch%2F1%202/approve",
@@ -884,7 +884,7 @@ describe("approvals transport client", () => {
           : action === "send-back"
             ? "sent_back"
             : action === "reject"
-              ? "rejected"
+              ? "sent_back"
               : "dismissed";
       return jsonResponse(
         serverItem({
@@ -951,7 +951,7 @@ describe("approvals transport client", () => {
     const rejectedBody = (async (): Promise<Response> =>
       jsonResponse({ ok: true })) as typeof fetch;
     const rejected = await performApprovalAction("p1", "reject", rejectedBody);
-    expect(rejected).toEqual({ ok: true, item: null, status: "rejected" });
+    expect(rejected).toEqual({ ok: true, item: null, status: "sent_back" });
   });
 
   it("shows the exact API message on 409 conflicts", async () => {

@@ -171,7 +171,7 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("dismiss");
     expect(actions).toContain("approve");
     expect(actions).toContain("case \"reject\"");
-    expect(actions).toContain("return \"rejected\"");
+    expect(actions).toContain("return \"sent_back\"");
   });
 
   it("vendors coss dialog + scroll-area and records them in the UI ledger", () => {

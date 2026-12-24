@@ -1,7 +1,9 @@
 /**
- * Approval, publish, rollback, send-back, dismiss, reject, and queue HTTP
- * routes (issue #101). Handlers parse/shape HTTP only; orchestration, snapshots,
- * audit ordering, and SQL live in `approvals/`, `publish/`, and `db/`.
+ * Approval, publish, rollback, send-back, dismiss, and queue HTTP routes
+ * (issue #101/#516). The documented PRD §10.2 `POST /api/patches/:id/reject`
+ * route is the send-back endpoint. Handlers parse/shape HTTP only;
+ * orchestration, snapshots, audit ordering, and SQL live in `approvals/`,
+ * `publish/`, and `db/`.
  */
 import type { Context, Hono } from "hono";
 import type { AuthContext } from "../auth/service.js";
@@ -266,24 +268,6 @@ export function registerApprovalRoutes(
     return respondMutation(c, outcome, id);
   };
 
-  const handleReject = async (c: Context<AppEnv>) => {
-    const auth = requireAuth(c);
-    if (auth === null) return c.json({ error: "unauthorized" }, 401);
-    if (auth.role !== "owner") return forbidden(c);
-    const id = routeId(c);
-    if (id === null) return c.json({ error: "not_found" }, 404);
-    const body = await readJsonObjectBody(c);
-    if (!body.ok) return c.json({ error: "invalid_request" }, 400);
-    const outcome = await approvals.reject({
-      tenantId: auth.tenantId,
-      patchId: id,
-      actor: auth.userId,
-      reason: firstString(body.value, ["reason"]),
-      message: firstString(body.value, ["message", "feedback", "comment", "note"]),
-    });
-    return respondMutation(c, outcome, id);
-  };
-
   for (const path of [
     "/api/patches/:id/approve",
     "/api/approvals/:id/approve",
@@ -301,9 +285,11 @@ export function registerApprovalRoutes(
     "/api/patches/:id/send_back",
     "/api/patches/:id/sendback",
     "/api/patches/:id/request-changes",
+    "/api/patches/:id/reject",
     "/api/approvals/:id/send-back",
     "/api/approvals/:id/send_back",
     "/api/approvals/:id/request-changes",
+    "/api/approvals/:id/reject",
   ]) {
     app.post(path, handleSendBack);
   }
@@ -312,12 +298,6 @@ export function registerApprovalRoutes(
     "/api/approvals/:id/dismiss",
   ]) {
     app.post(path, handleDismiss);
-  }
-  for (const path of [
-    "/api/patches/:id/reject",
-    "/api/approvals/:id/reject",
-  ]) {
-    app.post(path, handleReject);
   }
 
   app.get("/api/approvals", async (c) => {
