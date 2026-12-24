@@ -23,6 +23,8 @@ describe("redact", () => {
   // no credential-shaped literal assignment for source scanners.
   const bearerOnlySample = "super" + "secret" + "token99";
   const jsonSecretSample = ["live", "secret", "token", "should", "redact"].join("-");
+  // Issue #509: a JSON string value carrying an escaped inner quote.
+  const escapedQuoteJsonValue = ["abc", "\\", '"', "defghijk"].join("");
   const jwtHeader = "eyJhbGci" + "OiJIUzI1NiJ9";
   const jwtPayload = "eyJzdWIi" + "OiIxMjM0NSJ9";
   const jwtSignature = "SflKxwRJSMeKKF2Q" + "T4fwpMeJf36POk6yJVadQssw5c";
@@ -66,8 +68,20 @@ describe("redact", () => {
       expectChange: true,
     },
     {
+      name: "JSON token field with an escaped quote redacts the whole value",
+      input: `{"token":"${escapedQuoteJsonValue}"}`,
+      redactedNeedle: "defghijk",
+      expectChange: true,
+    },
+    {
       name: "non-secret quoted JSON field is untouched",
       input: '"title":"handover-notes-for-shift"',
+      redactedNeedle: "",
+      expectChange: false,
+    },
+    {
+      name: "non-secret JSON field with an escaped quote is untouched",
+      input: `{"title":"plain\\"quoted"}`,
       redactedNeedle: "",
       expectChange: false,
     },
@@ -180,6 +194,45 @@ describe("redact", () => {
     expect(escaped).toBe('{\\"token\\":\\"[REDACTED]\\"}');
     expect(redact(escaped)).toBe(escaped);
     expect(escaped.match(/\[REDACTED\]/g)).toHaveLength(1);
+  });
+
+  it("redacts JSON-embedded secret values containing an escaped quote", () => {
+    // Issue #509: the escaped inner quote must not terminate the value early.
+    const direct = redact(`{"token":"${escapedQuoteJsonValue}"}`);
+    expect(direct).toBe('{"token":"[REDACTED]"}');
+    expect(JSON.parse(direct)).toEqual({ token: "[REDACTED]" });
+    expect(direct).not.toContain("defghijk");
+    expect(redact(direct)).toBe(direct);
+    expect(direct.match(/\[REDACTED\]/g)).toHaveLength(1);
+
+    const withSibling = redact(
+      `{"token":"${escapedQuoteJsonValue}","title":"keep-me"}`,
+    );
+    expect(withSibling).toBe('{"token":"[REDACTED]","title":"keep-me"}');
+    expect(JSON.parse(withSibling)).toEqual({
+      token: "[REDACTED]",
+      title: "keep-me",
+    });
+
+    const mixedEscapes = ["abc", "\\", '"', "def", "\\\\", "tail"].join("");
+    const mixed = redact(`{"password":"${mixedEscapes}", "title":"keep-me"}`);
+    expect(mixed).toBe('{"password":"[REDACTED]", "title":"keep-me"}');
+    expect(redact(mixed)).toBe(mixed);
+
+    const single = redact("{'token':'abc\\'defghijk'}");
+    expect(single).toBe("{'token':'[REDACTED]'}");
+    expect(redact(single)).toBe(single);
+
+    const escapedDelimiters = JSON.stringify(
+      `{"token":"${escapedQuoteJsonValue}"}`,
+    ).slice(1, -1);
+    const escapedResult = redact(escapedDelimiters);
+    expect(escapedResult).toBe('{\\"token\\":\\"[REDACTED]\\"}');
+    expect(escapedResult).not.toContain("defghijk");
+    expect(redact(escapedResult)).toBe(escapedResult);
+
+    const nonSecret = `{"title":"plain\\"quoted"}`;
+    expect(redact(nonSecret)).toBe(nonSecret);
   });
 
   it("never throws, even on non-string input", () => {

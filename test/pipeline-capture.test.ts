@@ -198,6 +198,23 @@ describe("security redaction and sanitizer adapters", () => {
     expect(scrubSecretsInText(`echo ${collectedBody}`, secrets)).toBe(
       'echo HTTP 429: {"token":"[REDACTED]"}',
     );
+
+    // Issue #509: escaped inner quotes must not truncate the collected secret.
+    const escapedSemantic = secretFixture(["abc", '"', "defghijk"]);
+    const escapedBody = `HTTP 429: {"token":${JSON.stringify(escapedSemantic)}}`;
+    const escapedRedacted = redactJson({ payload: { body: escapedBody } }) as {
+      payload: { body: string };
+    };
+    expect(escapedRedacted.payload.body).toBe(
+      'HTTP 429: {"token":"[REDACTED]"}',
+    );
+    expect(escapedRedacted.payload.body).not.toContain("defghijk");
+    expect(redactJson(escapedRedacted)).toEqual(escapedRedacted);
+    const escapedSecrets = collectSecretValues({ body: escapedBody });
+    expect(escapedSecrets).toContain(escapedSemantic);
+    expect(scrubSecretsInText(`echo ${escapedBody}`, escapedSecrets)).toBe(
+      'echo HTTP 429: {"token":"[REDACTED]"}',
+    );
   });
 
   it("redacts JSON idempotently and handles cycles without throwing", () => {
@@ -578,7 +595,8 @@ describe("capture pipeline service", () => {
       "should",
       "redact",
     ]);
-    const body = `HTTP 429: {"token":"${embeddedSecret}"}`;
+    const escapedSecret = secretFixture(["abc", '"', "defghijk"]);
+    const body = `HTTP 429: {"token":"${embeddedSecret}","password":${JSON.stringify(escapedSecret)}}`;
     failure.payload = {
       execution_id: "exec-1",
       error_message: body,
@@ -607,12 +625,17 @@ describe("capture pipeline service", () => {
 
     for (const artifact of artifacts.files.values()) {
       expect(artifact.data).not.toContain(embeddedSecret);
+      expect(artifact.data).not.toContain(escapedSecret);
+      expect(artifact.data).not.toContain('abc\\"defghijk');
+      expect(artifact.data).not.toContain("defghijk");
       expect(parseArtifact(artifact)).toBeDefined();
     }
     const payloadDoc = parseArtifact(
       artifacts.files.get(`${TENANT_A}:${failure.id}-payload`)!,
     ) as { payload: { body: string } };
-    expect(payloadDoc.payload.body).toBe('HTTP 429: {"token":"[REDACTED]"}');
+    expect(payloadDoc.payload.body).toBe(
+      'HTTP 429: {"token":"[REDACTED]","password":"[REDACTED]"}',
+    );
     const executionDoc = parseArtifact(
       artifacts.files.get(`${TENANT_A}:${failure.id}-execution`)!,
     ) as {
@@ -623,11 +646,14 @@ describe("capture pipeline service", () => {
       };
     };
     expect(executionDoc.data.resultData.runData["HTTP Request"]?.[0]?.error.message).toBe(
-      'HTTP 429: {"token":"[REDACTED]"}',
+      'HTTP 429: {"token":"[REDACTED]","password":"[REDACTED]"}',
     );
     const completion = repository.completions[0]!;
-    expect(completion.errorMessage).toBe('HTTP 429: {"token":"[REDACTED]"}');
+    expect(completion.errorMessage).toBe(
+      'HTTP 429: {"token":"[REDACTED]","password":"[REDACTED]"}',
+    );
     expect(JSON.stringify(completion)).not.toContain(embeddedSecret);
+    expect(JSON.stringify(completion)).not.toContain("defghijk");
   });
 
   it("returns already_captured on duplicate delivery without I/O or side effects", async () => {

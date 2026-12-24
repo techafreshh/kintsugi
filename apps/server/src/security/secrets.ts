@@ -103,15 +103,29 @@ function extractBareSecretTokens(text: string, secrets: Set<string>): void {
   }
 }
 
+function decodeSecretEscapes(value: string): string {
+  let decoded = value;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = decoded.replace(/\\(["'\\/])/g, "$1");
+    if (next === decoded) break;
+    decoded = next;
+  }
+  return decoded;
+}
+
 function extractInlineSecrets(text: string, secrets: Set<string>): void {
   const bearer = /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi;
   for (const match of text.matchAll(bearer)) {
     if (match[1] !== undefined) addSecretString(match[1], secrets);
   }
   const keyed =
-    /\b(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\\?["']?\s*[:=]\s*(?:\\?["'])?([A-Za-z0-9._~+/=-]{8,})/gi;
+    /\b(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\\?["']?\s*[:=]\s*(?:\\"((?:\\[\s\S]|[^"\\])*)\\"|\\'((?:\\[\s\S]|[^'\\])*)\\'|"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|([A-Za-z0-9._~+/=-]{8,}))/gi;
   for (const match of text.matchAll(keyed)) {
-    if (match[1] !== undefined) addSecretString(match[1], secrets);
+    const captured = match.slice(1).find((group) => group !== undefined);
+    if (captured === undefined) continue;
+    addSecretString(captured, secrets);
+    const decoded = decodeSecretEscapes(captured);
+    if (decoded !== captured) addSecretString(decoded, secrets);
   }
   extractBareSecretTokens(text, secrets);
 }
