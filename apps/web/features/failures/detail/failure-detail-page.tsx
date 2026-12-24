@@ -138,7 +138,14 @@ export function FailureDetailPage(): React.ReactElement {
   }, []);
 
   const handleDismissed = useCallback((detail: FailureDetail): void => {
+    // Drop any in-flight detail GET (such as the replay poll) that started
+    // before the dismiss POST so a stale pre-dismiss payload cannot revert the
+    // dismissed state; restart polling when a replay is still running.
+    requestRef.current += 1;
     setState({ status: "ready", detail });
+    if (hasInFlightReplay(detail.replays)) {
+      setPollGeneration((value) => value + 1);
+    }
   }, []);
 
   if (state.status === "loading") return <FailureDetailLoadingState />;

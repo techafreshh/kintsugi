@@ -138,14 +138,14 @@ export function FailureDetailHeader({
               Review in approvals
             </Link>
           ) : (
-            <>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Button size="sm" disabled>
                 Review in approvals
               </Button>
               <span className="text-xs text-pretty text-muted-foreground">
                 {reviewLink.reason}
               </span>
-            </>
+            </div>
           )}
           <FailureDismissControl
             failureId={detail.id}

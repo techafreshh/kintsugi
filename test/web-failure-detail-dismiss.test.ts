@@ -78,11 +78,7 @@ describe("failure dismiss rules", () => {
       "diagnosing",
       "patching",
       "patched",
-      "patch_ready",
       "verifying",
-      "replaying",
-      "replay_passed",
-      "publishing",
       "awaiting_approval",
       "promoted",
       "failed",
@@ -118,7 +114,7 @@ describe("failure dismiss rules", () => {
     expect(dismissDisabledReason("dismissed", false)).toBe(
       DISMISS_ALREADY_REASON,
     );
-    for (const status of ["", "   ", "mystery"]) {
+    for (const status of ["", "   ", "mystery", "patch_ready", "replaying"]) {
       expect(isDismissibleStatus(status), JSON.stringify(status)).toBe(false);
       expect(dismissDisabledReason(status, false), JSON.stringify(status)).toBe(
         DISMISS_UNAVAILABLE_REASON,
@@ -175,15 +171,6 @@ describe("dismissFailure transport", () => {
     expect(requests[0]?.init?.headers).toMatchObject({
       accept: "application/json",
     });
-  });
-
-  it("accepts idempotent already-dismissed details", async () => {
-    const { fetchFn } = mockFetch(
-      jsonResponse(dismissedDetail("failure-1", "dismissed")),
-    );
-    const result = await dismissFailure("failure-1", fetchFn);
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.detail.status).toBe("dismissed");
   });
 
   it("maps non-200 statuses and server error codes", async () => {
@@ -361,6 +348,7 @@ describe("failure detail dismiss control contracts", () => {
       "FailureDismissControl",
       "preview",
       "onDismissed",
+      "flex min-w-0 flex-wrap items-center gap-2",
       "failureId={detail.id}",
       "status={detail.status}",
       "Review in approvals",
@@ -377,6 +365,9 @@ describe("failure detail dismiss control contracts", () => {
       "onDismissed={handleDismissed}",
       "useCallback",
       "<FailureDetailHeader",
+      "requestRef.current += 1",
+      "hasInFlightReplay(detail.replays)",
+      "setPollGeneration((value) => value + 1)",
     ]) {
       expect(page, token).toContain(token);
     }

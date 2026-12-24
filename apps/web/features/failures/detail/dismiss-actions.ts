@@ -12,10 +12,7 @@ const DISMISS_BLOCKED_STATUSES = new Set([
   "rolled_back",
 ]);
 
-/**
- * Statuses the dismiss API accepts. Mirrors the server canonical lifecycle
- * plus PRD pill/bridge tokens so tolerant callers still get a Dismiss control.
- */
+/** Statuses the dismiss API accepts: server canonical lifecycle minus blocked. */
 const DISMISSIBLE_STATUSES = new Set([
   "received",
   "new",
@@ -31,10 +28,6 @@ const DISMISSIBLE_STATUSES = new Set([
   "flagged",
   "rejected",
   "reverted",
-  "patch_ready",
-  "replaying",
-  "replay_passed",
-  "publishing",
 ]);
 
 export const DISMISS_PREVIEW_REASON =
