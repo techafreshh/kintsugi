@@ -7,6 +7,7 @@ import type {
   FailureDetailDiff,
   FailureDetailDiffChange,
   FailureDetailPatchOp,
+  FailureDetailPatchValidation,
   FailureDetailReplay,
 } from "@/features/failures/detail/types";
 
@@ -37,6 +38,7 @@ export interface ApprovalQueueItem {
   rolledBackAt: string | null;
   diff: ApprovalDiff;
   ops: ApprovalPatchOp[];
+  validation?: FailureDetailPatchValidation | null;
   changedNodes: string[];
   replayOutcome: string | null;
   replayStatus: string | null;

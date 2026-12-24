@@ -18,6 +18,7 @@ import {
   stringFrom,
   trimmedString,
 } from "@/features/failures/detail/parse-values";
+import { parsePatchValidation } from "@/features/failures/detail/parse-validation";
 
 function parseDiffNames(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -94,6 +95,7 @@ export function parsePatch(value: unknown, index: number): FailureDetailPatch | 
     riskLevel: riskLevel === null ? null : riskLevel.toLowerCase(),
     diff: parseDiff(diffSource),
     ops,
+    validation: parsePatchValidation(records),
     createdAt: stringFrom([value], ["created_at", "createdAt"]),
     updatedAt: stringFrom([value], ["updated_at", "updatedAt"]),
   };

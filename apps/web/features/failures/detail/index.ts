@@ -47,6 +47,8 @@ export {
 } from "./review-actions";
 export type { ApprovalReviewLink } from "./review-actions";
 export { parseRecurrence } from "./parse-recurrence";
+export { parsePatchValidation } from "./parse-validation";
+export { PatchValidationResult } from "./patch-validation";
 export { RecurrenceCard } from "./recurrence-card";
 export {
   APPROVALS_APP_PATH,
@@ -72,6 +74,10 @@ export {
   riskLabel,
   showReplayStatusBadge,
   timelineStatusBadgeVariant,
+  validationBadgeVariant,
+  validationCheckLabel,
+  validationChecksSummary,
+  validationStatusLabel,
 } from "./format";
 export type {
   FailureDetail,
@@ -83,6 +89,8 @@ export type {
   FailureDetailEvidence,
   FailureDetailPatch,
   FailureDetailPatchOp,
+  FailureDetailPatchValidation,
+  FailureDetailPatchValidationCheck,
   FailureDetailPriorFailure,
   FailureDetailRecurrence,
   FailureDetailReplay,

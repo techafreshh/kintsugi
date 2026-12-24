@@ -142,6 +142,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `/app/failures/[id]` dismiss control while moving dismiss availability to
     the shared failure lifecycle contract; no new installs, registry
     components, or token changes.
+  - issue #517: reused the existing `badge` primitive for the shared
+    failure-detail and approvals patch validation section (`Valid`/`Invalid`
+    status badge, passed/failed check badges, `N/N checks passed` mono count,
+    and muted/destructive reason/error text); no new installs, registry
+    components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

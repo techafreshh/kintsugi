@@ -19,6 +19,7 @@ import {
   riskLabel,
 } from "./format";
 import { PatchDiffBody } from "./patch-diff";
+import { PatchValidationResult } from "./patch-validation";
 import type { FailureDetailPatch } from "./types";
 
 /**
@@ -118,6 +119,7 @@ export function PatchCard({
                     </div>
                     <PatchDiffBody diff={patch.diff} ops={patch.ops} />
                   </div>
+                  <PatchValidationResult validation={patch.validation} />
                 </TabsPanel>
               );
             })}

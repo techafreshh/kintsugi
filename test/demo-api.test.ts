@@ -344,6 +344,19 @@ describe("public demo routes", () => {
     expect(detailBody.patches).toHaveLength(1);
     expect(detailBody.replays).toHaveLength(1);
     expect(detailBody.timeline).toHaveLength(3);
+    const demoPatch = (detailBody.patches as Array<Record<string, unknown>>)[0]!;
+    expect(demoPatch.validation).toMatchObject({
+      valid: true,
+      ok: true,
+      passed: true,
+      status: "valid",
+      result: "valid",
+      risk_level: "low",
+    });
+    expect(demoPatch.validation_result).toEqual(demoPatch.validation);
+    expect(
+      (demoPatch.validation as Record<string, unknown>).checks,
+    ).toHaveLength(4);
 
     const serialized = JSON.stringify(detailBody);
     for (const forbidden of [
@@ -366,6 +379,19 @@ describe("public demo routes", () => {
     ]) {
       expect(serialized, forbidden).not.toContain(forbidden);
     }
+
+    const patchedDetail = await app.request(
+      `/api/demo/failures/${DEMO_FAILURE_PATCHED_ID}`,
+    );
+    expect(patchedDetail.status).toBe(200);
+    const patchedBody = (await patchedDetail.json()) as Record<string, unknown>;
+    const patchedPatch = (patchedBody.patches as Array<Record<string, unknown>>)[0]!;
+    expect(patchedPatch.validation).toMatchObject({
+      valid: true,
+      status: "valid",
+      changed_line_count: 1,
+    });
+    expect(patchedPatch.validation_result).toEqual(patchedPatch.validation);
 
     const withCookie = await app.request("/api/demo", {
       headers: { cookie: `kintsugi_session=${TOKEN_UNKNOWN}` },
