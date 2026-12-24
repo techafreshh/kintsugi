@@ -166,8 +166,20 @@ describe("failure lifecycle state machine", () => {
     expect(normalizeStatus("replay_failed")).toBe("replay_failed");
     expect(normalizeStatus("Replay Failed")).toBe("replay_failed");
     expect(normalizeStatus("replayFailed")).toBe("replay_failed");
+    expect(normalizeStatus("replayfailed")).toBe("replay_failed");
+    expect(normalizeStatus("REPLAYFAILED")).toBe("replay_failed");
     expect(FAILURE_STATUSES).toContain("replay_failed");
     expect(new Set(FAILURE_STATUSES).size).toBe(FAILURE_STATUSES.length);
+    for (const pill of [
+      "patch_ready",
+      "replaying",
+      "replay_passed",
+      "publishing",
+      "PATCH_READY",
+      "replay_passed",
+    ]) {
+      expect(normalizeStatus(pill), pill).toBeNull();
+    }
     expect(normalizeStatus("bogus")).toBeNull();
     expect(normalizeStatus(42)).toBeNull();
   });

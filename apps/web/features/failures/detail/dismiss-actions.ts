@@ -3,32 +3,11 @@
  * status availability mirroring the server lifecycle, disabled-state reasons,
  * and dismiss error copy. No React, fetch, or browser imports.
  */
-import { normalizeStatusKey } from "@/features/failures/list/status";
-
-/** Server lifecycle statuses that block `-> dismissed` transitions. */
-const DISMISS_BLOCKED_STATUSES = new Set([
-  "published",
-  "verified",
-  "rolled_back",
-]);
-
-/** Statuses the dismiss API accepts: server canonical lifecycle minus blocked. */
-const DISMISSIBLE_STATUSES = new Set([
-  "received",
-  "new",
-  "diagnosing",
-  "diagnosed",
-  "patching",
-  "patched",
-  "verifying",
-  "awaiting_approval",
-  "promoted",
-  "failed",
-  "replay_failed",
-  "flagged",
-  "rejected",
-  "reverted",
-]);
+import {
+  isDismissibleFailureStatus,
+  isFailureDismissBlocked,
+  normalizeFailureLifecycleStatus,
+} from "@kintsugi/shared";
 
 export const DISMISS_PREVIEW_REASON =
   "Dismiss is disabled in read-only demo preview.";
@@ -44,10 +23,7 @@ export const DISMISS_MALFORMED_MESSAGE =
 
 /** True when the current status maps to a server-allowed dismiss edge. */
 export function isDismissibleStatus(status: string): boolean {
-  const key = normalizeStatusKey(status);
-  if (key === "" || key === "dismissed") return false;
-  if (DISMISS_BLOCKED_STATUSES.has(key)) return false;
-  return DISMISSIBLE_STATUSES.has(key);
+  return isDismissibleFailureStatus(status);
 }
 
 /** Human reason the Dismiss control is disabled; null when enabled. */
@@ -56,9 +32,10 @@ export function dismissDisabledReason(
   preview: boolean,
 ): string | null {
   if (preview) return DISMISS_PREVIEW_REASON;
-  const key = normalizeStatusKey(status);
-  if (key === "dismissed") return DISMISS_ALREADY_REASON;
-  if (DISMISS_BLOCKED_STATUSES.has(key)) return DISMISS_BLOCKED_REASON;
+  if (normalizeFailureLifecycleStatus(status) === "dismissed") {
+    return DISMISS_ALREADY_REASON;
+  }
+  if (isFailureDismissBlocked(status)) return DISMISS_BLOCKED_REASON;
   if (isDismissibleStatus(status)) return null;
   return DISMISS_UNAVAILABLE_REASON;
 }
