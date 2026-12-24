@@ -26,10 +26,10 @@ import {
 } from "../apps/server/src/api/failure-view.js";
 
 /**
- * Terminal prior patch targeting (issue #433): patches that are rejected,
- * dismissed, or rolled back are never rollback targets, and a status seam that
- * makes an already-proposed target terminal withdraws it without resetting
- * timestamps or appending recurrence audits.
+ * Terminal prior patch targeting (issue #433, issue #518): patches that are
+ * rejected, dismissed, rolled back, or sent back are never rollback targets,
+ * and a status seam that makes an already-proposed target terminal withdraws
+ * it without resetting timestamps or appending recurrence audits.
  */
 
 const baseDatabaseUrl = resolveDatabaseUrl(process.env);
@@ -411,7 +411,12 @@ describeLive("terminal recurrence rollback targeting against live Postgres", () 
   }, 30_000);
 
   it("links a recurrence with a null-target proposal when the only prior patch is terminal", async () => {
-    for (const status of ["rejected", "dismissed", "rolled_back"]) {
+    for (const status of [
+      "rejected",
+      "dismissed",
+      "rolled_back",
+      "sent_back",
+    ]) {
       const workflowId = `wf-terminal-link-${status}-${suffix}`;
       const { priorId, laterId } = await seedLinkedRecurrence(
         workflowId,
@@ -552,6 +557,35 @@ describeLive("terminal recurrence rollback targeting against live Postgres", () 
       laterId,
       workflowId,
       status: "rolled_back",
+      before,
+    });
+  });
+
+  it("withdraws an already-proposed target when it is sent back", async () => {
+    const workflowId = `wf-terminal-seam-sent-back-${suffix}`;
+    const { priorId, laterId, patchId } = await seedLinkedRecurrence(
+      workflowId,
+      "2026-05-10T10:00:00.000Z",
+    );
+    const before = await readStoredProposal(laterId);
+    expect(before.proposal).toMatchObject({
+      patch_id: patchId,
+      prior_patch_status: "patch_ready",
+    });
+    const sentBack = await createApprovalRepository(
+      applicationPool!,
+    ).markSentBack({
+      tenantId,
+      patchId,
+      actor: "owner-1",
+      message: "needs tests",
+    });
+    expect(sentBack.status).toBe("ok");
+    await expectWithdrawnProposal({
+      priorId,
+      laterId,
+      workflowId,
+      status: "diagnosed",
       before,
     });
   });

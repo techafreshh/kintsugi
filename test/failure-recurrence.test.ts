@@ -257,7 +257,7 @@ describe("decideRecurrence", () => {
     });
   });
 
-  it.each(["rejected", "dismissed", "rolled_back"])(
+  it.each(["rejected", "dismissed", "rolled_back", "sent_back"])(
     "excludes a terminal %s prior patch from rollback targeting",
     (status) => {
       const prior = candidate({
@@ -309,52 +309,55 @@ describe("decideRecurrence", () => {
     },
   );
 
-  it("selects an older active patch when the newest prior patch is terminal", () => {
-    const older = candidate({
-      id: "00000000-0000-4000-8000-000000000040",
-      createdAt: "2026-05-01T08:00:00.000Z",
-      patches: [
-        {
-          id: "patch-active",
-          failureId: "00000000-0000-4000-8000-000000000040",
-          status: "awaiting_approval",
-          createdAt: "2026-05-01T09:00:00.000Z",
-        },
-      ],
-    });
-    const newer = candidate({
-      id: "00000000-0000-4000-8000-000000000041",
-      createdAt: "2026-05-01T09:00:00.000Z",
-      patches: [
-        {
-          id: "patch-terminal",
-          failureId: "00000000-0000-4000-8000-000000000041",
-          status: "rolled_back",
-          createdAt: "2026-05-01T09:30:00.000Z",
-        },
-      ],
-    });
-    const current = failure({
-      id: "00000000-0000-4000-8000-000000000042",
-      createdAt: "2026-05-01T11:00:00.000Z",
-    });
-    const decision = decideRecurrence({
-      current,
-      candidates: [older, newer],
-      now: NOW,
-    });
-    expect(decision.priorFailureId).toBe(newer.id);
-    expect(decision.originalFailureId).toBe(older.id);
-    expect(decision.rollbackProposal).toMatchObject({
-      prior_failure_id: newer.id,
-      target_failure_id: older.id,
-      patch_id: "patch-active",
-      target_patch_id: "patch-active",
-      prior_patch_id: "patch-active",
-      prior_patch_status: "awaiting_approval",
-      rollback_endpoint: "/api/patches/patch-active/rollback",
-    });
-  });
+  it.each(["rolled_back", "sent_back"])(
+    "selects an older active patch when the newest prior patch is %s",
+    (terminalStatus) => {
+      const older = candidate({
+        id: "00000000-0000-4000-8000-000000000040",
+        createdAt: "2026-05-01T08:00:00.000Z",
+        patches: [
+          {
+            id: "patch-active",
+            failureId: "00000000-0000-4000-8000-000000000040",
+            status: "awaiting_approval",
+            createdAt: "2026-05-01T09:00:00.000Z",
+          },
+        ],
+      });
+      const newer = candidate({
+        id: "00000000-0000-4000-8000-000000000041",
+        createdAt: "2026-05-01T09:00:00.000Z",
+        patches: [
+          {
+            id: "patch-terminal",
+            failureId: "00000000-0000-4000-8000-000000000041",
+            status: terminalStatus,
+            createdAt: "2026-05-01T09:30:00.000Z",
+          },
+        ],
+      });
+      const current = failure({
+        id: "00000000-0000-4000-8000-000000000042",
+        createdAt: "2026-05-01T11:00:00.000Z",
+      });
+      const decision = decideRecurrence({
+        current,
+        candidates: [older, newer],
+        now: NOW,
+      });
+      expect(decision.priorFailureId).toBe(newer.id);
+      expect(decision.originalFailureId).toBe(older.id);
+      expect(decision.rollbackProposal).toMatchObject({
+        prior_failure_id: newer.id,
+        target_failure_id: older.id,
+        patch_id: "patch-active",
+        target_patch_id: "patch-active",
+        prior_patch_id: "patch-active",
+        prior_patch_status: "awaiting_approval",
+        rollback_endpoint: "/api/patches/patch-active/rollback",
+      });
+    },
+  );
 
   it("normalizes patch status spelling for terminal and priority rules", () => {
     for (const variant of [
@@ -362,6 +365,9 @@ describe("decideRecurrence", () => {
       " DISMISSED ",
       "rolled-back",
       "Rolled Back",
+      "SENT_BACK",
+      "Sent Back",
+      "sent-back",
     ]) {
       expect(isTerminalPatchStatus(variant), variant).toBe(true);
       const prior = candidate({
@@ -387,7 +393,7 @@ describe("decideRecurrence", () => {
       ).toBeNull();
     }
 
-    expect(isTerminalPatchStatus("sent_back")).toBe(false);
+    expect(isTerminalPatchStatus("sent_back")).toBe(true);
     expect(isTerminalPatchStatus("Published")).toBe(false);
     const prior = candidate({
       id: "00000000-0000-4000-8000-000000000060",
