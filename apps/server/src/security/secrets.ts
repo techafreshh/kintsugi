@@ -109,7 +109,7 @@ function extractInlineSecrets(text: string, secrets: Set<string>): void {
     if (match[1] !== undefined) addSecretString(match[1], secrets);
   }
   const keyed =
-    /\b(?:api[-_]?key|token|secret|password|passwd|pwd|authorization)\s*[:=]\s*["']?([A-Za-z0-9._~+/=-]{8,})/gi;
+    /\b(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\\?["']?\s*[:=]\s*(?:\\?["'])?([A-Za-z0-9._~+/=-]{8,})/gi;
   for (const match of text.matchAll(keyed)) {
     if (match[1] !== undefined) addSecretString(match[1], secrets);
   }
