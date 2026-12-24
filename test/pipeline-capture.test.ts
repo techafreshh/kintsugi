@@ -215,6 +215,27 @@ describe("security redaction and sanitizer adapters", () => {
     expect(scrubSecretsInText(`echo ${escapedBody}`, escapedSecrets)).toBe(
       'echo HTTP 429: {"token":"[REDACTED]"}',
     );
+
+    // Issue #509 repair: a secret with both a literal backslash and a quote
+    // must collect every unescape pass, not just the fully decoded value.
+    const backslashQuoteSecret = secretFixture(["abc", "\\", '"', "defghijk"]);
+    const backslashQuoteSemantic = secretFixture(["abc", '"', "defghijk"]);
+    const backslashQuoteBody = `HTTP 429: {"token":${JSON.stringify(backslashQuoteSecret)}}`;
+    const backslashRedacted = redactJson({
+      payload: { body: backslashQuoteBody },
+    }) as { payload: { body: string } };
+    expect(backslashRedacted.payload.body).toBe(
+      'HTTP 429: {"token":"[REDACTED]"}',
+    );
+    const backslashSecrets = collectSecretValues({ body: backslashQuoteBody });
+    expect(backslashSecrets).toContain(backslashQuoteSecret);
+    expect(backslashSecrets).toContain(backslashQuoteSemantic);
+    expect(
+      scrubSecretsInText(`echo ${backslashQuoteSecret}`, backslashSecrets),
+    ).toBe("echo [REDACTED]");
+    expect(
+      scrubSecretsInText(`echo ${backslashQuoteSemantic}`, backslashSecrets),
+    ).toBe("echo [REDACTED]");
   });
 
   it("redacts JSON idempotently and handles cycles without throwing", () => {

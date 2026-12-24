@@ -103,16 +103,6 @@ function extractBareSecretTokens(text: string, secrets: Set<string>): void {
   }
 }
 
-function decodeSecretEscapes(value: string): string {
-  let decoded = value;
-  for (let pass = 0; pass < 2; pass += 1) {
-    const next = decoded.replace(/\\(["'\\/])/g, "$1");
-    if (next === decoded) break;
-    decoded = next;
-  }
-  return decoded;
-}
-
 function extractInlineSecrets(text: string, secrets: Set<string>): void {
   const bearer = /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi;
   for (const match of text.matchAll(bearer)) {
@@ -124,8 +114,13 @@ function extractInlineSecrets(text: string, secrets: Set<string>): void {
     const captured = match.slice(1).find((group) => group !== undefined);
     if (captured === undefined) continue;
     addSecretString(captured, secrets);
-    const decoded = decodeSecretEscapes(captured);
-    if (decoded !== captured) addSecretString(decoded, secrets);
+    let decoded = captured;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const next = decoded.replace(/\\(["'\\/])/g, "$1");
+      if (next === decoded) break;
+      addSecretString(next, secrets);
+      decoded = next;
+    }
   }
   extractBareSecretTokens(text, secrets);
 }

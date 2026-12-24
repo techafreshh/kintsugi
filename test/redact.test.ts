@@ -235,6 +235,24 @@ describe("redact", () => {
     expect(redact(nonSecret)).toBe(nonSecret);
   });
 
+  it("redacts quoted values ending in a lone trailing backslash", () => {
+    // Issue #509 regression: the closing quote after a trailing backslash must
+    // still terminate and redact the value instead of leaking it unchanged.
+    const trailingValue = ["abc", "\\"].join("");
+    const direct = redact(`{"token":"${trailingValue}"}`);
+    expect(direct).toBe('{"token":"[REDACTED]"}');
+    expect(redact(direct)).toBe(direct);
+
+    const single = redact(`token='${"hunter2" + "\\"}'`);
+    expect(single).toBe("token='[REDACTED]'");
+    expect(redact(single)).toBe(single);
+
+    const threeBackslashes = ["abc", "\\".repeat(3)].join("");
+    const odd = redact(`{"token":"${threeBackslashes}"}`);
+    expect(odd).toBe('{"token":"[REDACTED]"}');
+    expect(redact(odd)).toBe(odd);
+  });
+
   it("never throws, even on non-string input", () => {
     expect(redact(undefined as unknown as string)).toBe("");
   });
