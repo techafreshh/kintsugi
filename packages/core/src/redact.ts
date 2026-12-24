@@ -32,17 +32,22 @@ const BEARER_VALUE = /\b(bearer)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
  * Keyed secret assignments: a known secret field name followed by an optional
  * closing quote (plain or backslash-escaped, for JSON-embedded fields), then
  * : or = and a quoted or bare value. Quoted values are escape-aware (issue
- * #509): backslash-escaped characters are consumed as a unit, so an escaped
- * quote inside a JSON string does not end the value early, while a trailing
- * lone backslash before the closing quote still terminates the value. The key
- * and separator are preserved, only the value is replaced. api[-_]?key covers
- * apiKey / api_key / api-key. The bare-value class stops at whitespace,
- * quotes, brackets, and closing punctuation so surrounding prose survives and
- * an already-redacted quoted "[REDACTED]" value is not re-captured (that would
+ * #509): in direct quotes backslash-escaped characters are consumed as a unit,
+ * so an escaped quote inside a JSON string does not end the value early, while
+ * a trailing lone backslash before the closing quote still terminates the
+ * value. In escaped-delimiter form the content is outer-encoded JSON string
+ * text, where an inner escaped quote is `\\\"` (three backslashes plus quote),
+ * an escaped backslash is four backslashes, and other escapes are two
+ * backslashes plus their escape character, so the value stops at the first
+ * unescaped closing `\\"` and sibling fields survive. The key and separator
+ * are preserved, only the value is replaced. api[-_]?key covers apiKey /
+ * api_key / api-key. The bare-value class stops at whitespace, quotes,
+ * brackets, and closing punctuation so surrounding prose survives and an
+ * already-redacted quoted "[REDACTED]" value is not re-captured (that would
  * append stray brackets on every pass and break idempotence).
  */
 const KEYED_SECRET =
-  /\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\b(\\?["']?\s*[:=]\s*)(\\"(?:\\[\s\S]|[^"\\])*\\?\\"|\\'(?:\\[\s\S]|[^'\\])*\\?\\'|"(?:\\[\s\S]|[^"\\])*\\?"|'(?:\\[\s\S]|[^'\\])*\\?'|[^\s"',;)\]\[{}]+)/gi;
+  /\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|client[-_]?secret|private[-_]?key|authorization)\b(\\?["']?\s*[:=]\s*)(\\"(?:\\\\\\"|\\\\\\\\|\\\\[^"\\]|[^"\\])*\\"|\\'(?:\\\\\\'|\\\\\\\\|\\\\[^'\\]|[^'\\])*\\'|"(?:\\[\s\S]|[^"\\])*\\?"|'(?:\\[\s\S]|[^'\\])*\\?'|[^\s"',;)\]\[{}]+)/gi;
 
 /**
  * Entropy-assignment rule: any key=value whose value has >= 20 chars drawn

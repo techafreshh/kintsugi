@@ -236,6 +236,42 @@ describe("security redaction and sanitizer adapters", () => {
     expect(
       scrubSecretsInText(`echo ${backslashQuoteSemantic}`, backslashSecrets),
     ).toBe("echo [REDACTED]");
+
+    // Issue #509 repair: escaped-delimiter values must stop at their true
+    // closing delimiter and preserve sibling fields in redaction and scrubbing.
+    const doublySecret = secretFixture(["live", "secret", "token", "123"]);
+    const doublyPlain = `{"token":"${doublySecret}","status":"failed","next":"retry"}`;
+    const doublyBody = JSON.stringify(doublyPlain);
+    const doublyExpected = JSON.stringify(
+      '{"token":"[REDACTED]","status":"failed","next":"retry"}',
+    );
+    const doublyRedacted = redactJson({ payload: { body: doublyBody } }) as {
+      payload: { body: string };
+    };
+    expect(doublyRedacted.payload.body).toBe(doublyExpected);
+    expect(redactJson(doublyRedacted)).toEqual(doublyRedacted);
+    const doublySecrets = collectSecretValues({ body: doublyBody });
+    expect(doublySecrets).toContain(doublySecret);
+    expect(scrubSecretsInText(doublyBody, doublySecrets)).toBe(doublyExpected);
+
+    const doublyEscapedSecret = secretFixture(["abc", '"', "defghijk"]);
+    const doublyEscapedPlain = `{"token":${JSON.stringify(doublyEscapedSecret)},"status":"failed"}`;
+    const doublyEscapedBody = JSON.stringify(doublyEscapedPlain);
+    const doublyEscapedExpected = JSON.stringify(
+      '{"token":"[REDACTED]","status":"failed"}',
+    );
+    const doublyEscapedRedacted = redactJson({
+      payload: { body: doublyEscapedBody },
+    }) as { payload: { body: string } };
+    expect(doublyEscapedRedacted.payload.body).toBe(doublyEscapedExpected);
+    expect(redactJson(doublyEscapedRedacted)).toEqual(doublyEscapedRedacted);
+    const doublyEscapedSecrets = collectSecretValues({
+      body: doublyEscapedBody,
+    });
+    expect(doublyEscapedSecrets).toContain(doublyEscapedSecret);
+    expect(
+      scrubSecretsInText(doublyEscapedBody, doublyEscapedSecrets),
+    ).toBe(doublyEscapedExpected);
   });
 
   it("redacts JSON idempotently and handles cycles without throwing", () => {

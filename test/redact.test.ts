@@ -231,6 +231,32 @@ describe("redact", () => {
     expect(escapedResult).not.toContain("defghijk");
     expect(redact(escapedResult)).toBe(escapedResult);
 
+    const escapedWithSibling = redact(
+      '{\\"token\\":\\"abc123defghijk\\",\\"title\\":\\"keep-me\\"}',
+    );
+    expect(escapedWithSibling).toBe(
+      '{\\"token\\":\\"[REDACTED]\\",\\"title\\":\\"keep-me\\"}',
+    );
+    expect(redact(escapedWithSibling)).toBe(escapedWithSibling);
+
+    const escapedSingleWithSibling = redact(
+      "{\\'token\\':\\'abc123defghijk\\',\\'title\\':\\'keep-me\\'}",
+    );
+    expect(escapedSingleWithSibling).toBe(
+      "{\\'token\\':\\'[REDACTED]\\',\\'title\\':\\'keep-me\\'}",
+    );
+    expect(redact(escapedSingleWithSibling)).toBe(escapedSingleWithSibling);
+
+    const doublyEscapedWithSibling = redact(
+      JSON.stringify(
+        `{"token":"${escapedQuoteJsonValue}","title":"keep-me"}`,
+      ).slice(1, -1),
+    );
+    expect(doublyEscapedWithSibling).toBe(
+      '{\\"token\\":\\"[REDACTED]\\",\\"title\\":\\"keep-me\\"}',
+    );
+    expect(redact(doublyEscapedWithSibling)).toBe(doublyEscapedWithSibling);
+
     const nonSecret = `{"title":"plain\\"quoted"}`;
     expect(redact(nonSecret)).toBe(nonSecret);
   });
