@@ -20,14 +20,14 @@ import {
 } from "@/components/ui/select";
 import { hasActiveFailureFilters } from "./filters";
 import { statusBadgeVariant } from "./status";
-import type { FailureFilters } from "./types";
+import type { FailureFilters, FailureInstanceOption } from "./types";
 
 const ALL_INSTANCES = "__all_instances__";
 
 export interface FailureFilterPanelProps {
   filters: FailureFilters;
   statuses: readonly string[];
-  instanceOptions: readonly string[];
+  instanceOptions: readonly FailureInstanceOption[];
   statusCounts?: Readonly<Record<string, number>>;
   onChange: (next: FailureFilters) => void;
   onClear: () => void;
@@ -48,7 +48,10 @@ export function FailureFilterPanel({
     filters.instanceId === "" ? ALL_INSTANCES : filters.instanceId;
   const selectItems = [
     { label: "All instances", value: ALL_INSTANCES },
-    ...instanceOptions.map((id) => ({ label: id, value: id })),
+    ...instanceOptions.map((option) => ({
+      label: option.label,
+      value: option.id,
+    })),
   ];
 
   function toggleStatus(status: string): void {

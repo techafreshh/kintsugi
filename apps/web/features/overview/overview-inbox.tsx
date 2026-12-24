@@ -18,14 +18,16 @@ import {
   failureStatusBadgeVariant,
   failureStatusLabel,
 } from "@/features/failures/list/status";
-import { failureTitle } from "./format";
-import type { OverviewFailureItem } from "./types";
+import { failureTitle, instanceLabelById } from "./format";
+import type { OverviewFailureItem, OverviewInstance } from "./types";
 
 /** Data-driven failure inbox: actionable failures with detail links. */
 export function OverviewInbox({
   failures,
+  instances,
 }: {
   failures: readonly OverviewFailureItem[];
+  instances: readonly OverviewInstance[];
 }): React.ReactElement {
   return (
     <section aria-label="Failure inbox" className="min-w-0">
@@ -82,6 +84,9 @@ export function OverviewInbox({
                         : "No error message captured."}
                     </p>
                     <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground">
+                      <span className="min-w-0 break-words">
+                        {instanceLabelById(item.instanceId, instances)}
+                      </span>
                       {item.workflowId !== null &&
                       item.workflowId.trim() !== "" ? (
                         <span translate="no" className="break-all">

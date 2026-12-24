@@ -19,7 +19,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { emptyValue, formatTimestamp } from "../format";
+import {
+  emptyValue,
+  formatTimestamp,
+  instanceDisplayLabel,
+} from "../format";
 import { failureDetailPath } from "./paths";
 import { failureStatusBadgeVariant, failureStatusLabel } from "./status";
 import type { FailureListItem } from "./types";
@@ -147,10 +151,13 @@ export function FailuresTable({
                   </TableCell>
                   <TableCell className="hidden xl:table-cell">
                     <span
-                      className="block max-w-[10rem] truncate font-mono text-xs text-muted-foreground"
-                      title={emptyValue(failure.instanceId)}
+                      className="block max-w-[10rem] truncate text-xs text-muted-foreground"
+                      title={failure.instanceId ?? undefined}
                     >
-                      {emptyValue(failure.instanceId)}
+                      {instanceDisplayLabel(
+                        failure.instanceLabel,
+                        failure.instanceId,
+                      )}
                     </span>
                   </TableCell>
                   <TableCell className="hidden xl:table-cell">

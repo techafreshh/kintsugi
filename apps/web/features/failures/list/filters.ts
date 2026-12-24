@@ -4,7 +4,11 @@
  * `YYYY-MM-DD` normalization.
  */
 import { normalizeFailureStatusKey } from "@/features/failures/list/status";
-import type { FailureFilters, FailureListItem } from "./types.js";
+import type {
+  FailureFilters,
+  FailureInstanceOption,
+  FailureListItem,
+} from "./types.js";
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -82,16 +86,28 @@ export function hasActiveFailureFilters(filters: FailureFilters): boolean {
   );
 }
 
-/** Unique instance ids from loaded rows, sorted for stable select options. */
+/** Unique labeled instance options from loaded rows, sorted by label then id. */
 export function collectInstanceOptions(
-  rows: readonly Pick<FailureListItem, "instanceId">[],
-): string[] {
-  const ids = new Set<string>();
+  rows: readonly Pick<FailureListItem, "instanceId" | "instanceLabel">[],
+): FailureInstanceOption[] {
+  const labels = new Map<string, string>();
   for (const row of rows) {
     const id = row.instanceId?.trim() ?? "";
-    if (id !== "") ids.add(id);
+    if (id === "") continue;
+    const label = row.instanceLabel?.trim() ?? "";
+    const existing = labels.get(id);
+    if (existing === undefined) {
+      labels.set(id, label !== "" ? label : id);
+    } else if (existing === id && label !== "") {
+      labels.set(id, label);
+    }
   }
-  return [...ids].sort((left, right) => left.localeCompare(right));
+  return [...labels.entries()]
+    .map(([id, label]) => ({ id, label }))
+    .sort((left, right) => {
+      const byLabel = left.label.localeCompare(right.label);
+      return byLabel !== 0 ? byLabel : left.id.localeCompare(right.id);
+    });
 }
 
 /** Applies status, instance, workflow, and inclusive UTC date filters. */

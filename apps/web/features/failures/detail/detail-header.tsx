@@ -9,7 +9,11 @@ import {
   CardPanel,
   CardTitle,
 } from "@/components/ui/card";
-import { emptyValue, formatTimestamp } from "@/features/failures/format";
+import {
+  emptyValue,
+  formatTimestamp,
+  instanceDisplayLabel,
+} from "@/features/failures/format";
 import {
   failureStatusBadgeVariant,
   failureStatusLabel,
@@ -63,8 +67,11 @@ export function FailureDetailHeader({
 
         <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <DetailMetaItem label="Instance">
-            <span className="break-all font-mono text-xs">
-              {emptyValue(detail.instanceId)}
+            <span
+              className="break-all text-xs"
+              title={detail.instanceId ?? undefined}
+            >
+              {instanceDisplayLabel(detail.instanceLabel, detail.instanceId)}
             </span>
           </DetailMetaItem>
           <DetailMetaItem label="Workflow">

@@ -50,6 +50,7 @@ export interface FailureRecord {
   id: string;
   tenantId: string;
   instanceId: string | null;
+  instanceLabel?: string | null;
   workflowId: string | null;
   executionId: string | null;
   status: string;
