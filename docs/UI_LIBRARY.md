@@ -133,6 +133,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     failure link accessible name through the shared PRD §7.8 failure-status
     vocabulary (`patch_ready` instead of legacy `patched`); no new installs,
     registry components, or token changes.
+  - issue #511: reused the existing `badge` primitive on `/app/approvals`,
+    `/app/failures/[id]`, and `/demo` to render patch lifecycle statuses through
+    a dedicated normalized token/variant presenter (`patch_ready`,
+    `awaiting_approval`, distinct `rejected`/`sent_back` semantics); no new
+    installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
