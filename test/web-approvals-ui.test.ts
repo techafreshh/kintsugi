@@ -199,6 +199,39 @@ describe("approvals route and UI contracts", () => {
     expect(agents).toContain("`scroll-area`");
   });
 
+  it("renders patch lifecycle status through the shared patch status helpers (issue #511)", () => {
+    const row = read(`${featureDir}/approval-row.tsx`);
+    expect(row).toContain("patchStatusBadgeVariant");
+    expect(row).toContain("patchStatusLabel");
+    expect(row).toContain("variant={patchStatusBadgeVariant(item.status)}");
+    expect(row).toContain("{patchStatusLabel(item.status)}");
+    expect(row).not.toContain("statusBadgeVariant(item.status)");
+    expect(row).not.toContain("statusLabel(item.status)");
+
+    const format = read(`${featureDir}/format.ts`);
+    expect(format).toContain('from "@/features/failures/patch-status"');
+    expect(format).toContain("normalizePatchStatusKey");
+    expect(format).toContain("patchStatusBadgeVariant");
+    expect(format).toContain("patchStatusLabel");
+
+    const barrel = read(`${featureDir}/index.ts`);
+    expect(barrel).toContain("normalizePatchStatusKey");
+    expect(barrel).toContain("patchStatusBadgeVariant");
+    expect(barrel).toContain("patchStatusLabel");
+
+    const patchStatus = read("apps/web/features/failures/patch-status.ts");
+    expect(patchStatus).toContain('from "@/features/failures/list/status"');
+    expect(patchStatus).toContain("patched: \"patch_ready\"");
+    expect(patchStatus).toContain("flagged: \"awaiting_approval\"");
+    expect(patchStatus).toContain("rejected");
+    expect(patchStatus).toContain('return "secondary"');
+
+    const ledger = read("docs/UI_LIBRARY.md");
+    expect(ledger).toContain("issue #511");
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("patch-status.ts");
+  });
+
   it("links the failures queue header to the approvals queue", () => {
     const failuresPage = read(
       "apps/web/features/failures/list/failures-list-page.tsx",

@@ -26,10 +26,10 @@ import {
 } from "./actions";
 import {
   approvalReplaySummary,
+  patchStatusBadgeVariant,
+  patchStatusLabel,
   riskBadgeVariant,
   riskLabel,
-  statusBadgeVariant,
-  statusLabel,
 } from "./format";
 import type {
   ApprovalAction,
@@ -101,11 +101,11 @@ export function ApprovalRow({
       <CardHeader className="gap-2 border-b border-border">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge
-            variant={statusBadgeVariant(item.status)}
+            variant={patchStatusBadgeVariant(item.status)}
             size="sm"
             className="font-mono"
           >
-            {statusLabel(item.status)}
+            {patchStatusLabel(item.status)}
           </Badge>
           <span className="text-xs text-muted-foreground">Risk</span>
           <Badge

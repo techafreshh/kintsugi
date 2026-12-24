@@ -118,6 +118,14 @@ describe("failure detail route and UI contracts", () => {
     expect(diagnosis).toContain("No diagnosis yet");
 
     const patch = read(`${featureDir}/patch-card.tsx`);
+    expect(patch).toContain("patchStatusBadgeVariant");
+    expect(patch).toContain("patchStatusLabel");
+    expect(patch).toContain(
+      "variant={patchStatusBadgeVariant(patch.status)}",
+    );
+    expect(patch).toContain("{patchStatusLabel(patch.status)}");
+    expect(patch).not.toContain("statusBadgeVariant(patch.status)");
+    expect(patch).not.toContain("statusLabel(patch.status)");
     expect(patch).toContain("<Tabs");
     expect(patch).toContain("<TabsList");
     expect(patch).toContain("<TabsTab");

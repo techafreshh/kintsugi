@@ -23,8 +23,11 @@ import {
   approvalOpCountLabel,
   approvalReplaySummary,
   approvalTargetLabels,
+  normalizePatchStatusKey,
   opSummaryLabel,
   outcomeBadgeVariant,
+  patchStatusBadgeVariant,
+  patchStatusLabel,
   riskBadgeVariant,
   statusBadgeVariant,
 } from "../apps/web/features/approvals/format.js";
@@ -738,6 +741,51 @@ describe("approval presentation helpers", () => {
     expect(outcomeBadgeVariant("failed")).toBe("error");
     expect(statusBadgeVariant("published")).toBe("success");
     expect(statusBadgeVariant("rolled_back")).toBe("secondary");
+  });
+
+  it("normalizes patch lifecycle status labels and semantic variants", () => {
+    const aliasCases: Array<[string, string, string]> = [
+      ["patched", "patch_ready", "warning"],
+      ["patching", "patch_ready", "warning"],
+      ["patchReady", "patch_ready", "warning"],
+      ["flagged", "awaiting_approval", "warning"],
+      ["Awaiting-Approval", "awaiting_approval", "warning"],
+      ["promoted", "published", "success"],
+      ["reverted", "rolled_back", "secondary"],
+      ["rolledback", "rolled_back", "secondary"],
+      ["sentBack", "sent_back", "secondary"],
+    ];
+    for (const [raw, label, variant] of aliasCases) {
+      expect(patchStatusLabel(raw), raw).toBe(label);
+      expect(patchStatusBadgeVariant(raw), raw).toBe(variant);
+    }
+    const canonicalCases: Array<[string, string]> = [
+      ["patch_ready", "warning"],
+      ["awaiting_approval", "warning"],
+      ["approved", "info"],
+      ["publishing", "info"],
+      ["published", "success"],
+      ["verified", "success"],
+      ["rolled_back", "secondary"],
+      ["sent_back", "secondary"],
+      ["dismissed", "secondary"],
+      ["rejected", "secondary"],
+    ];
+    for (const [token, variant] of canonicalCases) {
+      expect(normalizePatchStatusKey(token), token).toBe(token);
+      expect(patchStatusLabel(token), token).toBe(token);
+      expect(patchStatusBadgeVariant(token), token).toBe(variant);
+    }
+    // Patch lifecycle statuses stay distinct from PRD failure pills.
+    expect(patchStatusLabel("rejected")).toBe("rejected");
+    expect(patchStatusLabel("rejected")).not.toBe("dismissed");
+
+    expect(normalizePatchStatusKey("  ")).toBe("");
+    expect(patchStatusLabel("  ")).toBe("unknown");
+    expect(patchStatusBadgeVariant("  ")).toBe("outline");
+    expect(normalizePatchStatusKey("Custom-State")).toBe("custom_state");
+    expect(patchStatusLabel("Custom-State")).toBe("custom_state");
+    expect(patchStatusBadgeVariant("Custom-State")).toBe("outline");
   });
 });
 

@@ -9,7 +9,10 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { formatTimestamp } from "@/features/failures/format";
-import { statusBadgeVariant, statusLabel } from "@/features/failures/list/status";
+import {
+  patchStatusBadgeVariant,
+  patchStatusLabel,
+} from "@/features/failures/patch-status";
 import { SectionEmptyState } from "./detail-states";
 import {
   riskBadgeVariant,
@@ -79,11 +82,11 @@ export function PatchCard({
                       {patch.id}
                     </Badge>
                     <Badge
-                      variant={statusBadgeVariant(patch.status)}
+                      variant={patchStatusBadgeVariant(patch.status)}
                       size="sm"
                       className="font-mono"
                     >
-                      {statusLabel(patch.status)}
+                      {patchStatusLabel(patch.status)}
                     </Badge>
                     <span className="text-xs text-muted-foreground">Risk</span>
                     <Badge
