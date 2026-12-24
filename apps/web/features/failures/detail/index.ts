@@ -1,8 +1,26 @@
 /** Public barrel for the failure detail feature (issue #105). */
 
 export { FailureDetailPage } from "./failure-detail-page";
-export { fetchFailureDetail, queueReplay } from "./client";
-export type { QueueReplayResult, ReplayQueueError } from "./client";
+export { dismissFailure, fetchFailureDetail, queueReplay } from "./client";
+export type {
+  DismissFailureError,
+  DismissFailureResult,
+  QueueReplayResult,
+  ReplayQueueError,
+} from "./client";
+export { FailureDismissControl } from "./dismiss-control";
+export type { FailureDismissControlProps } from "./dismiss-control";
+export {
+  DISMISS_ALREADY_REASON,
+  DISMISS_BLOCKED_REASON,
+  DISMISS_MALFORMED_MESSAGE,
+  DISMISS_NETWORK_MESSAGE,
+  DISMISS_PREVIEW_REASON,
+  DISMISS_UNAVAILABLE_REASON,
+  dismissDisabledReason,
+  dismissErrorMessage,
+  isDismissibleStatus,
+} from "./dismiss-actions";
 export { ReplayQueueControl } from "./replay-control";
 export type { ReplayQueueControlProps } from "./replay-control";
 export {

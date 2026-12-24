@@ -19,16 +19,21 @@ import {
   failureStatusLabel,
 } from "@/features/failures/list/status";
 import { DetailMetaItem } from "./detail-meta";
+import { FailureDismissControl } from "./dismiss-control";
 import { formatDuration } from "./format";
 import { FAILURES_BACK_PATH } from "./paths";
 import { approvalReviewLink } from "./review-actions";
 import type { FailureDetail } from "./types";
 
-/** Failure header: identity, status, metadata grid, and approvals action. */
+/** Failure header: identity, status, metadata grid, and failure actions. */
 export function FailureDetailHeader({
   detail,
+  preview,
+  onDismissed,
 }: {
   detail: FailureDetail;
+  preview: boolean;
+  onDismissed: (detail: FailureDetail) => void;
 }): React.ReactElement {
   const reviewLink = approvalReviewLink(detail);
 
@@ -124,7 +129,7 @@ export function FailureDetailHeader({
           </DetailMetaItem>
         </dl>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-4">
+        <div className="flex min-w-0 flex-wrap items-start gap-2 border-t border-border pt-4">
           {reviewLink.available ? (
             <Link
               href={reviewLink.href}
@@ -142,6 +147,12 @@ export function FailureDetailHeader({
               </span>
             </>
           )}
+          <FailureDismissControl
+            failureId={detail.id}
+            status={detail.status}
+            preview={preview}
+            onDismissed={onDismissed}
+          />
         </div>
       </CardPanel>
     </Card>

@@ -137,6 +137,10 @@ export function FailureDetailPage(): React.ReactElement {
     setReloadKey((value) => value + 1);
   }, []);
 
+  const handleDismissed = useCallback((detail: FailureDetail): void => {
+    setState({ status: "ready", detail });
+  }, []);
+
   if (state.status === "loading") return <FailureDetailLoadingState />;
   if (state.status === "not_found") return <FailureNotFoundState />;
   if (state.status === "error") {
@@ -147,7 +151,11 @@ export function FailureDetailPage(): React.ReactElement {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <FailureDetailHeader detail={state.detail} />
+      <FailureDetailHeader
+        detail={state.detail}
+        preview={preview}
+        onDismissed={handleDismissed}
+      />
       <TimelineCard nodes={state.detail.timeline} />
       <DiagnosisCard
         diagnosis={state.detail.diagnosis}
