@@ -541,7 +541,7 @@ describe("approval HTTP routes", () => {
     });
   });
 
-  it("rejects patches through both aliases with body forwarding and error mapping", async () => {
+  it("sends patches back through both reject aliases with body forwarding and error mapping", async () => {
     const { app, approvals, ownerHeaders, memberHeaders } = harness();
     for (const path of [
       `/api/patches/${PATCH_ID}/reject`,
@@ -559,12 +559,12 @@ describe("approval HTTP routes", () => {
     }
     expect(approvals.calls).toHaveLength(0);
 
-    approvals.rejectOutcome = {
-      status: "rejected",
+    approvals.sendBackOutcome = {
+      status: "sent_back",
       context: makeContext({
-        status: "rejected",
-        failureStatus: "rejected",
-        approvalStatus: "rejected",
+        status: "sent_back",
+        failureStatus: "diagnosed",
+        approvalStatus: "sent_back",
       }),
     };
     const ok = await app.request(`/api/patches/${PATCH_ID}/reject`, {
@@ -575,15 +575,15 @@ describe("approval HTTP routes", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({
       ok: true,
-      status: "rejected",
-      patch_status: "rejected",
-      failure_status: "rejected",
+      status: "sent_back",
+      patch_status: "sent_back",
+      failure_status: "diagnosed",
       patch_id: PATCH_ID,
       failure_id: FAILURE_ID,
-      message: "patch rejected",
+      message: "patch sent back for changes",
     });
     expect(approvals.calls[0]).toEqual({
-      method: "reject",
+      method: "sendBack",
       input: {
         tenantId: TENANT_A,
         patchId: PATCH_ID,
@@ -598,7 +598,7 @@ describe("approval HTTP routes", () => {
       headers: ownerHeaders,
     });
     expect(alias.status).toBe(200);
-    expect(approvals.calls[1]?.method).toBe("reject");
+    expect(approvals.calls[1]?.method).toBe("sendBack");
 
     const malformed = await app.request(`/api/patches/${PATCH_ID}/reject`, {
       method: "POST",
@@ -615,7 +615,7 @@ describe("approval HTTP routes", () => {
     expect(malformedId.status).toBe(404);
     expect(await malformedId.json()).toEqual({ error: "not_found" });
 
-    approvals.rejectOutcome = { status: "not_found" };
+    approvals.sendBackOutcome = { status: "not_found" };
     const missing = await app.request(
       "/api/patches/99999999-9999-4999-8999-999999999991/reject",
       { method: "POST", headers: ownerHeaders },
@@ -623,11 +623,11 @@ describe("approval HTTP routes", () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: "not_found" });
 
-    approvals.rejectOutcome = {
+    approvals.sendBackOutcome = {
       status: "conflict",
       code: "invalid_status",
       httpStatus: 409,
-      message: `patch ${PATCH_ID} cannot be rejected from status published`,
+      message: `patch ${PATCH_ID} cannot be sent back from status published`,
       patchId: PATCH_ID,
       failureId: FAILURE_ID,
       context: makeContext({ status: "published" }),

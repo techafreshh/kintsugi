@@ -131,7 +131,7 @@ export function canonicalActionStatus(action: ApprovalAction): string {
     case "dismiss":
       return "dismissed";
     case "reject":
-      return "rejected";
+      return "sent_back";
   }
 }
 
@@ -216,7 +216,7 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     dialogVariant: "destructive-outline",
     title: "Reject this patch?",
     description:
-      "Rejecting closes the patch as rejected without publishing it. Nothing is written to n8n.",
+      "Rejecting sends the patch back for changes and returns its failure to diagnosed so planning can produce a fresh patch. Nothing is written to n8n.",
   },
 };
 
