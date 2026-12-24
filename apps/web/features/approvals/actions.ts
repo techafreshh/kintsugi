@@ -11,7 +11,7 @@ export const APPROVALS_PATH = "/app/approvals";
 
 /** Adjacent disabled-state reason for every non-owner approval identity. */
 export const APPROVAL_OWNER_ONLY_REASON =
-  "Only workspace owners can approve, roll back, send back, dismiss, or reject patches.";
+  "Only workspace owners can approve, roll back, send back, or dismiss patches.";
 
 const PASSING_REPLAY_TOKENS = new Set(["passed", "pass", "success"]);
 
@@ -35,7 +35,6 @@ const AWAITING_ACTIONS: readonly ApprovalAction[] = [
   "approve",
   "send_back",
   "dismiss",
-  "reject",
 ];
 
 const ROLLBACK_ACTIONS: readonly ApprovalAction[] = ["rollback"];
@@ -130,8 +129,6 @@ export function canonicalActionStatus(action: ApprovalAction): string {
       return "sent_back";
     case "dismiss":
       return "dismissed";
-    case "reject":
-      return "sent_back";
   }
 }
 
@@ -206,17 +203,6 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     title: "Dismiss this patch?",
     description:
       "Dismissing removes the patch from the approvals queue so it is never published. Nothing is written to n8n.",
-  },
-  reject: {
-    action: "reject",
-    label: "Reject",
-    confirmLabel: "Confirm reject",
-    pendingLabel: "Rejecting…",
-    rowVariant: "destructive-outline",
-    dialogVariant: "destructive-outline",
-    title: "Reject this patch?",
-    description:
-      "Rejecting sends the patch back for changes and returns its failure to diagnosed so planning can produce a fresh patch. Nothing is written to n8n.",
   },
 };
 

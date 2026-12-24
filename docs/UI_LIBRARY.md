@@ -147,6 +147,10 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     status badge, passed/failed check badges, `N/N checks passed` mono count,
     and muted/destructive reason/error text); no new installs, registry
     components, or token changes.
+  - issue #520: reused the existing `card`, `badge`, `button`, `alert`, and
+    `dialog` primitives on `/app/approvals` to drop the duplicate Reject queue
+    action so each awaiting-decision row exposes one Send back control;
+    no new installs, registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

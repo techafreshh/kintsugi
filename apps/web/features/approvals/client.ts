@@ -3,6 +3,7 @@
  * No publish orchestration happens here: it only calls the issue #101 routes.
  */
 import {
+  APPROVAL_OWNER_ONLY_REASON,
   approvalActionPath,
   canonicalActionStatus,
 } from "@/features/approvals/actions";
@@ -36,7 +37,7 @@ const NETWORK_MESSAGE =
 function authErrorMessage(status: number): string | null {
   if (status === 401) return "Your session expired. Sign in again to continue.";
   if (status === 403) {
-    return "Only workspace owners can approve, reject, roll back, send back, or dismiss patches.";
+    return APPROVAL_OWNER_ONLY_REASON;
   }
   return null;
 }

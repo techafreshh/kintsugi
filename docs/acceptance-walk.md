@@ -90,13 +90,16 @@ Expected outcomes, all exit `0`:
      (covered by [test/approvals-api.test.ts](../test/approvals-api.test.ts)
      and [test/approvals.test.ts](../test/approvals.test.ts) plus
      [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts)).
-   - **Reject path:** pending approval rows expose a Reject button wired to
-     `POST /api/patches/:id/reject` (alias `/api/approvals/:id/reject`), the
-     PRD §10.2 "Send back" endpoint; it marks patch/approval `sent_back` and
-     returns active failures to `diagnosed` with an `approval_sent_back` audit
-     (covered by [test/approvals-api.test.ts](../test/approvals-api.test.ts),
+   - **Send-back path:** pending approval rows expose one Send back button
+     wired to `POST /api/patches/:id/send-back` (no duplicate Reject button);
+     the documented PRD §10.2 `POST /api/patches/:id/reject` route (alias
+     `/api/approvals/:id/reject`) remains the API alias for the same operation.
+     It marks patch/approval `sent_back` and returns active failures to
+     `diagnosed` with an `approval_sent_back` audit (covered by
+     [test/approvals-api.test.ts](../test/approvals-api.test.ts),
      [test/approvals.test.ts](../test/approvals.test.ts),
-     [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts), and
+     [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts),
+     [test/web-approvals.test.ts](../test/web-approvals.test.ts), and
      [test/approvals-live.test.ts](../test/approvals-live.test.ts)).
    - **Artifacts:** desktop and mobile screenshots for approvals and the
      verified failure detail are written under the gitignored
@@ -182,15 +185,15 @@ screenshots and bundle files remain under the gitignored
    `/login`, then follow the authenticated routes:
    `/app` (Overview), `/app/instances` (onboarding), `/app/failures` (list),
    `/app/failures/:id` (detail with diagnosis, diff, replay, traces),
-   `/app/approvals` (approve, reject/send-back, rollback, dismiss),
+   `/app/approvals` (approve, send back, rollback, dismiss),
    `/app/audit` (or `/audit`, hash-chained audit log), `/app/reports` (or `/reports`,
    weekly report), and `/settings`. The legacy v1 dashboard remains at `/dashboard` and
    `/dashboard/events/:id`.
 5. Use the same API endpoints as the automated path: `POST /api/auth/register`
    (alias `/api/auth/signup`), owner `POST /api/users`, `POST /api/instances`,
    `POST /hooks/:token`, `POST /api/patches/:id/replay`,
-   `POST /api/patches/:id/approve`, `POST /api/patches/:id/reject` (PRD §10.2
-   send-back; alias `/api/approvals/:id/reject` and `/api/patches/:id/send-back`),
+   `POST /api/patches/:id/approve`, `POST /api/patches/:id/send-back` (PRD §10.2
+   send-back; alias `POST /api/patches/:id/reject` and `/api/approvals/:id/reject`),
    `GET /api/patches/:id/verification`,
    `GET /api/failures/:id`, and `POST /api/patches/:id/rollback`. Public
    read-only demo endpoints are `GET /api/demo` and
@@ -221,7 +224,7 @@ in the external submission.
 | Sandbox verification and replay | Tests | [test/sandbox-harness.test.ts](../test/sandbox-harness.test.ts), [test/sandbox-verify.test.ts](../test/sandbox-verify.test.ts), [test/replay-framework.test.ts](../test/replay-framework.test.ts), [test/replay-http.test.ts](../test/replay-http.test.ts), [test/replay-mock-proxy.test.ts](../test/replay-mock-proxy.test.ts), [test/replay-runtime-contract.test.ts](../test/replay-runtime-contract.test.ts), [test/web-failure-detail-replay-control.test.ts](../test/web-failure-detail-replay-control.test.ts); `npm test` |
 | Customer-side runner and cassette proxy | Tests | [test/runner-server.test.ts](../test/runner-server.test.ts), [test/runner-local-security.test.ts](../test/runner-local-security.test.ts), [test/runner-mock-proxy.test.ts](../test/runner-mock-proxy.test.ts), [test/runner-workflow-transform.test.ts](../test/runner-workflow-transform.test.ts); `npm test` |
 | Deterministic tiers and escalate-only gates | Tests | [test/tier.test.ts](../test/tier.test.ts), [test/gates.test.ts](../test/gates.test.ts); `npm test` |
-| Approval, send-back/reject, publish, rollback, and post-publish verification | Tests + E2E | [test/approvals.test.ts](../test/approvals.test.ts), [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts), [test/approvals-api.test.ts](../test/approvals-api.test.ts), [test/approvals-live.test.ts](../test/approvals-live.test.ts), [test/verify-prod.test.ts](../test/verify-prod.test.ts), [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts); `npm run e2e` |
+| Approval, send-back (with `/reject` API alias), publish, rollback, and post-publish verification | Tests + E2E | [test/approvals.test.ts](../test/approvals.test.ts), [test/approvals-rollback.test.ts](../test/approvals-rollback.test.ts), [test/approvals-api.test.ts](../test/approvals-api.test.ts), [test/approvals-live.test.ts](../test/approvals-live.test.ts), [test/verify-prod.test.ts](../test/verify-prod.test.ts), [e2e/vertical-slice.spec.ts](../e2e/vertical-slice.spec.ts); `npm run e2e` |
 | Legacy dashboard with agent traces | Tests + URL | [test/dashboard.test.ts](../test/dashboard.test.ts), [test/llm-traced.test.ts](../test/llm-traced.test.ts); `/dashboard`, `/dashboard/events/:id` |
 | v2 failure, instance, and artifact APIs | Tests | [test/failures-api.test.ts](../test/failures-api.test.ts), [test/web-failure-detail-dismiss.test.ts](../test/web-failure-detail-dismiss.test.ts), [test/instances-api.test.ts](../test/instances-api.test.ts), [test/artifacts.test.ts](../test/artifacts.test.ts), [test/n8n-v2-client.test.ts](../test/n8n-v2-client.test.ts); `npm test` |
 | CLI `fix` / `seed-demo` and demo seeding | Tests + CLI | [test/cli-fix.test.ts](../test/cli-fix.test.ts), [test/seedDemo.test.ts](../test/seedDemo.test.ts), [test/demo-seed.test.ts](../test/demo-seed.test.ts); `./bin/kintsugi fix <event-id>`, `./bin/kintsugi seed-demo`, `npm run demo:seed` |

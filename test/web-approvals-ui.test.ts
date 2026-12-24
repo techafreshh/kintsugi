@@ -151,9 +151,15 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("Confirm send back");
     expect(actions).toContain("Confirm dismiss");
     expect(actions).toContain("Confirm rollback");
-    expect(actions).toContain("label: \"Reject\"");
-    expect(actions).toContain("Confirm reject");
+    expect(actions).toContain("label: \"Send back\"");
+    expect(actions).toContain("Send this patch back for changes?");
+    expect(actions).not.toContain("action: \"reject\"");
+    expect(actions).not.toContain("label: \"Reject\"");
+    expect(actions).not.toContain("Confirm reject");
+    expect(actions).not.toContain("Reject this patch?");
     expect(actions).toContain("Publish conflict");
+    const types = read(`${featureDir}/types.ts`);
+    expect(types).not.toContain('| "reject"');
   });
 
   it("wires mutations only through the issue #101 API endpoints", () => {
@@ -170,8 +176,18 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("rollback");
     expect(actions).toContain("dismiss");
     expect(actions).toContain("approve");
-    expect(actions).toContain("case \"reject\"");
+    expect(actions).not.toContain("case \"reject\"");
     expect(actions).toContain("return \"sent_back\"");
+    const awaitingList = actions.slice(
+      actions.indexOf("const AWAITING_ACTIONS"),
+      actions.indexOf("const ROLLBACK_ACTIONS"),
+    );
+    expect(awaitingList).toContain('"approve"');
+    expect(awaitingList).toContain('"send_back"');
+    expect(awaitingList).toContain('"dismiss"');
+    expect(awaitingList).not.toContain('"reject"');
+    expect(client).toContain("APPROVAL_OWNER_ONLY_REASON");
+    expect(client).not.toContain("approve, reject");
   });
 
   it("vendors coss dialog + scroll-area and records them in the UI ledger", () => {
@@ -250,7 +266,8 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("APPROVAL_OWNER_ONLY_REASON");
     expect(actions).toContain("approvalReplayPassed");
     expect(actions).toContain("approvalActionDisabledReason");
-    expect(actions).toContain("Only workspace owners can approve, roll back, send back, dismiss, or reject patches.");
+    expect(actions).toContain("Only workspace owners can approve, roll back, send back, or dismiss patches.");
+    expect(actions).not.toContain("dismiss, or reject");
     expect(actions).toContain("no replay has been recorded yet");
     expect(actions).toContain("the latest replay has not passed");
     const barrel = read(`${featureDir}/index.ts`);
@@ -271,6 +288,43 @@ describe("approvals route and UI contracts", () => {
     const block = api.slice(start, api.indexOf("]);", start) + 3);
     expect(block).not.toContain("sent_back");
     expect(block).toContain("awaiting_approval");
+    expect(api).toContain("/api/patches/:id/reject");
+    expect(api).toContain("/api/approvals/:id/reject");
+  });
+
+  it("exposes one send-back queue action and no duplicate reject action (issue #520)", () => {
+    const actions = read(`${featureDir}/actions.ts`);
+    const awaitingList = actions.slice(
+      actions.indexOf("const AWAITING_ACTIONS"),
+      actions.indexOf("const ROLLBACK_ACTIONS"),
+    );
+    expect(awaitingList).toContain('"approve"');
+    expect(awaitingList).toContain('"send_back"');
+    expect(awaitingList).toContain('"dismiss"');
+    expect(awaitingList).not.toContain('"reject"');
+    expect(actions).not.toContain('case "reject"');
+    expect(actions).not.toContain('action: "reject"');
+    expect(actions).not.toContain('label: "Reject"');
+    expect(actions).toContain('label: "Send back"');
+    expect(actions).toContain('confirmLabel: "Confirm send back"');
+    expect(actions).not.toMatch(/\/reject\b/);
+
+    const types = read(`${featureDir}/types.ts`);
+    expect(types).not.toMatch(/\|\s*"reject"/);
+    expect(types).toContain('| "send_back"');
+
+    const row = read(`${featureDir}/approval-row.tsx`);
+    expect(row).toContain("availableActionsForStatus(item.status)");
+    expect(row).not.toContain("Reject");
+
+    const policy = read("apps/web/features/settings/policy-card.tsx");
+    expect(policy).toContain("approve, send back, or dismiss");
+    expect(policy).not.toContain("dismiss, or reject");
+
+    const ledger = read("docs/UI_LIBRARY.md");
+    expect(ledger).toContain("issue #520");
+
+    const api = read("apps/server/src/api/approvals.ts");
     expect(api).toContain("/api/patches/:id/reject");
     expect(api).toContain("/api/approvals/:id/reject");
   });
