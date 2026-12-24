@@ -154,6 +154,7 @@ export interface FailureDetail {
   id: string;
   status: string;
   instanceId: string | null;
+  instanceLabel: string | null;
   workflowId: string | null;
   executionId: string | null;
   errorMessage: string | null;

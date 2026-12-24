@@ -31,6 +31,7 @@ export {
 } from "./paths";
 export type {
   FailureFilters,
+  FailureInstanceOption,
   FailureListItem,
   FetchFailuresResult,
 } from "./types";

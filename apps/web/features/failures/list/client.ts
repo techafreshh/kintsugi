@@ -56,6 +56,12 @@ function parseFailureListItem(value: unknown): FailureListItem | null {
     id: id.trim(),
     status,
     instanceId: firstString(record, ["instance_id", "instanceId"]),
+    instanceLabel: firstString(record, [
+      "instance_label",
+      "instanceLabel",
+      "instance_name",
+      "instanceName",
+    ]),
     workflowId: firstString(record, ["workflow_id", "workflowId"]),
     executionId: firstString(record, ["execution_id", "executionId"]),
     errorMessage: firstString(record, ["error_message", "errorMessage"]),

@@ -269,6 +269,7 @@ describe("failures list recurrence flags", () => {
       id: "44444444-4444-4444-8444-444444444442",
       status: "verified",
       instanceId: null,
+      instanceLabel: null,
       workflowId: null,
       executionId: null,
       errorMessage: null,

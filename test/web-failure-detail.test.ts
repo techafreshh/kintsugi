@@ -68,6 +68,7 @@ function detailPayload(
     id: FAILURE_ID,
     tenant_id: "11111111-1111-4111-8111-111111111111",
     instance_id: "inst-1",
+    instance_label: "Walk n8n Cloud",
     workflow_id: "wf-1",
     execution_id: "exec-1",
     status: "awaiting_approval",
@@ -209,6 +210,7 @@ describe("parseFailureDetail", () => {
     expect(detail.id).toBe(FAILURE_ID);
     expect(detail.status).toBe("awaiting_approval");
     expect(detail.instanceId).toBe("inst-1");
+    expect(detail.instanceLabel).toBe("Walk n8n Cloud");
     expect(detail.workflowId).toBe("wf-1");
     expect(detail.executionId).toBe("exec-1");
     expect(detail.errorMessage).toBe(
@@ -342,6 +344,7 @@ describe("parseFailureDetail", () => {
         id: " f2 ",
         status: "verified",
         instanceId: "inst-2",
+        instanceLabel: "Walk Fake n8n",
         workflowId: "wf-2",
         executionId: "exec-2",
         errorMessage: "boom",
@@ -403,6 +406,7 @@ describe("parseFailureDetail", () => {
 
     expect(detail.id).toBe("f2");
     expect(detail.instanceId).toBe("inst-2");
+    expect(detail.instanceLabel).toBe("Walk Fake n8n");
     expect(detail.workflowId).toBe("wf-2");
     expect(detail.executionId).toBe("exec-2");
     expect(detail.refusalReason).toBe("credentials");

@@ -103,12 +103,17 @@ function FailuresListScreen(): React.ReactElement {
     [allFailures],
   );
   const instanceOptions = useMemo(() => {
-    const ids = collectInstanceOptions(allFailures);
+    const options = collectInstanceOptions(allFailures);
     const current = filters.instanceId.trim();
-    if (current !== "" && !ids.includes(current)) {
-      return [current, ...ids].sort((left, right) => left.localeCompare(right));
+    if (current !== "" && !options.some((option) => option.id === current)) {
+      return [{ id: current, label: current }, ...options].sort(
+        (left, right) => {
+          const byLabel = left.label.localeCompare(right.label);
+          return byLabel !== 0 ? byLabel : left.id.localeCompare(right.id);
+        },
+      );
     }
-    return ids;
+    return options;
   }, [allFailures, filters.instanceId]);
   const visibleFailures = useMemo(
     () => filterFailures(allFailures, filters),

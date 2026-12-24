@@ -18,3 +18,14 @@ export function formatTimestamp(value: string | null): string {
 export function emptyValue(value: string | null): string {
   return value === null || value.trim() === "" ? "—" : value;
 }
+
+/** Displays an instance label, falling back to its id and then an em dash. */
+export function instanceDisplayLabel(
+  label: string | null | undefined,
+  instanceId: string | null | undefined,
+): string {
+  const trimmedLabel = label?.trim() ?? "";
+  if (trimmedLabel !== "") return trimmedLabel;
+  const trimmedId = instanceId?.trim() ?? "";
+  return trimmedId !== "" ? trimmedId : "—";
+}

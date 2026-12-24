@@ -103,7 +103,10 @@ export function OverviewPage(): React.ReactElement {
         <>
           <OverviewCounters counters={state.overview.counters} />
           {isEmptyWorkspace(state.overview) ? <OverviewEmptyState /> : null}
-          <OverviewInbox failures={state.overview.inbox} />
+          <OverviewInbox
+            failures={state.overview.inbox}
+            instances={state.overview.instances}
+          />
           <OverviewTopWorkflows workflows={state.overview.topWorkflows} />
           <OverviewRecentFeed
             failures={state.overview.recent}
