@@ -46,6 +46,7 @@ export interface FailureView {
   id: string;
   tenant_id: string;
   instance_id: string | null;
+  instance_label: string | null;
   workflow_id: string | null;
   execution_id: string | null;
   status: string;
@@ -167,6 +168,7 @@ export function serializeFailure(
     id: record.id,
     tenant_id: record.tenantId,
     instance_id: record.instanceId,
+    instance_label: record.instanceLabel ?? null,
     workflow_id: record.workflowId,
     execution_id: record.executionId,
     status: record.status,
