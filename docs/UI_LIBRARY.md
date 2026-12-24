@@ -128,6 +128,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     `POST /api/failures/:id/dismiss` with pending/inline feedback states and
     adjacent muted disabled reasons; no new installs, registry components, or
     token changes.
+  - issue #503: reused the existing `badge` and `Link` presentation on
+    `/instances` and `/app/instances` to render the Last event status and
+    failure link accessible name through the shared PRD §7.8 failure-status
+    vocabulary (`patch_ready` instead of legacy `patched`); no new installs,
+    registry components, or token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.

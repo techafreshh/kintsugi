@@ -4,7 +4,10 @@
  */
 import { isLegacyPlaceholderScopes } from "@kintsugi/shared";
 import { formatTimestamp } from "@/features/failures/format";
-import { statusBadgeVariant } from "@/features/failures/list/status";
+import {
+  failureStatusBadgeVariant,
+  failureStatusLabel,
+} from "@/features/failures/list/status";
 import type { InstanceItem, InstanceLastEvent } from "./types.js";
 
 export type InstanceBadgeVariant =
@@ -68,7 +71,7 @@ export function lastEventStatusLabel(
   event: InstanceLastEvent | null,
 ): string {
   if (event === null) return "—";
-  return canonical(event.status) ?? "unknown";
+  return failureStatusLabel(event.status);
 }
 
 export function lastEventTimestampLabel(
@@ -80,7 +83,7 @@ export function lastEventTimestampLabel(
 export function lastEventBadgeVariant(
   event: InstanceLastEvent | null,
 ): InstanceBadgeVariant {
-  return event === null ? "outline" : statusBadgeVariant(event.status);
+  return event === null ? "outline" : failureStatusBadgeVariant(event.status);
 }
 
 /** Label for the instance type row; null deployment maps to `unknown`. */
