@@ -123,6 +123,11 @@ React 19 + Tailwind CSS v4, styled primitives from the shadcn family.
     and disable every approval mutation for non-owner roles, with
     adjacent muted disabled-state reasons rendered in the existing action bar;
     no new installs, registry components, or token changes.
+  - issue #501: reused the existing `button`, `alert`, `card`, and `badge`
+    primitives for the failure detail `Dismiss` control wired to
+    `POST /api/failures/:id/dismiss` with pending/inline feedback states and
+    adjacent muted disabled reasons; no new installs, registry components, or
+    token changes.
 - Runtime deps added for these primitives: `@base-ui/react@^1.9.0`,
   `class-variance-authority@^0.7.1`, `clsx@^2.1.1`, `tailwind-merge@^3.7.3`,
   `lucide-react@^1.93.0` in `apps/web/package.json`.
