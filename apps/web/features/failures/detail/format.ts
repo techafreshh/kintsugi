@@ -3,7 +3,10 @@ import {
   statusBadgeVariant,
   type StatusBadgeVariant,
 } from "@/features/failures/list/status";
-import type { FailureDetailPatchOp } from "./types.js";
+import type {
+  FailureDetailPatchOp,
+  FailureDetailPatchValidation,
+} from "./types.js";
 
 /** Risk token shown next to the semantic badge; blank degrades to `unknown`. */
 export function riskLabel(riskLevel: string | null): string {
@@ -136,4 +139,36 @@ export function formatPatchOpDetail(op: FailureDetailPatchOp): string {
     default:
       return op.value === undefined ? "—" : formatJsonValue(op.value);
   }
+}
+
+const VALIDATION_CHECK_LABELS: Record<string, string> = {
+  allowlisted_ops: "Allowlisted ops",
+  affected_node_scope: "Affected-node scope",
+  path_resolution: "Path resolution",
+  exact_diff: "Exact diff",
+};
+
+export function validationStatusLabel(valid: boolean): string {
+  return valid ? "Valid" : "Invalid";
+}
+
+export function validationBadgeVariant(valid: boolean): StatusBadgeVariant {
+  return valid ? "success" : "error";
+}
+
+export function validationCheckLabel(name: string): string {
+  const key = name.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const known = VALIDATION_CHECK_LABELS[key];
+  if (known !== undefined) return known;
+  const text = name.trim().replace(/_/g, " ");
+  return text === "" ? "Check" : text;
+}
+
+/** Tabular check-pass summary, e.g. `4/4 checks passed`. */
+export function validationChecksSummary(
+  validation: FailureDetailPatchValidation,
+): string {
+  const total = validation.checks.length;
+  const passed = validation.checks.filter((check) => check.passed).length;
+  return `${passed}/${total} checks passed`;
 }

@@ -793,11 +793,12 @@ describe("approval HTTP routes", () => {
     expect((entry.patch as Record<string, unknown>).diagnosis_id).toBe(
       "diagnosis-1",
     );
+    expect(entry.validation).toMatchObject({ valid: true, status: "valid" });
     const detail = await app.request(`/api/patches/${PATCH_ID}`, {
       headers: ownerHeaders,
     });
     expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject(expected);
+    expect(await detail.json()).toMatchObject({ ...expected, valid: true, validation: { valid: true }, validation_result: { valid: true } });
   });
 
   it("lists the approval queue and resolves patch/approval detail with tenant isolation", async () => {

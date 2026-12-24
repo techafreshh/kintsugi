@@ -116,3 +116,15 @@ export {
   type StoredPatchRecord,
   type ValidateExactDiffOptions,
 } from "./patch-plan.js";
+export {
+  PATCH_VALIDATION_CHECKS,
+  buildPatchValidationFailure,
+  buildPatchValidationResult,
+  normalizePatchValidationResult,
+  resolvePatchValidationResult,
+  type PatchValidationCheck,
+  type PatchValidationCheckName,
+  type PatchValidationFailureInput,
+  type PatchValidationPlanInput,
+  type PatchValidationRecord,
+} from "./patch-validation-result.js";

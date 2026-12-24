@@ -1041,7 +1041,24 @@ describe("patch planning routes", () => {
     });
     expect((body.patch as Record<string, unknown>).status).toBe("patch_ready");
     expect((body.patch as Record<string, unknown>).risk_level).toBe(body.risk_level);
-    expect(body.patches).toEqual([expect.objectContaining({ status: "patch_ready" })]);
+    expect(body.validation).toMatchObject({
+      valid: true,
+      ok: true,
+      passed: true,
+      status: "valid",
+      result: "valid",
+    });
+    expect(body.validation_result).toEqual(body.validation);
+    expect((body.patch as Record<string, unknown>).validation).toEqual(body.validation);
+    expect((body.patch as Record<string, unknown>).validation_result).toEqual(body.validation);
+    expect((body.result as Record<string, unknown>).validation).toEqual(body.validation);
+    expect(body.patches).toEqual([
+      expect.objectContaining({
+        status: "patch_ready",
+        validation: body.validation,
+        validation_result: body.validation,
+      }),
+    ]);
     const changed = (body.diff as { changed: Array<Record<string, unknown>> }).changed;
     expect(changed.map((entry) => entry.name)).toEqual(["Map", "Map", "Map"]);
     expect(changed.every((entry) => String(entry.leafPath).startsWith("nodes.Map."))).toBe(true);
@@ -1054,6 +1071,8 @@ describe("patch planning routes", () => {
       expect.objectContaining({
         status: "patch_ready",
         risk_level: body.risk_level,
+        validation: expect.objectContaining({ valid: true, status: "valid" }),
+        validation_result: expect.objectContaining({ valid: true, status: "valid" }),
       }),
     ]);
   });
@@ -1094,6 +1113,15 @@ describe("patch planning routes", () => {
       patches: [],
     });
     expect((body.result as Record<string, unknown>).valid).toBe(false);
+    expect(body.validation).toMatchObject({
+      valid: false,
+      status: "invalid",
+      reason: "unknown_path",
+    });
+    expect(body.validation_result).toEqual(body.validation);
+    expect(
+      (body.validation as Record<string, unknown>).failed_checks,
+    ).toEqual(["path_resolution"]);
   });
 
   it("refuses a webhook-trigger failure with trigger_node and keeps failure status unchanged", async () => {
@@ -1116,7 +1144,13 @@ describe("patch planning routes", () => {
       risk_level: "high",
       patch: null,
       patches: [],
+      validation: expect.objectContaining({
+        valid: false,
+        status: "invalid",
+        reason: "trigger_node",
+      }),
     });
+    expect(body.validation_result).toEqual(body.validation);
     expect(store.patches).toHaveLength(0);
     expect(store.audits).toEqual([
       expect.objectContaining({ action: "patch_refused" }),
