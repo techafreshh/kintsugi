@@ -1,0 +1,21 @@
+# Production override for the techa.pro VPS (shared Caddy gateway). The base
+# docker-compose.yml stays local-friendly: this resets every published host
+# port and attaches only the static web host to the external `web_gateway`
+# network under the stable `kintsugi` alias. api, worker, and db stay on the
+# project-private network; Caddy reaches the app at kintsugi:3000.
+services:
+  db:
+    ports: !override []
+  api:
+    ports: !override []
+  web:
+    container_name: kintsugi-web
+    ports: !override []
+    networks:
+      default: {}
+      web_gateway:
+        aliases: ["kintsugi"]
+
+networks:
+  web_gateway:
+    external: true
