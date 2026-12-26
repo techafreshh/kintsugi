@@ -23,8 +23,11 @@ import {
   approvalOpCountLabel,
   approvalReplaySummary,
   approvalTargetLabels,
+  normalizePatchStatusKey,
   opSummaryLabel,
   outcomeBadgeVariant,
+  patchStatusBadgeVariant,
+  patchStatusLabel,
   riskBadgeVariant,
   statusBadgeVariant,
 } from "../apps/web/features/approvals/format.js";
@@ -307,12 +310,9 @@ describe("approval status and action rules", () => {
 
   it("maps statuses to available actions", () => {
     for (const status of ["patch_ready", "awaiting_approval", "approved", "patched"]) {
-      expect(availableActionsForStatus(status)).toEqual([
-        "approve",
-        "send_back",
-        "dismiss",
-        "reject",
-      ]);
+      const actions = availableActionsForStatus(status);
+      expect(actions).toEqual(["approve", "send_back", "dismiss"]);
+      expect(actions).not.toContain("reject");
     }
     expect(availableActionsForStatus("published")).toEqual(["rollback"]);
     expect(availableActionsForStatus("verified")).toEqual(["rollback"]);
@@ -393,7 +393,7 @@ describe("approval status and action rules", () => {
       replayOutcome: "failed",
       replayStatus: "failed",
     });
-    for (const action of ["rollback", "send_back", "dismiss", "reject"] as const) {
+    for (const action of ["rollback", "send_back", "dismiss"] as const) {
       expect(
         approvalActionDisabledReason(missingReplay, action, "owner"),
       ).toBeNull();
@@ -411,7 +411,6 @@ describe("approval status and action rules", () => {
         "rollback",
         "send_back",
         "dismiss",
-        "reject",
       ] as const) {
         expect(approvalActionDisabledReason(passed, action, role), action).toBe(
           APPROVAL_OWNER_ONLY_REASON,
@@ -425,7 +424,6 @@ describe("approval status and action rules", () => {
     expect(canonicalActionStatus("rollback")).toBe("rolled_back");
     expect(canonicalActionStatus("send_back")).toBe("sent_back");
     expect(canonicalActionStatus("dismiss")).toBe("dismissed");
-    expect(canonicalActionStatus("reject")).toBe("rejected");
     expect(APPROVALS_PATH).toBe("/app/approvals");
     expect(approvalActionPath("approve", "patch/1 2")).toBe(
       "/api/patches/patch%2F1%202/approve",
@@ -439,9 +437,14 @@ describe("approval status and action rules", () => {
     expect(approvalActionPath("dismiss", "p1")).toBe(
       "/api/patches/p1/dismiss",
     );
-    expect(approvalActionPath("reject", "p1")).toBe(
-      "/api/patches/p1/reject",
-    );
+    for (const action of [
+      "approve",
+      "rollback",
+      "send_back",
+      "dismiss",
+    ] as const) {
+      expect(approvalActionPath(action, "p1")).not.toMatch(/\/reject$/);
+    }
   });
 
   it("provides distinct row and confirmation copy for every action", () => {
@@ -470,19 +473,11 @@ describe("approval status and action rules", () => {
       pendingLabel: "Rolling back…",
       rowVariant: "destructive-outline",
     });
-    expect(approvalActionCopy("reject")).toMatchObject({
-      label: "Reject",
-      confirmLabel: "Confirm reject",
-      pendingLabel: "Rejecting…",
-      rowVariant: "destructive-outline",
-      dialogVariant: "destructive-outline",
-    });
     for (const action of [
       "approve",
       "rollback",
       "send_back",
       "dismiss",
-      "reject",
     ] as const) {
       const copy = approvalActionCopy(action);
       expect(copy.label).not.toBe(copy.confirmLabel);
@@ -605,12 +600,6 @@ describe("approval queue reducers", () => {
     expect(
       applyApprovalSuccess(rows, "one", "send_back", {
         item: null,
-        status: "rejected",
-      }).map((row) => row.id),
-    ).toEqual(["two"]);
-    expect(
-      applyApprovalSuccess(rows, "one", "reject", {
-        item: item({ id: "one", status: "rejected" }),
         status: "rejected",
       }).map((row) => row.id),
     ).toEqual(["two"]);
@@ -739,6 +728,51 @@ describe("approval presentation helpers", () => {
     expect(statusBadgeVariant("published")).toBe("success");
     expect(statusBadgeVariant("rolled_back")).toBe("secondary");
   });
+
+  it("normalizes patch lifecycle status labels and semantic variants", () => {
+    const aliasCases: Array<[string, string, string]> = [
+      ["patched", "patch_ready", "warning"],
+      ["patching", "patch_ready", "warning"],
+      ["patchReady", "patch_ready", "warning"],
+      ["flagged", "awaiting_approval", "warning"],
+      ["Awaiting-Approval", "awaiting_approval", "warning"],
+      ["promoted", "published", "success"],
+      ["reverted", "rolled_back", "secondary"],
+      ["rolledback", "rolled_back", "secondary"],
+      ["sentBack", "sent_back", "secondary"],
+    ];
+    for (const [raw, label, variant] of aliasCases) {
+      expect(patchStatusLabel(raw), raw).toBe(label);
+      expect(patchStatusBadgeVariant(raw), raw).toBe(variant);
+    }
+    const canonicalCases: Array<[string, string]> = [
+      ["patch_ready", "warning"],
+      ["awaiting_approval", "warning"],
+      ["approved", "info"],
+      ["publishing", "info"],
+      ["published", "success"],
+      ["verified", "success"],
+      ["rolled_back", "secondary"],
+      ["sent_back", "secondary"],
+      ["dismissed", "secondary"],
+      ["rejected", "secondary"],
+    ];
+    for (const [token, variant] of canonicalCases) {
+      expect(normalizePatchStatusKey(token), token).toBe(token);
+      expect(patchStatusLabel(token), token).toBe(token);
+      expect(patchStatusBadgeVariant(token), token).toBe(variant);
+    }
+    // Patch lifecycle statuses stay distinct from PRD failure pills.
+    expect(patchStatusLabel("rejected")).toBe("rejected");
+    expect(patchStatusLabel("rejected")).not.toBe("dismissed");
+
+    expect(normalizePatchStatusKey("  ")).toBe("");
+    expect(patchStatusLabel("  ")).toBe("unknown");
+    expect(patchStatusBadgeVariant("  ")).toBe("outline");
+    expect(normalizePatchStatusKey("Custom-State")).toBe("custom_state");
+    expect(patchStatusLabel("Custom-State")).toBe("custom_state");
+    expect(patchStatusBadgeVariant("Custom-State")).toBe("outline");
+  });
 });
 
 describe("approvals transport client", () => {
@@ -835,9 +869,7 @@ describe("approvals transport client", () => {
           ? "rolled_back"
           : action === "send-back"
             ? "sent_back"
-            : action === "reject"
-              ? "rejected"
-              : "dismissed";
+            : "dismissed";
       return jsonResponse(
         serverItem({
           status,
@@ -858,15 +890,16 @@ describe("approvals transport client", () => {
     await performApprovalAction("patch-1", "rollback", fetchFn);
     await performApprovalAction("patch-1", "send_back", fetchFn);
     await performApprovalAction("patch-1", "dismiss", fetchFn);
-    await performApprovalAction("patch-1", "reject", fetchFn);
 
     expect(calls.map((call) => call.url)).toEqual([
       "/api/patches/patch%2F1/approve",
       "/api/patches/patch-1/rollback",
       "/api/patches/patch-1/send-back",
       "/api/patches/patch-1/dismiss",
-      "/api/patches/patch-1/reject",
     ]);
+    expect(calls.map((call) => call.url)).not.toContain(
+      "/api/patches/patch-1/reject",
+    );
     for (const call of calls) {
       expect(call.init).toMatchObject({
         method: "POST",
@@ -900,10 +933,6 @@ describe("approvals transport client", () => {
     const sentBack = await performApprovalAction("p1", "send_back", sentBackBody);
     expect(sentBack.ok).toBe(true);
     if (sentBack.ok) expect(sentBack.status).toBe("sent_back");
-    const rejectedBody = (async (): Promise<Response> =>
-      jsonResponse({ ok: true })) as typeof fetch;
-    const rejected = await performApprovalAction("p1", "reject", rejectedBody);
-    expect(rejected).toEqual({ ok: true, item: null, status: "rejected" });
   });
 
   it("shows the exact API message on 409 conflicts", async () => {

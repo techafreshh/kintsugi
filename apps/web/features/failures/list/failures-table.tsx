@@ -9,7 +9,11 @@ import {
   Panel,
   badgeVariant,
 } from "@/components/techa/reui/kit";
-import { emptyValue, formatTimestamp } from "../format";
+import {
+  emptyValue,
+  formatTimestamp,
+  instanceDisplayLabel,
+} from "../format";
 import { failureDetailPath } from "./paths";
 import { failureStatusBadgeVariant, failureStatusLabel } from "./status";
 import type { FailureListItem } from "./types";
@@ -95,10 +99,10 @@ export function FailuresTable({
         </span>,
         <span
           key="instance"
-          className="text-muted-foreground block max-w-[10rem] truncate font-mono text-xs"
-          title={emptyValue(failure.instanceId)}
+          className="text-muted-foreground block max-w-[10rem] truncate text-xs"
+          title={failure.instanceId ?? undefined}
         >
-          {emptyValue(failure.instanceId)}
+          {instanceDisplayLabel(failure.instanceLabel, failure.instanceId)}
         </span>,
         <time
           key="created"

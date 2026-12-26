@@ -13,6 +13,7 @@ import type {
   LlmTrace,
   RollbackProposal,
 } from "../failures/index.js";
+import { resolvePatchValidationResult } from "../pipeline/patch-validation-result.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
 import { serializeReplay } from "./replay-view.js";
 
@@ -46,6 +47,7 @@ export interface FailureView {
   id: string;
   tenant_id: string;
   instance_id: string | null;
+  instance_label: string | null;
   workflow_id: string | null;
   execution_id: string | null;
   status: string;
@@ -167,6 +169,7 @@ export function serializeFailure(
     id: record.id,
     tenant_id: record.tenantId,
     instance_id: record.instanceId,
+    instance_label: record.instanceLabel ?? null,
     workflow_id: record.workflowId,
     execution_id: record.executionId,
     status: record.status,
@@ -271,6 +274,7 @@ export function serializePatch(
   const risk =
     patch.riskLevel ??
     (typeof rich.risk_level === "string" ? rich.risk_level : null);
+  const validation = resolvePatchValidationResult(rich);
   return {
     id: patch.id,
     tenant_id: patch.tenantId,
@@ -279,6 +283,8 @@ export function serializePatch(
     status: patch.status,
     risk_level: risk,
     risk,
+    validation,
+    validation_result: validation,
     patch: patch.patch,
     ops: rich.ops ?? null,
     diff: rich.diff ?? null,

@@ -119,13 +119,17 @@ const TERMINAL_PATCH_STATUSES: ReadonlySet<string> = new Set([
   "rejected",
   "dismissed",
   "rolled_back",
+  "sent_back",
 ]);
 
 function normalizePatchStatus(status: string): string {
   return status.trim().toLowerCase().replace(/[-\s]+/g, "_");
 }
 
-/** Terminal patches cannot be rolled back, so they are never rollback targets. */
+/**
+ * Terminal patches (including never-published `sent_back` patches) cannot be
+ * rolled back, so they are never rollback targets.
+ */
 export function isTerminalPatchStatus(status: string): boolean {
   return TERMINAL_PATCH_STATUSES.has(normalizePatchStatus(status));
 }

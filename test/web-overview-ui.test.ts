@@ -541,6 +541,7 @@ describe("overview UI static contracts", () => {
     expect(page).toContain("<InstanceSwitcher");
     expect(page).toContain("<OverviewCounters");
     expect(page).toContain("<OverviewInbox");
+    expect(page).toContain("instances={state.overview.instances}");
     expect(page).toContain("<OverviewTopWorkflows");
     expect(page).toContain("<OverviewRecentFeed");
     expect(page).toContain("<OverviewLoadingState");
@@ -600,6 +601,8 @@ describe("overview UI static contracts", () => {
     expect(inbox).toContain("Open failures");
     expect(inbox).toContain("failureStatusBadgeVariant");
     expect(inbox).toContain("failureStatusLabel");
+    expect(inbox).toContain("instanceLabelById");
+    expect(inbox).toContain("instances");
     expect(inbox).toContain("min-w-0");
 
     const workflows = read(`${featureDir}/overview-top-workflows.tsx`);

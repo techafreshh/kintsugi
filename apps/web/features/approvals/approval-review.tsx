@@ -5,6 +5,7 @@ import {
 } from "@/components/techa/reui/kit";
 import { DiagnosisCard } from "@/features/failures/detail/diagnosis-card";
 import { PatchDiffBody } from "@/features/failures/detail/patch-diff";
+import { PatchValidationResult } from "@/features/failures/detail/patch-validation";
 import { ReplayCard } from "@/features/failures/detail/replay-card";
 import { approvalDiffCountLabel } from "./format";
 import type { ApprovalQueueItem } from "./types";
@@ -35,6 +36,7 @@ export function ApprovalReview({
       >
         <PatchDiffBody diff={item.diff} ops={item.ops} />
       </Panel>
+      <PatchValidationResult validation={item.validation} />
       <ReplayCard replays={item.replay === null ? [] : [item.replay]} />
     </div>
   );

@@ -20,6 +20,7 @@ import {
 import { parseDiagnosis } from "@/features/failures/detail/parse-diagnosis";
 import { parseDiff, parsePatchOp } from "@/features/failures/detail/parse-patch";
 import { parseReplay } from "@/features/failures/detail/parse-replay";
+import { parsePatchValidation } from "@/features/failures/detail/parse-validation";
 import type {
   FailureDetailDiagnosis,
   FailureDetailReplay,
@@ -166,6 +167,7 @@ export function parseApprovalItem(value: unknown): ApprovalQueueItem | null {
 
   const diff = parseDiffFrom(records);
   const ops = parseOpsFrom(records);
+  const validation = parsePatchValidation(records);
   const changedNodes = parseNodeNames(
     firstRaw(value, ["changed_nodes", "changedNodes"]) ??
       firstRaw(patch, ["changed_nodes", "changedNodes"]) ??
@@ -188,6 +190,7 @@ export function parseApprovalItem(value: unknown): ApprovalQueueItem | null {
     rolledBackAt: stringFrom(records, ["rolled_back_at", "rolledBackAt"]),
     diff,
     ops,
+    validation,
     changedNodes,
     replayOutcome,
     replayStatus,

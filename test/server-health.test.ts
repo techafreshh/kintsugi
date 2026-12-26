@@ -32,10 +32,13 @@ describe("GET /healthz", () => {
 
 describe("unknown routes", () => {
   it("return JSON 404", async () => {
-    const res = await createApp().request("/nope");
-    expect(res.status).toBe(404);
-    expect(res.headers.get("content-type")).toContain("application/json");
-    expect(await res.json()).toEqual({ error: "not_found" });
+    const app = createApp();
+    for (const path of ["/nope", "/api/not-a-real-route"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("content-type"), path).toContain("application/json");
+      expect(await res.json(), path).toEqual({ error: "not_found" });
+    }
   });
 });
 

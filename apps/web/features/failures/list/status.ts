@@ -1,8 +1,9 @@
 /**
  * Failure status presentation rules for the list screen. Filter pills use the
- * shared PRD §7.8 vocabulary; generic status helpers stay raw for patch,
- * replay, timeline, and approval tokens while failure-specific helpers map
- * legacy persisted statuses onto PRD labels and DESIGN.md badge variants.
+ * shared PRD §7.8 vocabulary; generic status helpers stay raw for replay and
+ * timeline tokens while failure-specific helpers map legacy persisted statuses
+ * onto PRD labels and DESIGN.md badge variants. Patch lifecycle presentation is
+ * owned by `features/failures/patch-status.ts` (issue #511).
  */
 import {
   FAILURE_STATUS_PILLS,

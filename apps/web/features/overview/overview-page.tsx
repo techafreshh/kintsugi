@@ -100,7 +100,10 @@ export function OverviewPage(): React.ReactElement {
           {isEmptyWorkspace(state.overview) ? <OverviewEmptyState /> : null}
           <div className="grid min-w-0 gap-4 xl:grid-cols-12">
             <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
-              <OverviewInbox failures={state.overview.inbox} />
+              <OverviewInbox
+                failures={state.overview.inbox}
+                instances={state.overview.instances}
+              />
               <OverviewRecentFeed
                 failures={state.overview.recent}
                 instances={state.overview.instances}

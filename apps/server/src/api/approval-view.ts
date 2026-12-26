@@ -5,6 +5,7 @@
  * by all approval routes.
  */
 import type { ApprovalPatchContext } from "../approvals/index.js";
+import { resolvePatchValidationResult } from "../pipeline/patch-validation-result.js";
 import { serializeDiagnosis, serializePatch } from "./failures.js";
 import { serializeReplay } from "./replay-view.js";
 
@@ -42,6 +43,7 @@ export function serializeApprovalContext(
     createdAt: context.createdAt,
     updatedAt: context.updatedAt,
   });
+  const validation = resolvePatchValidationResult(context.patch);
   const diagnosis =
     context.diagnosis === null
       ? null
@@ -78,6 +80,9 @@ export function serializeApprovalContext(
     decided_at: context.decidedAt,
     risk_level: context.riskLevel,
     risk: context.riskLevel,
+    valid: validation.valid,
+    validation,
+    validation_result: validation,
     diagnosis,
     evidence: diagnosisEvidence,
     patch: serializedPatch,

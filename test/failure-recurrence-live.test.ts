@@ -1153,64 +1153,8 @@ describeLive("failure recurrence against live Postgres", () => {
     expect(await auditService().verify(tenantA)).toEqual({ valid: true });
   });
 
-  it("refreshes the stored rollback proposal across send-back, dismiss, and failure transitions", async () => {
-    const SEND_PRIOR = "44444444-4444-4444-8444-4444444444d1";
-    const SEND_LATER = "44444444-4444-4444-8444-4444444444d2";
-    const SEND_WORKFLOW = "wf-status-snapshot-send-back";
-    const { patchId: sendPatchId } = await seedLinkedRecurrence(
-      SEND_PRIOR,
-      SEND_LATER,
-      SEND_WORKFLOW,
-      "2026-05-03T18:00:00.000Z",
-    );
-    const sendBefore = await readStoredProposal(tenantA, SEND_LATER);
-    expect(sendBefore.proposal).toMatchObject({
-      prior_failure_status: "patched",
-      prior_patch_status: "patch_ready",
-    });
-    await expectSingleRecurrenceAudits(tenantA, SEND_LATER);
-
+  it("refreshes the stored rollback proposal across dismiss and failure transitions", async () => {
     const approvals = createApprovalRepository(applicationPool!);
-    const sentBack = await approvals.markSentBack({
-      tenantId: tenantA,
-      patchId: sendPatchId,
-      actor: "owner-1",
-      message: "needs tests",
-    });
-    expect(sentBack.status).toBe("ok");
-    const sendAfter = await readStoredProposal(tenantA, SEND_LATER);
-    expect(sendAfter.proposal).toMatchObject({
-      prior_failure_status: "diagnosed",
-      prior_patch_status: "sent_back",
-      proposed_at: sendBefore.proposal?.proposed_at,
-      created_at: sendBefore.proposal?.created_at,
-    });
-    expect(sendAfter.proposedAt).toBe(sendBefore.proposedAt);
-    await expectSingleRecurrenceAudits(tenantA, SEND_LATER);
-    expect(await serializedDetail(tenantA, SEND_LATER)).toMatchObject({
-      prior_failure: {
-        id: SEND_PRIOR,
-        status: "diagnosed",
-        patch_id: sendPatchId,
-        patch_status: "sent_back",
-      },
-      rollback_proposal: {
-        prior_failure_status: "diagnosed",
-        prior_patch_status: "sent_back",
-      },
-      recurrence: {
-        prior_failure: {
-          id: SEND_PRIOR,
-          status: "diagnosed",
-          patch_status: "sent_back",
-        },
-        rollback_proposal: {
-          prior_failure_status: "diagnosed",
-          prior_patch_status: "sent_back",
-        },
-      },
-    });
-
     const DISMISS_PRIOR = "44444444-4444-4444-8444-4444444444e1";
     const DISMISS_LATER = "44444444-4444-4444-8444-4444444444e2";
     const DISMISS_WORKFLOW = "wf-status-snapshot-dismiss";

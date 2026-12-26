@@ -89,6 +89,29 @@ under `apps/web/components/techa/reui/`.
   `table`), issue #413 recurrence, issue #428 approvals deep-link selected-row selection,
   issue #351 and the ReUI migration (2026-12-26).
 
+
+- Feature UI notes carried into ReUI:
+  - issue #501: reused `Button`, `Callout`, `Card`, and `Badge` ReUI primitives
+    for the failure detail `Dismiss` control wired to
+    `POST /api/failures/:id/dismiss` with pending/inline feedback states and
+    adjacent muted disabled reasons.
+  - issue #503: reused `Badge` and `Link` presentation on `/instances` and
+    `/app/instances` for the Last event status and failure link accessible name
+    through the shared PRD §7.8 failure-status vocabulary (`patch_ready`).
+  - issue #511: reused `Badge` on `/app/approvals`, `/app/failures/[id]`, and
+    `/demo` for patch lifecycle statuses via `patch-status.ts` (`patch_ready`,
+    `awaiting_approval`, distinct `rejected`/`sent_back` semantics).
+  - issue #506: reused `Button` and `Callout` (`alert`) on the
+    `/app/failures/[id]` dismiss control while moving dismiss availability to
+    the shared failure lifecycle contract.
+  - issue #517: reused `Badge` for the shared failure-detail and approvals patch
+    validation section (`Valid`/`Invalid` status badge, passed/failed check
+    badges, `N/N checks passed` mono count, and muted/destructive reason/error
+    text).
+  - issue #520: reused `Card`, `Badge`, `Button`, `Callout`, and `Dialog` on
+    `/app/approvals` to drop the duplicate Reject queue action so each
+    awaiting-decision row exposes one Send back control.
+
 ## History (pre-ReUI primitives, kept for traceability)
 
 - issue #121: the vendored button base label was pinned to `text-sm` (14px) at

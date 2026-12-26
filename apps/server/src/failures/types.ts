@@ -3,6 +3,7 @@
  * repository records and port, and service outcomes. Framework- and SQL-free
  * so routes, use cases, and repositories share one contract.
  */
+import type { FailureLifecycleStatus } from "@kintsugi/shared";
 import type { LlmTraceRecord } from "../llm/trace.js";
 import type { EvidencePointer } from "../pipeline/evidence.js";
 import type { TimelineNode } from "../pipeline/timeline.js";
@@ -10,25 +11,7 @@ import type { RollbackProposal } from "./recurrence.js";
 
 export type LlmTrace = LlmTraceRecord;
 
-export type FailureStatus =
-  | "received"
-  | "new"
-  | "diagnosing"
-  | "diagnosed"
-  | "patching"
-  | "patched"
-  | "verifying"
-  | "verified"
-  | "awaiting_approval"
-  | "published"
-  | "rolled_back"
-  | "promoted"
-  | "failed"
-  | "replay_failed"
-  | "flagged"
-  | "rejected"
-  | "reverted"
-  | "dismissed";
+export type FailureStatus = FailureLifecycleStatus;
 
 export type FailureStage =
   | "capture"
@@ -50,6 +33,7 @@ export interface FailureRecord {
   id: string;
   tenantId: string;
   instanceId: string | null;
+  instanceLabel?: string | null;
   workflowId: string | null;
   executionId: string | null;
   status: string;

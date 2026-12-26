@@ -77,6 +77,12 @@ export function parseFailureDetail(value: unknown): FailureDetail | null {
     id,
     status: firstString(value, ["status"]) ?? "unknown",
     instanceId: stringFrom([value], ["instance_id", "instanceId"]),
+    instanceLabel: stringFrom([value], [
+      "instance_label",
+      "instanceLabel",
+      "instance_name",
+      "instanceName",
+    ]),
     workflowId: stringFrom([value], ["workflow_id", "workflowId"]),
     executionId: stringFrom([value], ["execution_id", "executionId"]),
     errorMessage: stringFrom([value], ["error_message", "errorMessage"]),

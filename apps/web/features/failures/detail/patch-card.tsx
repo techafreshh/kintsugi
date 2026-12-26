@@ -12,9 +12,13 @@ import {
   badgeVariant,
 } from "@/components/techa/reui/kit";
 import { formatTimestamp } from "@/features/failures/format";
-import { statusBadgeVariant, statusLabel } from "@/features/failures/list/status";
+import {
+  patchStatusBadgeVariant,
+  patchStatusLabel,
+} from "@/features/failures/patch-status";
 import { riskBadgeVariant, riskLabel } from "./format";
 import { PatchDiffBody } from "./patch-diff";
+import { PatchValidationResult } from "./patch-validation";
 import type { FailureDetailPatch } from "./types";
 
 /** Patch card: one ReUI tab per patch, risk/status badges, and the diff table. */
@@ -80,10 +84,10 @@ export function PatchCard({
                     {patch.id}
                   </Badge>
                   <Badge
-                    variant={badgeVariant(statusBadgeVariant(patch.status))}
+                    variant={badgeVariant(patchStatusBadgeVariant(patch.status))}
                     className="font-mono"
                   >
-                    {statusLabel(patch.status)}
+                    {patchStatusLabel(patch.status)}
                   </Badge>
                   <span className="text-muted-foreground text-xs">Risk</span>
                   <Badge
@@ -111,6 +115,7 @@ export function PatchCard({
                   </div>
                   <PatchDiffBody diff={patch.diff} ops={patch.ops} />
                 </div>
+                <PatchValidationResult validation={patch.validation} />
               </div>
             </TabsContent>
           ))}

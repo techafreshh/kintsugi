@@ -52,12 +52,33 @@ export interface FailureDetailPatchOp {
   retryOnFail: boolean | null;
 }
 
+export interface FailureDetailPatchValidationCheck {
+  name: string;
+  passed: boolean;
+  detail: string | null;
+}
+
+export interface FailureDetailPatchValidation {
+  valid: boolean;
+  status: string;
+  reason: string | null;
+  error: string | null;
+  errors: string[];
+  checks: FailureDetailPatchValidationCheck[];
+  riskLevel: string | null;
+  changedNodes: string[];
+  changedLineCount: number;
+  opCount: number;
+  validatedAt: string | null;
+}
+
 export interface FailureDetailPatch {
   id: string;
   status: string;
   riskLevel: string | null;
   diff: FailureDetailDiff;
   ops: FailureDetailPatchOp[];
+  validation?: FailureDetailPatchValidation | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -154,6 +175,7 @@ export interface FailureDetail {
   id: string;
   status: string;
   instanceId: string | null;
+  instanceLabel: string | null;
   workflowId: string | null;
   executionId: string | null;
   errorMessage: string | null;

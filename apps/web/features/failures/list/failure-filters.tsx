@@ -11,12 +11,12 @@ import {
   badgeVariant,
 } from "@/components/techa/reui/kit";
 import { hasActiveFailureFilters } from "./filters";
-import type { FailureFilters } from "./types";
+import type { FailureFilters, FailureInstanceOption } from "./types";
 
 export interface FailureFilterPanelProps {
   filters: FailureFilters;
   statuses: readonly string[];
-  instanceOptions: readonly string[];
+  instanceOptions: readonly FailureInstanceOption[];
   statusCounts?: Readonly<Record<string, number>>;
   onChange: (next: FailureFilters) => void;
   onClear: () => void;
@@ -113,7 +113,10 @@ export function FailureFilterPanel({
             value={selectValue}
             options={[
               { value: ALL_INSTANCES, label: "All instances" },
-              ...instanceOptions.map((id) => ({ value: id, label: id })),
+              ...instanceOptions.map((option) => ({
+                value: option.id,
+                label: option.label,
+              })),
             ]}
             onValueChange={(next) => {
               onChange({

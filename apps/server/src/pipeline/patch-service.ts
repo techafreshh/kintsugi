@@ -13,6 +13,7 @@ import {
   type PlanPatchInput,
 } from "./patch-evaluate.js";
 import type { PatchDiagnosisView } from "./patch-generate.js";
+import { buildPatchValidationResult } from "./patch-validation-result.js";
 import {
   deriveAffectedNodes,
   isRecord,
@@ -247,6 +248,9 @@ function richPatchJson(
     patchedWorkflow: plan.patchedWorkflow,
     risk: plan.riskLevel,
     risk_level: plan.riskLevel,
+    validation_result: buildPatchValidationResult(plan, {
+      validatedAt: new Date().toISOString(),
+    }),
     diagnosis_id: diagnosisId,
     generated: plan.generated,
   };

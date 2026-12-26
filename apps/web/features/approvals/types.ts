@@ -7,6 +7,7 @@ import type {
   FailureDetailDiff,
   FailureDetailDiffChange,
   FailureDetailPatchOp,
+  FailureDetailPatchValidation,
   FailureDetailReplay,
 } from "@/features/failures/detail/types";
 
@@ -18,8 +19,7 @@ export type ApprovalAction =
   | "approve"
   | "rollback"
   | "send_back"
-  | "dismiss"
-  | "reject";
+  | "dismiss";
 
 export interface ApprovalQueueItem {
   /** Canonical patch id used for row identity and mutation endpoints. */
@@ -37,6 +37,7 @@ export interface ApprovalQueueItem {
   rolledBackAt: string | null;
   diff: ApprovalDiff;
   ops: ApprovalPatchOp[];
+  validation?: FailureDetailPatchValidation | null;
   changedNodes: string[];
   replayOutcome: string | null;
   replayStatus: string | null;
@@ -63,7 +64,7 @@ export interface ApprovalMutationSuccess {
   ok: true;
   /** Parsed response row, or null when a 200 body could not be normalized. */
   item: ApprovalQueueItem | null;
-  /** Canonical outcome status (published, rolled_back, sent_back, dismissed, rejected). */
+  /** Canonical outcome status (published, rolled_back, sent_back, dismissed). */
   status: string;
 }
 

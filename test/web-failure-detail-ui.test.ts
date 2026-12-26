@@ -134,6 +134,13 @@ describe("failure detail route and UI contracts", () => {
     expect(patch).toContain("TabsTrigger");
     expect(patch).toContain('aria-label="Patches"');
     expect(patch).toContain("Badge");
+    expect(patch).toContain("patchStatusBadgeVariant");
+    expect(patch).toContain("patchStatusLabel");
+    expect(patch).toContain("badgeVariant(patchStatusBadgeVariant(patch.status))");
+    expect(patch).toContain("{patchStatusLabel(patch.status)}");
+    expect(patch).toContain("PatchValidationResult");
+    expect(patch).not.toContain("statusBadgeVariant(patch.status)");
+    expect(patch).not.toContain("statusLabel(patch.status)");
     expect(patch).toContain("Risk");
     expect(patch).toContain("PatchDiffBody");
     expect(patch).toContain("No patch has been planned");

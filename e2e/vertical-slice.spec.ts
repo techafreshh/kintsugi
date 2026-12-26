@@ -560,6 +560,32 @@ test("onboarding → capture → replay → approve → verified", async ({ page
       ).toBeVisible();
     }
 
+    const sendBackButton = row.getByRole("button", {
+      name: "Send back",
+      exact: true,
+    });
+    await expect(sendBackButton).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: "Dismiss", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Reject", exact: true }),
+    ).toHaveCount(0);
+    await sendBackButton.click();
+    await expect(
+      page.getByRole("heading", {
+        name: "Send this patch back for changes?",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: "Send this patch back for changes?",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+
     const approveButton = row.getByRole("button", {
       name: "Approve & publish",
       exact: true,

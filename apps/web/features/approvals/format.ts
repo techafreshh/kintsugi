@@ -22,6 +22,11 @@ export {
   statusBadgeVariant,
   statusLabel,
 } from "@/features/failures/list/status";
+export {
+  normalizePatchStatusKey,
+  patchStatusBadgeVariant,
+  patchStatusLabel,
+} from "@/features/failures/patch-status";
 
 export interface ApprovalDiffCounts {
   total: number;

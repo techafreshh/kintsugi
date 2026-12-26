@@ -277,22 +277,30 @@ describe("/api/* guard ordering and public routes", () => {
     expect(auth.loginInputs).toHaveLength(0);
   });
 
-  it("guards unknown /api routes and non-POST login requests too", async () => {
+  it("returns JSON 404 for unknown /api routes and unmatched methods without resolving credentials", async () => {
     const { app, auth } = makeApp();
-    const unknown = await app.request("/api/anything");
-    expect(unknown.status).toBe(401);
-    expect(await unknown.json()).toEqual({ error: "unauthorized" });
+    const unknown = await app.request("/api/not-a-real-route");
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers.get("content-type")).toContain("application/json");
+    expect(unknown.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
+    expect(await unknown.json()).toEqual({ error: "not_found" });
+    expect(auth.verifiedTokens).toHaveLength(0);
 
     const getLogin = await app.request("/api/auth/login");
-    expect(getLogin.status).toBe(401);
+    expect(getLogin.status).toBe(404);
+    expect(getLogin.headers.get("content-type")).toContain("application/json");
+    expect(await getLogin.json()).toEqual({ error: "not_found" });
+    expect(auth.verifiedTokens).toHaveLength(0);
 
     await postJson(app, "/api/auth/login", { email: EMAIL, password: PASSWORD });
     const authedUnknown = await app.request("/api/anything", {
       headers: cookieHeader(SESSION_TOKEN),
     });
     expect(authedUnknown.status).toBe(404);
+    expect(authedUnknown.headers.get("content-type")).toContain("application/json");
+    expect(authedUnknown.headers.get(CONTENT_SECURITY_POLICY_HEADER)).toBe(API_CONTENT_SECURITY_POLICY);
     expect(await authedUnknown.json()).toEqual({ error: "not_found" });
-    expect(auth.verifiedTokens).toEqual([SESSION_TOKEN]);
+    expect(auth.verifiedTokens).toHaveLength(0);
   });
 
   it("keeps /healthz and non-api 404s public", async () => {

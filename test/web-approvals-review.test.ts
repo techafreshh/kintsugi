@@ -69,6 +69,7 @@ function detail(overrides: Partial<FailureDetail> = {}): FailureDetail {
     id: "failure-1",
     status: "patched",
     instanceId: null,
+    instanceLabel: null,
     workflowId: null,
     executionId: null,
     errorMessage: null,

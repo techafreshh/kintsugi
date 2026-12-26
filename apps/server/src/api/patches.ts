@@ -14,6 +14,12 @@ import type {
   PatchPlanServiceOutcome,
   StoredPatchRecord,
 } from "../pipeline/patch-plan.js";
+import {
+  buildPatchValidationFailure,
+  buildPatchValidationResult,
+  resolvePatchValidationResult,
+  type PatchValidationRecord,
+} from "../pipeline/patch-validation-result.js";
 import type { AppEnv } from "./types.js";
 import {
   serializeFailureDetail,
@@ -49,8 +55,48 @@ function extractPlanBody(value: Record<string, unknown>): OptionalBody {
   return { ok: true, supplied: false };
 }
 
-function readyResult(outcome: Extract<PatchPlanServiceOutcome, { status: "patch_ready" }>): unknown {
-  if (outcome.result !== null) return outcome.result;
+function validationForOutcome(
+  outcome: Exclude<PatchPlanServiceOutcome, { status: "not_found" | "invalid_status" }>,
+  patchRecord: StoredPatchRecord | null,
+): PatchValidationRecord {
+  if (outcome.status === "patch_ready") {
+    if (patchRecord !== null) return resolvePatchValidationResult(patchRecord.patch);
+    if (outcome.result !== null) return buildPatchValidationResult(outcome.result);
+    return resolvePatchValidationResult({
+      ops: outcome.ops,
+      diff: outcome.diff,
+      changed_nodes: outcome.changedNodes,
+      affected_nodes: outcome.affectedNodes,
+      risk_level: outcome.riskLevel,
+    });
+  }
+  if (outcome.status === "refused") {
+    return buildPatchValidationFailure({
+      reason: outcome.refusalReason,
+      riskLevel: outcome.riskLevel,
+      affectedNodes: outcome.affectedNodes,
+      changedNodes: outcome.changedNodes,
+      opCount: outcome.ops.length,
+    });
+  }
+  return buildPatchValidationFailure({
+    reason: outcome.reason,
+    error: outcome.error,
+    riskLevel: outcome.riskLevel,
+    affectedNodes: outcome.affectedNodes,
+    changedNodes: outcome.changedNodes,
+    changedLineCount: outcome.result.changedLineCount,
+    opCount: outcome.ops.length,
+  });
+}
+
+function readyResult(
+  outcome: Extract<PatchPlanServiceOutcome, { status: "patch_ready" }>,
+  validation: PatchValidationRecord,
+): unknown {
+  if (outcome.result !== null) {
+    return { ...outcome.result, validation, validation_result: validation };
+  }
   return {
     status: "patch_ready",
     valid: true,
@@ -68,6 +114,8 @@ function readyResult(outcome: Extract<PatchPlanServiceOutcome, { status: "patch_
     changed_nodes: outcome.changedNodes,
     affectedNodes: outcome.affectedNodes,
     alreadyPatched: true,
+    validation,
+    validation_result: validation,
   };
 }
 
@@ -131,6 +179,7 @@ export function registerPatchRoutes(
       typeof serialized.status === "string" ? serialized.status : outcome.failureStatus;
     const patchRecord = outcome.status === "patch_ready" ? outcome.patch : null;
     const patch = patchRecord === null ? null : serializePatch(patchRecord);
+    const validation = validationForOutcome(outcome, patchRecord);
     const patches = mergePatches(serialized.patches, patchRecord);
     const reason =
       outcome.status === "refused"
@@ -150,6 +199,8 @@ export function registerPatchRoutes(
           outcome.status === "refused" ? outcome.refusalReason : null,
         risk_level: outcome.riskLevel,
         risk: outcome.riskLevel,
+        validation,
+        validation_result: validation,
         already_patched:
           outcome.status === "patch_ready" ? outcome.alreadyPatched : false,
         patch,
@@ -161,7 +212,7 @@ export function registerPatchRoutes(
         error: outcome.status === "rejected" ? outcome.error : null,
         result:
           outcome.status === "patch_ready"
-            ? readyResult(outcome)
+            ? readyResult(outcome, validation)
             : outcome.result,
       },
       200,

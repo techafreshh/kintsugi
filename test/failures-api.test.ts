@@ -69,6 +69,7 @@ function failureRecord(overrides: Partial<FailureDetailData> = {}): FailureDetai
     id: FAILURE_NEW,
     tenantId: TENANT_A,
     instanceId: INSTANCE_ID,
+    instanceLabel: "Walk n8n Cloud",
     workflowId: "wf-1",
     executionId: "exec-1",
     status: "new",
@@ -281,6 +282,36 @@ describe("failure list routes", () => {
       [FAILURE_NEW, FAILURE_DISMISSED].sort(),
     );
     expect(body.failures[0]?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    const labelled = body.failures.find(
+      (failure) => failure.id === FAILURE_NEW,
+    );
+    expect(labelled?.instance_label).toBe("Walk n8n Cloud");
+  });
+
+  it("serializes instance_label as null for unlinked failures on list and detail", async () => {
+    const { app, repository, headersA } = makeHarness();
+    repository.add(
+      failureRecord({
+        id: FAILURE_DISMISSED,
+        status: "dismissed",
+        instanceId: null,
+        instanceLabel: null,
+      }),
+    );
+
+    const list = await app.request("/api/failures", { headers: headersA });
+    expect(list.status).toBe(200);
+    const listBody = (await list.json()) as {
+      failures: Array<Record<string, unknown>>;
+    };
+    expect(listBody.failures[0]?.instance_label).toBeNull();
+
+    const detail = await app.request(`/api/failures/${FAILURE_DISMISSED}`, {
+      headers: headersA,
+    });
+    expect(detail.status).toBe(200);
+    const detailBody = (await detail.json()) as Record<string, unknown>;
+    expect(detailBody.instance_label).toBeNull();
   });
 
   it("filters by status, instance, workflow, and date range", async () => {
@@ -556,6 +587,8 @@ describe("failure detail route", () => {
     expect(body).toMatchObject({
       id: FAILURE_NEW,
       tenant_id: TENANT_A,
+      instance_id: INSTANCE_ID,
+      instance_label: "Walk n8n Cloud",
       status: "new",
       workflow_id: "wf-1",
       fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),

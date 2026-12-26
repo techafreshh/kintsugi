@@ -4,6 +4,7 @@ export interface FailureListItem {
   id: string;
   status: string;
   instanceId: string | null;
+  instanceLabel: string | null;
   workflowId: string | null;
   executionId: string | null;
   errorMessage: string | null;
@@ -11,6 +12,11 @@ export interface FailureListItem {
   updatedAt: string | null;
   priorFailureId?: string | null;
   rollbackProposed?: boolean;
+}
+
+export interface FailureInstanceOption {
+  id: string;
+  label: string;
 }
 
 export interface FailureFilters {

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fetchFailures } from "../apps/web/features/failures/list/client.js";
+import { instanceDisplayLabel } from "../apps/web/features/failures/format.js";
 import {
   buildFailureSearchParams,
   collectInstanceOptions,
@@ -46,6 +47,7 @@ function row(overrides: Partial<FailureListItem> = {}): FailureListItem {
     id: "f1",
     status: "new",
     instanceId: "inst-a",
+    instanceLabel: null,
     workflowId: "wf-1",
     executionId: "exec-1",
     errorMessage: "boom",
@@ -375,16 +377,56 @@ describe("failure list filters", () => {
     ).toEqual([]);
   });
 
-  it("derives sorted unique instance options", () => {
+  it("derives labeled instance options sorted by label then id", () => {
     expect(
       collectInstanceOptions([
-        row({ instanceId: "inst-b" }),
-        row({ instanceId: "inst-a" }),
-        row({ instanceId: "inst-b" }),
-        row({ instanceId: null }),
-        row({ instanceId: "  " }),
+        row({ instanceId: "inst-b", instanceLabel: "Walk n8n Cloud" }),
+        row({ instanceId: "inst-a", instanceLabel: "Walk Fake n8n" }),
+        row({ instanceId: "inst-b", instanceLabel: "Other label" }),
+        row({ instanceId: null, instanceLabel: "ignored" }),
+        row({ instanceId: "  ", instanceLabel: null }),
       ]),
-    ).toEqual(["inst-a", "inst-b"]);
+    ).toEqual([
+      { id: "inst-a", label: "Walk Fake n8n" },
+      { id: "inst-b", label: "Walk n8n Cloud" },
+    ]);
+  });
+
+  it("falls back to instance ids for blank labels and upgrades missing labels", () => {
+    expect(
+      collectInstanceOptions([
+        row({ instanceId: "inst-z", instanceLabel: null }),
+        row({ instanceId: "inst-a", instanceLabel: "  " }),
+      ]),
+    ).toEqual([
+      { id: "inst-a", label: "inst-a" },
+      { id: "inst-z", label: "inst-z" },
+    ]);
+    expect(
+      collectInstanceOptions([
+        row({ instanceId: "inst-z", instanceLabel: "  " }),
+        row({ instanceId: "inst-z", instanceLabel: " Walk n8n Cloud " }),
+      ]),
+    ).toEqual([{ id: "inst-z", label: "Walk n8n Cloud" }]);
+    expect(
+      collectInstanceOptions([
+        row({ instanceId: "inst-x", instanceLabel: "Walk n8n Cloud" }),
+        row({ instanceId: "inst-x", instanceLabel: "Later label" }),
+      ]),
+    ).toEqual([{ id: "inst-x", label: "Walk n8n Cloud" }]);
+  });
+
+  it("formats instance labels with id and em-dash fallbacks", () => {
+    expect(instanceDisplayLabel("Walk n8n Cloud", "inst-1")).toBe(
+      "Walk n8n Cloud",
+    );
+    expect(instanceDisplayLabel("  Walk n8n Cloud  ", null)).toBe(
+      "Walk n8n Cloud",
+    );
+    expect(instanceDisplayLabel("", "inst-1")).toBe("inst-1");
+    expect(instanceDisplayLabel(null, "  inst-1  ")).toBe("inst-1");
+    expect(instanceDisplayLabel("   ", "  ")).toBe("—");
+    expect(instanceDisplayLabel(undefined, null)).toBe("—");
   });
 });
 
@@ -412,6 +454,7 @@ describe("failures client transport", () => {
             id: "f1",
             status: "replay_failed",
             instance_id: "inst-a",
+            instance_label: "Walk n8n Cloud",
             workflow_id: "wf-1",
             created_at: "2026-01-02T03:04:05.000Z",
           },
@@ -419,6 +462,7 @@ describe("failures client transport", () => {
             id: "f2",
             status: "verified",
             instanceId: "inst-b",
+            instanceLabel: "Walk Fake n8n",
             workflowId: "wf-2",
             createdAt: "2026-01-03T03:04:05.000Z",
           },
@@ -440,6 +484,7 @@ describe("failures client transport", () => {
           id: "f1",
           status: "replay_failed",
           instanceId: "inst-a",
+          instanceLabel: "Walk n8n Cloud",
           workflowId: "wf-1",
           executionId: null,
           errorMessage: null,
@@ -450,6 +495,7 @@ describe("failures client transport", () => {
           id: "f2",
           status: "verified",
           instanceId: "inst-b",
+          instanceLabel: "Walk Fake n8n",
           workflowId: "wf-2",
           executionId: null,
           errorMessage: null,
@@ -548,9 +594,13 @@ describe("failures list route and UI contracts", () => {
     expect(filtersSource).toContain("Badge");
     expect(filtersSource).toContain("aria-pressed");
     expect(filtersSource).toContain("Clear filters");
+    expect(filtersSource).toContain("option.label");
+    expect(filtersSource).toContain("option.id");
     expect(table).toContain("DataTable");
     expect(table).toContain("Panel");
     expect(table).toContain("Badge");
+    expect(table).toContain("instanceDisplayLabel");
+    expect(table).toContain("title={failure.instanceId ?? undefined}");
     expect(table).toContain("failureDetailPath");
     expect(table).toContain("<Link");
     expect(table).toContain("failureStatusLabel");

@@ -121,6 +121,22 @@ describe("instances route and UI contracts", () => {
     expect(states).toContain("Could not load instances");
   });
 
+  it("normalizes the Last event status through the shared PRD failure vocabulary", () => {
+    const format = read(`${featureDir}/format.ts`);
+    expect(format).toContain('from "@/features/failures/list/status"');
+    expect(format).toContain("failureStatusLabel");
+    expect(format).toContain("failureStatusBadgeVariant");
+    expect(format).toContain("return failureStatusLabel(event.status)");
+    expect(format).toContain("failureStatusBadgeVariant(event.status)");
+    expect(format).not.toContain("statusBadgeVariant(event.status)");
+    const row = read(`${featureDir}/instance-row.tsx`);
+    expect(row).toContain("badgeVariant(lastEventBadgeVariant(lastEvent))");
+    expect(row).toContain("{lastEventStatusLabel(lastEvent)}");
+    expect(row).toContain(
+      "aria-label={`View failure ${lastEvent.failureId} (${lastEventStatusLabel(lastEvent)})`}",
+    );
+  });
+
   it("shows one-time hook credentials only in the wizard success step and composes shared controls", () => {
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
     expect(oneTime).toContain('from "@/components/techa/reui/kit"');

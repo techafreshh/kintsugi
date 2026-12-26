@@ -208,6 +208,17 @@ describe("/api demo preview identity", () => {
     expect(await instances.json()).toEqual({ instances: [] });
   });
 
+  it("returns JSON 404 for unknown /api routes with the preview cookie", async () => {
+    const { app, auth } = makeApp();
+    const res = await app.request("/api/not-a-real-route", {
+      headers: { cookie: previewCookieHeader() },
+    });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({ error: "not_found" });
+    expect(auth.verifiedTokens).toEqual([]);
+  });
+
   it("lets a real session win and never downgrades an invalid token to preview", async () => {
     const { app, auth } = makeApp();
     const real = await app.request("/api/auth/me", {

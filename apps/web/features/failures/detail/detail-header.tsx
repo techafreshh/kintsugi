@@ -10,30 +10,39 @@ import {
   Separator,
   badgeVariant,
 } from "@/components/techa/reui/kit";
-import { emptyValue, formatTimestamp } from "@/features/failures/format";
+import {
+  emptyValue,
+  formatTimestamp,
+  instanceDisplayLabel,
+} from "@/features/failures/format";
 import {
   failureStatusBadgeVariant,
   failureStatusLabel,
 } from "@/features/failures/list/status";
 import { DetailMetaItem } from "./detail-meta";
+import { FailureDismissControl } from "./dismiss-control";
 import { formatDuration } from "./format";
 import { FAILURES_BACK_PATH } from "./paths";
 import { approvalReviewLink } from "./review-actions";
 import type { FailureDetail } from "./types";
 
-/** Failure header card: identity, status, metadata grid, and approvals action. */
+/** Failure header: identity, status, metadata grid, and failure actions. */
 export function FailureDetailHeader({
   detail,
+  preview,
+  onDismissed,
 }: {
   detail: FailureDetail;
+  preview: boolean;
+  onDismissed: (detail: FailureDetail) => void;
 }): React.ReactElement {
   const reviewLink = approvalReviewLink(detail);
 
   const meta = (
     <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <DetailMetaItem label="Instance">
-        <span className="font-mono text-xs break-all">
-          {emptyValue(detail.instanceId)}
+        <span className="text-xs break-all" title={detail.instanceId ?? undefined}>
+          {instanceDisplayLabel(detail.instanceLabel, detail.instanceId)}
         </span>
       </DetailMetaItem>
       <DetailMetaItem label="Workflow">
@@ -87,19 +96,29 @@ export function FailureDetailHeader({
     </dl>
   );
 
-  const actions = reviewLink.available ? (
-    <ButtonLink href={reviewLink.href} variant="default" size="sm">
-      Review in approvals
-    </ButtonLink>
-  ) : (
-    <>
-      <Button type="button" disabled size="sm">
-        Review in approvals
-      </Button>
-      <span className="text-muted-foreground text-pretty text-xs">
-        {reviewLink.reason}
-      </span>
-    </>
+  const actions = (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {reviewLink.available ? (
+        <ButtonLink href={reviewLink.href} variant="default" size="sm">
+          Review in approvals
+        </ButtonLink>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button type="button" disabled size="sm">
+            Review in approvals
+          </Button>
+          <span className="text-muted-foreground text-pretty text-xs">
+            {reviewLink.reason}
+          </span>
+        </div>
+      )}
+      <FailureDismissControl
+        failureId={detail.id}
+        status={detail.status}
+        preview={preview}
+        onDismissed={onDismissed}
+      />
+    </div>
   );
 
   return (
@@ -140,7 +159,7 @@ export function FailureDetailHeader({
 
         <Separator />
         {meta}
-        <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
+        {actions}
       </CardContent>
     </Card>
   );

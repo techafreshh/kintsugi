@@ -422,6 +422,14 @@ describeLive("failure API against live Postgres", () => {
       expect(failure.tenant_id).toBe(tenantA);
       expect(failure.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     }
+    const labelled = allABody.failures.find(
+      (failure) => failure.id === FAILURE_NEW,
+    );
+    expect(labelled?.instance_label).toBe("Failures Instance A");
+    const unlinked = allABody.failures.find(
+      (failure) => failure.id === FAILURE_DISMISSED,
+    );
+    expect(unlinked?.instance_label).toBeNull();
 
     const dismissedA = await app.request("/api/failures?status=dismissed", {
       headers: headersA(),
@@ -498,6 +506,7 @@ describeLive("failure API against live Postgres", () => {
       id: FAILURE_NEW,
       tenant_id: tenantA,
       instance_id: INSTANCE_A,
+      instance_label: "Failures Instance A",
       workflow_id: "wf-alpha",
       status: "new",
       fingerprint: expectedFingerprint,
@@ -535,6 +544,17 @@ describeLive("failure API against live Postgres", () => {
     });
     expect(crossTenant.status).toBe(404);
     expect(await crossTenant.json()).toEqual({ error: "not_found" });
+
+    const unlinkedDetail = await app.request(
+      `/api/failures/${FAILURE_DISMISSED}`,
+      { headers: headersA() },
+    );
+    expect(unlinkedDetail.status).toBe(200);
+    expect(await unlinkedDetail.json()).toMatchObject({
+      id: FAILURE_DISMISSED,
+      instance_id: null,
+      instance_label: null,
+    });
 
     const malformed = await app.request("/api/failures/not-a-uuid", {
       headers: headersA(),
