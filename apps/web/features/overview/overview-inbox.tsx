@@ -1,7 +1,11 @@
 import Link from "next/link";
 import type React from "react";
-import InboxList from "@/components/techa/app-ui/list/List8";
-import { TBadge, toTBadgeVariant } from "@/components/techa/kit";
+import {
+  Badge,
+  ButtonLink,
+  Panel,
+  badgeVariant,
+} from "@/components/techa/reui/kit";
 import { formatTimestamp } from "@/features/failures/format";
 import {
   FAILURES_APP_PATH,
@@ -14,66 +18,79 @@ import {
 import { failureTitle } from "./format";
 import type { OverviewFailureItem } from "./types";
 
-/** Data-driven failure inbox (Teacha `List8`): actionable failures with detail links. */
+/** Data-driven failure inbox (ReUI Dashboard1 list panel) with detail links. */
 export function OverviewInbox({
   failures,
 }: {
   failures: readonly OverviewFailureItem[];
 }): React.ReactElement {
-  const rows = failures.map((item) => ({
-    id: item.id,
-    href: failureDetailPath(item.id),
-    leading: (
-      <TBadge variant={toTBadgeVariant(failureStatusBadgeVariant(item.status))}>
-        {failureStatusLabel(item.status)}
-      </TBadge>
-    ),
-    title: failureTitle(item),
-    preview:
-      item.errorMessage !== null && item.errorMessage.trim() !== ""
-        ? item.errorMessage
-        : "No error message captured.",
-    meta: (
-      <>
-        {item.workflowId !== null && item.workflowId.trim() !== "" ? (
-          <span translate="no" className="break-all">
-            {item.workflowId}
-          </span>
-        ) : null}
-        <time
-          dateTime={item.createdAt ?? undefined}
-          className="tabular-nums"
-        >
-          {formatTimestamp(item.createdAt)}
-        </time>
-        <span translate="no" className="break-all">
-          {item.id}
-        </span>
-      </>
-    ),
-  }));
-
   return (
     <section aria-label="Failure inbox" className="min-w-0">
-      <InboxList
+      <Panel
         title="Failure inbox"
         description="Failures awaiting a human decision: approvals, patched fixes, diagnoses, and failed runs."
         badge={
-          <TBadge variant={failures.length === 0 ? "secondary" : "warning"}>
+          <Badge variant={failures.length === 0 ? "secondary" : "warning-light"}>
             {failures.length === 0 ? "Empty" : `${failures.length} waiting`}
-          </TBadge>
+          </Badge>
         }
-        rows={rows}
-        emptyText="No failures waiting. New breaks from your instances land here with a diagnosis, verification result, and a recommended tier."
         footer={
-          <Link
-            href={FAILURES_APP_PATH}
-            className="rounded-[var(--rb-r-sm,6px)] text-[13px]/[18px] font-[450] text-neutral-900 underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100"
-          >
+          <ButtonLink href={FAILURES_APP_PATH} variant="outline" size="sm">
             Open failures
-          </Link>
+          </ButtonLink>
         }
-      />
+        contentClassName="px-0"
+      >
+        {failures.length === 0 ? (
+          <p className="text-muted-foreground px-(--card-spacing) text-pretty text-sm">
+            No failures waiting. New breaks from your instances land here with a
+            diagnosis, verification result, and a recommended tier.
+          </p>
+        ) : (
+          <ul className="divide-border flex min-w-0 flex-col divide-y">
+            {failures.map((item) => (
+              <li key={item.id} className="min-w-0">
+                <Link
+                  href={failureDetailPath(item.id)}
+                  className="hover:bg-muted/40 flex min-w-0 flex-col gap-1.5 px-(--card-spacing) py-3 transition-colors"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Badge
+                      variant={badgeVariant(failureStatusBadgeVariant(item.status))}
+                    >
+                      {failureStatusLabel(item.status)}
+                    </Badge>
+                    <span className="cn-font-heading min-w-0 truncate text-sm font-medium">
+                      {failureTitle(item)}
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground line-clamp-2 text-pretty text-xs">
+                    {item.errorMessage !== null && item.errorMessage.trim() !== ""
+                      ? item.errorMessage
+                      : "No error message captured."}
+                  </p>
+                  <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
+                    {item.workflowId !== null && item.workflowId.trim() !== "" ? (
+                      <span translate="no" className="break-all">
+                        {item.workflowId}
+                      </span>
+                    ) : null}
+                    <time
+                      dateTime={item.createdAt ?? undefined}
+                      className="tabular-nums"
+                    >
+                      {formatTimestamp(item.createdAt)}
+                    </time>
+                    <span translate="no" className="break-all">
+                      {item.id}
+                    </span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     </section>
   );
 }

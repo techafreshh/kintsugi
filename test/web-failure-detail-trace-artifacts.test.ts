@@ -455,40 +455,41 @@ describe("failure detail trace and artifacts UI contracts", () => {
 
   it("renders trace metadata, errors, verdict, and collapsed prompt/response blocks", () => {
     const trace = read(`${featureDir}/trace-card.tsx`);
-    expect(trace).toContain("AiUsage7");
+    expect(trace).toContain('from "@/components/techa/reui/kit"');
+    expect(trace).toContain("Panel");
+    expect(trace).toContain("Badge");
+    expect(trace).toContain("Callout");
     expect(trace).toContain("formatJsonValue");
     expect(trace).toContain("formatDuration");
     expect(trace).toContain("formatTimestamp");
-    const vendor = read("apps/web/components/techa/app-ui/ai-usage/AiUsage7.tsx");
-    expect(vendor).toContain("LLM trace");
-    expect(vendor).toContain("No LLM trace was recorded");
-    expect(vendor).toContain("Trace error");
-    expect(vendor).toContain("TAlert");
-    expect(vendor).toContain("Parsed verdict");
-    expect(vendor).toContain("<details");
-    expect(vendor).toContain("<summary");
-    expect(vendor).toContain("Prompt");
-    expect(vendor).toContain("Response");
-    expect(vendor).toContain("whitespace-pre-wrap");
-    expect(vendor).toContain("Tokens in");
-    expect(vendor).toContain("Tokens out");
-    expect(vendor).toContain("Cost");
+    expect(trace).toContain("LLM trace");
+    expect(trace).toContain("No LLM trace was recorded");
+    expect(trace).toContain("Trace error");
+    expect(trace).toContain("Parsed verdict");
+    expect(trace).toContain("<details");
+    expect(trace).toContain("<summary");
+    expect(trace).toContain("Prompt");
+    expect(trace).toContain("Response");
+    expect(trace).toContain("whitespace-pre-wrap");
+    expect(trace).toContain("Tokens in");
+    expect(trace).toContain("Tokens out");
+    expect(trace).toContain("Cost");
   });
 
   it("renders one-click replay log links in replay tabs and lists replay log artifacts", () => {
     const replay = read(`${featureDir}/replay-card.tsx`);
     expect(replay).toContain("logsArtifactHref");
-    expect(replay).toContain("AgentActivity7");
-    const replayVendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx");
-    expect(replayVendor).toContain("View replay logs");
-    expect(replayVendor).toContain('target="_blank"');
-    expect(replayVendor).toContain('rel="noopener noreferrer"');
-    expect(replayVendor).toContain("buttonClass");
-    expect(replayVendor).toContain('"outline"');
-    expect(replayVendor).toContain('"sm"');
+    expect(replay).toContain("TabsTrigger");
+    expect(replay).toContain("View replay logs");
+    expect(replay).toContain('target="_blank"');
+    expect(replay).toContain('rel="noopener noreferrer"');
+    expect(replay).toContain("buttonClass");
+    expect(replay).toContain('"outline"');
+    expect(replay).toContain('"sm"');
 
     const artifacts = read(`${featureDir}/artifacts-card.tsx`);
-    expect(artifacts).toContain("FileManager2");
+    expect(artifacts).toContain("Panel");
+    expect(artifacts).toContain("Item");
 
     const parser = read(`${featureDir}/parse-artifacts.ts`);
     expect(parser).toContain("Replay logs");
@@ -503,16 +504,15 @@ describe("failure detail trace and artifacts UI contracts", () => {
 
   it("renders authenticated same-origin artifact links with an empty state", () => {
     const artifacts = read(`${featureDir}/artifacts-card.tsx`);
-    expect(artifacts).toContain("FileManager2");
-    const vendor = read("apps/web/components/techa/app-ui/file-manager/FileManager2.tsx");
-    expect(vendor).toContain("Artifacts");
-    expect(vendor).toContain("No artifacts were stored for this failure.");
-    expect(vendor).toContain("View artifact");
-    expect(vendor).toContain("artifact.href");
-    expect(vendor).toContain("buttonClass");
-    expect(vendor).toContain('target="_blank"');
-    expect(vendor).toContain('rel="noopener noreferrer"');
-    expect(vendor).toContain("TBadge");
+    expect(artifacts).toContain('from "@/components/techa/reui/kit"');
+    expect(artifacts).toContain("Artifacts");
+    expect(artifacts).toContain("No artifacts were stored for this failure.");
+    expect(artifacts).toContain("View artifact");
+    expect(artifacts).toContain("artifact.href");
+    expect(artifacts).toContain("buttonClass");
+    expect(artifacts).toContain('target="_blank"');
+    expect(artifacts).toContain('rel="noopener noreferrer"');
+    expect(artifacts).toContain("Badge");
   });
 
   it("records the new modules and reused primitives in repo docs", () => {

@@ -2,7 +2,12 @@
 
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { TAlert, TButton } from "@/components/techa/kit";
+import {
+  Button,
+  Callout,
+  Icon,
+  Spinner,
+} from "@/components/techa/reui/kit";
 import { fetchErrorWorkflow } from "./client";
 import {
   ERROR_WORKFLOW_SECRET_PLACEHOLDER,
@@ -145,24 +150,25 @@ export function ErrorWorkflowInstaller({
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/2 p-3 dark:border-neutral-100/8 dark:bg-neutral-100/2">
+    <section className="bg-muted/30 border-border flex min-w-0 flex-col gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-[13px]/[18px] font-[450] text-neutral-900 dark:text-neutral-100">
-          Install the Error Workflow
-        </h3>
-        <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+        <div className="flex items-center gap-2">
+          <Icon name="FileJsonIcon" size={16} className="text-muted-foreground" />
+          <h3 className="text-sm font-medium">Install the Error Workflow</h3>
+        </div>
+        <p className="text-muted-foreground text-pretty text-xs">
           Import this prebuilt Error Trigger workflow into n8n. It posts failed
           executions to the hook URL with the
           <span className="font-mono"> x-kintsugi-secret </span>
           header.
         </p>
         {usesLocalCredentials ? null : (
-          <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+          <p className="text-muted-foreground text-pretty text-xs">
             {secret !== "" ? (
               <>
                 This workflow includes the new webhook secret from the latest
                 rotation. Replace the{" "}
-                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
+                <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
                 placeholder with your saved hook token before importing into
@@ -172,11 +178,11 @@ export function ErrorWorkflowInstaller({
               <>
                 Because the saved hook URL and webhook secret are not
                 retrievable after onboarding, this workflow uses the{" "}
-                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
+                <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
                 and{" "}
-                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
+                <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_SECRET_PLACEHOLDER}
                 </code>{" "}
                 placeholders. Replace them with the values you saved during
@@ -187,35 +193,37 @@ export function ErrorWorkflowInstaller({
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <TButton
+        <Button
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
-          loading={busy === "download"}
           disabled={busy !== null}
+          aria-busy={busy === "download" || undefined}
           onClick={() => {
             void runAction("download");
           }}
         >
+          {busy === "download" ? <Spinner className="size-3.5" /> : <Icon name="DownloadIcon" size={14} />}
           Download Error Workflow JSON
-        </TButton>
-        <TButton
+        </Button>
+        <Button
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
-          loading={busy === "copy"}
           disabled={busy !== null}
+          aria-busy={busy === "copy" || undefined}
           onClick={() => {
             void runAction("copy");
           }}
         >
+          {busy === "copy" ? <Spinner className="size-3.5" /> : <Icon name="CopyIcon" size={14} />}
           Copy Error Workflow JSON
-        </TButton>
+        </Button>
       </div>
       <p
         aria-live="polite"
         role="status"
-        className="min-h-4 text-pretty text-[12px]/[16px] break-words text-neutral-900/66 dark:text-neutral-100/66"
+        className="text-muted-foreground min-h-4 text-pretty text-xs break-words"
       >
         {busy === "download"
           ? "Preparing Error Workflow download…"
@@ -224,9 +232,9 @@ export function ErrorWorkflowInstaller({
             : success ?? ""}
       </p>
       {error !== null ? (
-        <TAlert variant="error" title="Error Workflow failed">
+        <Callout variant="error" title="Error Workflow failed">
           <p className="text-pretty break-words">{error}</p>
-        </TAlert>
+        </Callout>
       ) : null}
     </section>
   );

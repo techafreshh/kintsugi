@@ -71,13 +71,13 @@ describe("instances route and UI contracts", () => {
     expect(page).toContain("suppressActions={onboardingOpen}");
   });
 
-  it("reuses Techa instance row, states, wizard, and dialog components", () => {
+  it("reuses ReUI instance row, states, wizard, and dialog components", () => {
     const row = read(`${featureDir}/instance-row.tsx`);
-    expect(row).toContain('from "@/components/techa/app-ui/integrations/Integrations2"');
-    expect(row).toContain("Integrations2");
-    expect(row).toContain("TBadge");
-    expect(row).toContain("TAlert");
-    expect(row).toContain("TButton");
+    expect(row).toContain('from "@/components/techa/reui/kit"');
+    expect(row).toContain("Card");
+    expect(row).toContain("Badge");
+    expect(row).toContain("Button");
+    expect(row).toContain("Callout");
     expect(row).toContain("failureDetailPath");
     expect(row).toContain("<Link");
     expect(row).toContain("New webhook secret (shown once)");
@@ -95,9 +95,7 @@ describe("instances route and UI contracts", () => {
     expect(row).toContain("min-w-0");
     expect(row).not.toContain("<table");
     expect(row).not.toContain("<Table");
-    const rowVendor = read("apps/web/components/techa/app-ui/integrations/Integrations2.tsx");
-    expect(rowVendor).toContain("flex-col gap-2 sm:flex-row");
-    expect(rowVendor).toContain("min-w-0");
+    expect(row).toContain("flex min-w-0 flex-col gap-3");
 
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("formatTimestamp");
@@ -114,18 +112,20 @@ describe("instances route and UI contracts", () => {
     expect(row).toContain("const scopes = normalizeInstanceScopes(item.scopes)");
 
     const states = read(`${featureDir}/instances-states.tsx`);
-    expect(states).toContain("TSkeleton");
+    expect(states).toContain('from "@/components/techa/reui/kit"');
+    expect(states).toContain("Skeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("EmptyState1");
-    expect(states).toContain("EmptyState4");
-    expect(states).toContain("TButton");
+    expect(states).toContain("EmptyState");
+    expect(states).toContain("Button");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load instances");
   });
 
   it("shows one-time hook credentials only in the wizard success step and composes shared controls", () => {
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
-    expect(oneTime).toContain("Integrations3");
+    expect(oneTime).toContain('from "@/components/techa/reui/kit"');
+    expect(oneTime).toContain("Callout");
+    expect(oneTime).toContain("Button");
     expect(oneTime).toContain("<ErrorWorkflowInstaller");
     expect(oneTime).toContain("<SendTestFailureControl");
     expect(oneTime).toContain("instanceId={credentials.instanceId}");
@@ -136,7 +136,6 @@ describe("instances route and UI contracts", () => {
     expect(oneTime).not.toContain("Blob");
     expect(oneTime).not.toContain("sendTestFailure");
     expect(oneTime).not.toContain("dangerouslySetInnerHTML");
-    const oneTimeVendor = read("apps/web/components/techa/app-ui/integrations/Integrations3.tsx");
     for (const token of [
       "Hook URL",
       "Webhook secret",
@@ -144,7 +143,7 @@ describe("instances route and UI contracts", () => {
       "Copy webhook secret",
       "Save these credentials now",
     ]) {
-      expect(oneTimeVendor, token).toContain(token);
+      expect(oneTime, token).toContain(token);
     }
 
     const installer = read(`${featureDir}/error-workflow-installer.tsx`);
@@ -171,22 +170,39 @@ describe("instances route and UI contracts", () => {
     expect(testControl).toContain("Test failure failed");
     expect(testControl).toContain("failureId");
     expect(testControl).toContain("failureDetailPath");
-    expect(testControl).toContain("<Link");
+    expect(testControl).toContain("ButtonLink");
     expect(testControl).toContain('variant="success"');
     expect(testControl).toContain('variant="error"');
     expect(testControl).toContain("Sending test failure…");
     expect(testControl).toContain('aria-live="polite"');
-    expect(testControl).toContain("loading={sending}");
+    expect(testControl).toContain("aria-busy={sending || undefined}");
     expect(testControl).toContain("disabled={sending || disabled}");
     expect(testControl).not.toContain("dangerouslySetInnerHTML");
 
     const onboarding = read(`${featureDir}/onboarding-dialog.tsx`);
     expect(onboarding).toContain("OneTimeCredentials");
-    expect(onboarding).toContain("AppDialog4");
+    expect(onboarding).toContain("Dialog");
     expect(onboarding).toContain("setCredentials(null)");
-    const dialogVendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx");
-    expect(dialogVendor).toContain("Instance connected");
-    expect(dialogVendor).toContain("Connect an n8n instance");
+    for (const token of [
+      "<Dialog",
+      "Input",
+      "Instance connected",
+      "Connect an n8n instance",
+      "noValidate",
+      'name="label"',
+      'name="base_url"',
+      'name="api_key"',
+      'type="password"',
+      "aria-invalid",
+      "aria-describedby",
+      'role="alert"',
+      'variant="error"',
+      "Connect instance",
+      "Connecting…",
+      "w-full sm:w-auto",
+    ]) {
+      expect(onboarding, token).toContain(token);
+    }
 
     // No browser persistence or server-side secret re-display.
     for (const file of [
@@ -239,15 +255,14 @@ describe("instances route and UI contracts", () => {
     expect(types).toContain("workflowJson");
   });
 
-  it("builds a validated onboarding wizard with Techa AppDialog4 and accessible fields", () => {
+  it("builds a validated onboarding wizard with ReUI Dialog and accessible fields", () => {
     const dialog = read(`${featureDir}/onboarding-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog4"');
-    expect(dialog).toContain("AppDialog4");
+    expect(dialog).toContain('from "@/components/techa/reui/kit"');
+    expect(dialog).toContain("Dialog");
     expect(dialog).toContain("handleSubmit");
-    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx");
     for (const token of [
-      "<TDialog",
-      "TInput",
+      "<Dialog",
+      "Input",
       "noValidate",
       'name="label"',
       'name="base_url"',
@@ -261,7 +276,7 @@ describe("instances route and UI contracts", () => {
       "Connecting…",
       "w-full sm:w-auto",
     ]) {
-      expect(vendor, token).toContain(token);
+      expect(dialog, token).toContain(token);
     }
     expect(dialog).not.toContain("window.confirm");
     const actions = read(`${featureDir}/actions.ts`);
@@ -273,16 +288,16 @@ describe("instances route and UI contracts", () => {
     expect(actions).toContain("INSTANCES_PATH = \"/app/instances\"");
   });
 
-  it("uses the Techa AppDialog2 / TDialog confirmation for rotate/disconnect with pending guards", () => {
+  it("uses the ReUI ConfirmDialog confirmation for rotate/disconnect with pending guards", () => {
     const dialog = read(`${featureDir}/confirm-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog2"');
-    expect(dialog).toContain("AppDialog2");
+    expect(dialog).toContain('from "@/components/techa/reui/confirm-dialog"');
+    expect(dialog).toContain("ConfirmDialog");
     expect(dialog).toContain("instanceActionCopy");
     expect(dialog).toContain("pending={pending}");
     expect(dialog).not.toContain("window.confirm");
-    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx");
-    expect(vendor).toContain("<TDialog");
-    expect(vendor).toContain("loading={pending}");
+    const vendor = read("apps/web/components/techa/reui/confirm-dialog.tsx");
+    expect(vendor).toContain("<Dialog");
+    expect(vendor).toContain("aria-busy={pending || undefined}");
     expect(vendor).toContain("disabled={pending}");
     expect(vendor).toContain("Cancel");
     expect(vendor).toContain("confirmLabel");
@@ -340,23 +355,15 @@ describe("instances route and UI contracts", () => {
       expect(source).toContain("min-w-0");
       expect(source).toContain("flex-col");
     }
-    for (const file of [
-      "apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx",
-      "apps/web/components/techa/app-ui/integrations/Integrations3.tsx",
-      "apps/web/components/techa/app-ui/integrations/Integrations2.tsx",
-      "apps/web/components/techa/app-ui/integrations/Integrations1.tsx",
-    ]) {
-      const source = read(file);
-      expect(source, file).toContain("min-w-0");
-      expect(source, file).toContain("flex-col");
-    }
-    expect(read("apps/web/components/techa/app-ui/integrations/Integrations1.tsx")).toContain("w-full sm:w-auto");
-    expect(read("apps/web/components/techa/app-ui/integrations/Integrations3.tsx")).toContain("break-all");
-    expect(read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx")).toContain("break-words");
+    expect(page).toContain("w-full sm:w-auto");
+    expect(row).toContain("break-all");
+    expect(oneTime).toContain("break-all");
+    expect(oneTime).toContain("Save these credentials now");
+    expect(oneTime).not.toContain("Integrations3");
     expect(installer).toContain("w-full sm:w-auto");
     expect(testControl).toContain("w-full sm:w-auto");
     expect(testControl).toContain("break-all");
-    expect(oneTime).toContain("Integrations3");
+    expect(oneTime).toContain("Callout");
     expect(page).not.toContain("overflow-x-scroll");
     expect(navRoute).not.toContain("SectionPlaceholder");
     const nav = read("apps/web/features/shell/nav.ts");

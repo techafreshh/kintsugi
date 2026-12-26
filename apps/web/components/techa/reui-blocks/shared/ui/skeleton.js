@@ -1,0 +1,1 @@
+import{cn as t}from"cn";import{jsx as n}from"react/jsx-runtime";function a({className:e,...o}){return n("div",{"data-slot":"skeleton",className:t("bg-muted rounded-md animate-pulse",e),...o})}export{a as Skeleton};

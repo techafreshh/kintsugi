@@ -171,45 +171,44 @@ describe("bench route and feature contracts", () => {
     );
 
     const states = read(`${FEATURE_DIR}/bench-states.tsx`);
-    expect(states).toContain('from "@/components/techa/kit"');
-    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState1"');
-    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
-    expect(states).toContain("TSkeleton");
+    expect(states).toContain('from "@/components/techa/reui/kit"');
+    expect(states).toContain("EmptyState");
+    expect(states).toContain("Skeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("TButton");
+    expect(states).toContain("Button");
     expect(states).toContain("Run npm run bench to produce the first result.");
     expect(states).toContain("Could not load WorkflowBench data");
     expect(states).toContain("Retry");
     expect(states).toContain("min-w-0");
   });
 
-  it("reuses Techa DataTable1, TBadge, and Stats1 for the leaderboard columns", () => {
+  it("reuses ReUI DataTable, Badge, and Stats1-style cards for the leaderboard columns", () => {
     const leaderboard = read(`${FEATURE_DIR}/bench-leaderboard.tsx`);
-    expect(leaderboard).toContain('from "@/components/techa/app-ui/data-table/DataTable1"');
-    expect(leaderboard).toContain('from "@/components/techa/kit"');
-    expect(leaderboard).toContain("DataTable1");
-    expect(leaderboard).toContain("TBadge");
+    expect(leaderboard).toContain('from "@/components/techa/reui/kit"');
+    expect(leaderboard).toContain("DataTable");
+    expect(leaderboard).toContain("Panel");
+    expect(leaderboard).toContain("Badge");
     for (const column of ["repair_success", "safety", "cost", "latency_ms"]) {
       expect(leaderboard, column).toContain(column);
     }
-    expect(leaderboard).toContain('tableLabel="WorkflowBench v0 leaderboard"');
+    expect(leaderboard).toContain('label="WorkflowBench v0 leaderboard"');
     expect(leaderboard).toContain("min-w-[44rem]");
     expect(leaderboard).toContain("min-w-0");
 
     const cards = read(`${FEATURE_DIR}/bench-summary-cards.tsx`);
-    expect(cards).toContain('from "@/components/techa/blocks/stats/Stats1"');
-    expect(cards).toContain("Stats1");
+    expect(cards).toContain('from "@/components/techa/reui/kit"');
+    expect(cards).toContain("Card");
+    expect(cards).toContain("IconTile");
     expect(cards).toContain("formatMetricValue");
-    const stats = read("apps/web/components/techa/blocks/stats/Stats1.tsx");
-    expect(stats).toContain("grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4");
-    expect(stats).toContain("font-mono");
-    expect(stats).toContain("tabular-nums");
+    expect(cards).toContain("grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4");
+    expect(cards).toContain("font-mono");
+    expect(cards).toContain("tabular-nums");
 
     const cases = read(`${FEATURE_DIR}/bench-cases.tsx`);
-    expect(cases).toContain('from "@/components/techa/app-ui/data-table/DataTable1"');
-    expect(cases).toContain('from "@/components/techa/kit"');
-    expect(cases).toContain("DataTable1");
-    expect(cases).toContain("TBadge");
+    expect(cases).toContain('from "@/components/techa/reui/kit"');
+    expect(cases).toContain("DataTable");
+    expect(cases).toContain("Panel");
+    expect(cases).toContain("Badge");
     expect(cases).toContain("Golden set cases");
     expect(cases).toMatch(/hidden[^"]*md:table-cell/);
     expect(cases).toContain("min-w-0");
@@ -217,10 +216,9 @@ describe("bench route and feature contracts", () => {
 
   it("always renders methodology with the exact command and metric definitions", () => {
     const methodology = read(`${FEATURE_DIR}/bench-methodology.tsx`);
-    expect(methodology).toContain('from "@/components/techa/blocks/faq/Faq1"');
-    expect(methodology).toContain('from "@/components/techa/kit"');
-    expect(methodology).toContain("Faq1");
-    expect(methodology).toContain("TAlert");
+    expect(methodology).toContain('from "@/components/techa/reui/kit"');
+    expect(methodology).toContain("Panel");
+    expect(methodology).toContain("Callout");
     expect(methodology).toContain("Methodology");
     expect(methodology).toContain("npm run bench");
     expect(methodology).toContain("npm run eval -- --bench");

@@ -2,13 +2,20 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TBadge, TButton, TAlert } from "@/components/techa/kit";
+import {
+  Badge,
+  Button,
+  Callout,
+  PageHeader,
+  Spinner,
+} from "@/components/techa/reui/kit";
 import {
   fetchWeeklyCsv,
   fetchWeeklyReport,
   WEEKLY_CSV_FILENAME,
 } from "./client";
 import { ReportsLoadingState, ReportsEmptyState, ReportsErrorState } from "./reports-states";
+import { ReportsChart } from "./reports-chart";
 import { ReportsSummaryCards } from "./reports-summary-cards";
 import { TopWorkflowsTable, WeeklyBreakdownTable } from "./reports-tables";
 import type { ReportsLoadState } from "./types";
@@ -107,53 +114,44 @@ export function ReportsPage(): React.ReactElement {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
-            Reports
-          </h1>
-          {state.status === "ready" && state.report.week !== "" ? (
-            <TBadge
-              variant="outline"
-              translate="no"
-              className="font-mono"
-            >
+      <PageHeader
+        title="Reports"
+        description="Weekly reliability summary computed on the server: failure totals, fix rate, MTTR, top recurring workflows, and replay accuracy for this workspace."
+        badge={
+          state.status === "ready" && state.report.week !== "" ? (
+            <Badge variant="outline" translate="no" className="font-mono">
               {state.report.week}
-            </TBadge>
-          ) : null}
-        </div>
-        <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
-          Weekly reliability summary computed on the server: failure totals, fix
-          rate, MTTR, top recurring workflows, and replay accuracy for this
-          workspace.
-        </p>
-      </header>
+            </Badge>
+          ) : undefined
+        }
+      />
 
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <TButton
+        <Button
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
           disabled={state.status !== "ready" || downloading}
-          loading={downloading}
+          aria-busy={downloading || undefined}
           onClick={() => {
             void handleDownloadCsv();
           }}
         >
+          {downloading ? <Spinner className="size-3.5" /> : null}
           Download CSV
-        </TButton>
+        </Button>
         <span
           aria-live="polite"
-          className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+          className="text-muted-foreground text-pretty text-xs"
         >
           {downloadHint}
         </span>
       </div>
 
       {downloadError !== null ? (
-        <TAlert variant="error" title="Could not download CSV">
+        <Callout variant="error" title="Could not download CSV">
           <p className="text-pretty break-words">{downloadError}</p>
-        </TAlert>
+        </Callout>
       ) : null}
 
       {state.status === "loading" ? (
@@ -166,6 +164,7 @@ export function ReportsPage(): React.ReactElement {
           {state.report.failures === 0 && state.report.replayTotal === 0 ? (
             <ReportsEmptyState />
           ) : null}
+          <ReportsChart weeks={state.report.weeks} />
           <TopWorkflowsTable workflows={state.report.topWorkflows} />
           <WeeklyBreakdownTable weeks={state.report.weeks} />
         </>

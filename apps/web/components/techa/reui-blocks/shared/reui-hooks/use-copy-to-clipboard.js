@@ -1,0 +1,1 @@
+"use client";import{useState as n}from"react";function a({timeout:o=2e3,onCopy:e}={}){let[t,i]=n(!1);return{isCopied:t,copyToClipboard:r=>{typeof window>"u"||!navigator.clipboard.writeText||r&&navigator.clipboard.writeText(r).then(()=>{i(!0),e&&e(),o!==0&&setTimeout(()=>{i(!1)},o)},console.error)}}}export{a as useCopyToClipboard};

@@ -228,14 +228,14 @@ describe("app shell route architecture", () => {
     expect(login).toContain("postLogin");
     expect(login).toContain("setSessionHint");
     expect(login).toContain('router.replace("/app")');
-    expect(login).toContain("Authentication1");
-    expect(read("apps/web/components/techa/app-ui/authentication/Authentication1.tsx")).toContain("Signing in…");
+    expect(login).toContain("AuthLogin");
+    expect(read("apps/web/components/techa/reui/auth-login.tsx")).toContain("Signing in…");
 
     const gate = read("apps/web/features/auth/auth-gate.tsx");
     expect(gate).toContain("Session expired");
-    expect(gate).toContain("TSkeleton");
+    expect(gate).toContain("Skeleton");
     expect(gate).toContain("Loading…");
-    expect(gate).toContain("TAlert");
+    expect(gate).toContain("Callout");
     expect(gate).toContain("Retry");
 
     const tenant = read("apps/web/features/auth/tenant-context.tsx");
@@ -243,7 +243,7 @@ describe("app shell route architecture", () => {
     expect(tenant).toContain("auth.user_id");
     expect(tenant).toContain("auth.role");
     expect(tenant).toContain("Verified");
-    expect(tenant).toContain('variant="success"');
+    expect(tenant).toContain('variant="success-light"');
 
     const provider = read("apps/web/features/auth/auth-context.tsx");
     expect(provider).toContain("fetchMe");
@@ -268,11 +268,12 @@ describe("app shell route architecture", () => {
     expect(isActiveNavPath("/audit", "/audit")).toBe(true);
   });
 
-  it("vendors the Techa input primitive and records it in the ledger", () => {
-    const kit = read("apps/web/components/techa/kit.tsx");
-    expect(kit).toContain("TInput");
+  it("vendors the ReUI input primitive and records it in the ledger", () => {
+    const kit = read("apps/web/components/techa/reui/kit.tsx");
+    expect(kit).toContain("Input");
     expect(kit).toContain("@/lib/utils");
-    expect(read("docs/UI_LIBRARY.md")).toContain("`input`");
+    expect(existsSync("apps/web/components/techa/reui-blocks/shared/ui/input.js")).toBe(true);
+    expect(read("docs/UI_LIBRARY.md")).toContain("`Input`");
   });
 });
 

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useRef, useState } from "react";
-import Authentication1 from "@/components/techa/app-ui/authentication/Authentication1";
+import AuthLogin from "@/components/techa/reui/auth-login";
 import { postLogin } from "./client";
 import { setSessionHint } from "./session-hint";
 import type { LoginInput } from "./types";
@@ -86,7 +86,7 @@ export function LoginPage(): React.ReactElement {
   }
 
   return (
-    <Authentication1
+    <AuthLogin
       email={email}
       password={password}
       tenantSlug={tenantSlug}

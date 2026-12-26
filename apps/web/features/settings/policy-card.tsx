@@ -1,5 +1,8 @@
 import type React from "react";
-import SettingsForm6 from "@/components/techa/app-ui/settings-form/SettingsForm6";
+import {
+  Badge,
+  Panel,
+} from "@/components/techa/reui/kit";
 
 interface RepairPolicyRule {
   name: string;
@@ -28,7 +31,29 @@ const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   },
 ];
 
-/** Fixed approval-only repair policy reference shown on the settings screen (Teacha `SettingsForm6`). */
+/** Fixed approval-only repair policy reference shown on the settings screen. */
 export function PolicyCard(): React.ReactElement {
-  return <SettingsForm6 rules={REPAIR_POLICY_RULES} />;
+  return (
+    <Panel
+      title="Repair policy"
+      description="Approval-only repair policy for this workspace. Unattended publishing and promotion are out of scope."
+      badge={<Badge variant="outline">Approval-only</Badge>}
+    >
+      <ul className="flex min-w-0 flex-col gap-2">
+        {REPAIR_POLICY_RULES.map((rule) => (
+          <li
+            key={rule.name}
+            className="border-border flex min-w-0 flex-col gap-1 rounded-lg border p-3"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Badge variant="outline">{rule.name}</Badge>
+            </div>
+            <p className="text-muted-foreground text-pretty text-xs">
+              {rule.summary}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
 }

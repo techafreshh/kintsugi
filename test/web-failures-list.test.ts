@@ -533,24 +533,24 @@ describe("failures list route and UI contracts", () => {
     expect(featureSource).toContain("router.replace");
   });
 
-  it("renders required copy and reuses Techa table/filter/states components", () => {
+  it("renders required copy and reuses ReUI table/filter/states components", () => {
     const states = read(`${featureDir}/failure-states.tsx`);
     const filtersSource = read(`${featureDir}/failure-filters.tsx`);
-    const filtersVendor = read("apps/web/components/techa/app-ui/filtering/Filtering2.tsx");
     const table = read(`${featureDir}/failures-table.tsx`);
     expect(states).toContain("No failures match these filters");
     expect(states).toContain("Could not load failures");
     expect(states).toContain("Loading…");
-    expect(states).toContain("TSkeleton");
-    expect(states).toContain("EmptyState4");
-    expect(filtersSource).toContain("Filtering2");
-    expect(filtersVendor).toContain("<TBadge");
-    expect(filtersVendor).toContain("<TSelect");
-    expect(filtersVendor).toContain("<TInput");
-    expect(filtersVendor).toContain("aria-pressed");
-    expect(filtersVendor).toContain("Clear filters");
-    expect(table).toContain("DataTable1");
-    expect(table).toContain("TBadge");
+    expect(states).toContain("Skeleton");
+    expect(states).toContain("EmptyState");
+    expect(filtersSource).toContain('from "@/components/techa/reui/kit"');
+    expect(filtersSource).toContain("SelectField");
+    expect(filtersSource).toContain("Input");
+    expect(filtersSource).toContain("Badge");
+    expect(filtersSource).toContain("aria-pressed");
+    expect(filtersSource).toContain("Clear filters");
+    expect(table).toContain("DataTable");
+    expect(table).toContain("Panel");
+    expect(table).toContain("Badge");
     expect(table).toContain("failureDetailPath");
     expect(table).toContain("<Link");
     expect(table).toContain("failureStatusLabel");
@@ -572,14 +572,17 @@ describe("failures list route and UI contracts", () => {
     expect(isActiveNavPath("/failures", "/instances")).toBe(false);
   });
 
-  it("vendors Techa table/filter components and records them in the ledger", () => {
+  it("vendors ReUI data-grid/select primitives and records them in the ledger", () => {
     for (const file of [
-      "apps/web/components/techa/app-ui/data-table/DataTable1.tsx",
-      "apps/web/components/techa/app-ui/filtering/Filtering2.tsx",
+      "apps/web/components/techa/reui/kit.tsx",
+      "apps/web/components/techa/reui-blocks/shared/ui/select.js",
+      "apps/web/components/techa/reui-blocks/shared/reui/data-grid/data-grid-table.js",
+      "apps/web/components/techa/reui-blocks/data-grid/filtering/DataGridFiltering1.js",
     ]) {
       expect(existsSync(file), file).toBe(true);
-      expect(read(file)).toContain("@/components/techa/kit");
     }
+    expect(read("apps/web/components/techa/reui/kit.tsx")).toContain("DataTable");
+    expect(read("apps/web/components/techa/reui/kit.tsx")).toContain("SelectField");
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("`select`");
     expect(ledger).toContain("`table`");

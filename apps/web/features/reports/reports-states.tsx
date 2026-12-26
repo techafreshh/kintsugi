@@ -1,7 +1,12 @@
 import type React from "react";
-import EmptyState1 from "@/components/techa/app-ui/empty-state/EmptyState1";
-import EmptyState4 from "@/components/techa/app-ui/empty-state/EmptyState4";
-import { TButton, TCard, TSkeleton } from "@/components/techa/kit";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  EmptyState,
+  Skeleton,
+} from "@/components/techa/reui/kit";
 
 /** Loading skeleton cards + table shape with a visible `Loading…` label. */
 export function ReportsLoadingState(): React.ReactElement {
@@ -13,47 +18,47 @@ export function ReportsLoadingState(): React.ReactElement {
     >
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => (
-          <TCard key={index} className="min-w-0">
-            <div className="flex min-w-0 flex-col gap-2 p-4">
+          <Card key={index} className="min-w-0 gap-0 overflow-hidden py-0">
+            <CardContent className="flex min-w-0 flex-col gap-2 p-4">
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <TSkeleton className="h-4 w-24 max-w-full" />
-                <span className="font-mono text-[10px] text-neutral-900/66 dark:text-neutral-100/66">
+                <Skeleton className="h-4 w-24 max-w-full" />
+                <span className="text-muted-foreground font-mono text-[10px]">
                   Loading…
                 </span>
               </div>
-              <TSkeleton className="h-8 w-24 max-w-full" />
-              <TSkeleton className="h-3 w-32 max-w-full" />
-            </div>
-          </TCard>
+              <Skeleton className="h-8 w-24 max-w-full" />
+              <Skeleton className="h-3 w-32 max-w-full" />
+            </CardContent>
+          </Card>
         ))}
       </div>
-      <TCard>
-        <div className="flex min-w-0 flex-col gap-1.5 border-b border-neutral-900/8 px-4 py-3.5 dark:border-neutral-100/8">
+      <Card>
+        <CardHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="text-balance text-[16px]/[20px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
+            <h2 className="cn-font-heading text-balance text-base leading-snug font-medium">
               Loading weekly report
             </h2>
-            <span className="font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+            <span className="text-muted-foreground font-mono text-xs">
               Loading…
             </span>
           </div>
-          <p className="text-pretty text-[13px]/[18px] text-neutral-900/66 dark:text-neutral-100/66">
+          <p className="text-muted-foreground text-pretty text-sm">
             Fetching the server-computed weekly aggregates.
           </p>
-        </div>
-        <div className="flex min-w-0 flex-col gap-3 p-4">
+        </CardHeader>
+        <CardContent className="flex min-w-0 flex-col gap-3">
           {Array.from({ length: 3 }, (_, index) => (
             <div
               key={index}
-              className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 p-3 dark:border-neutral-100/8"
+              className="border-border flex min-w-0 flex-wrap items-center gap-2 rounded-lg border p-3"
             >
-              <TSkeleton className="h-4 w-28 max-w-full" />
-              <TSkeleton className="h-4 w-20 max-w-full" />
-              <TSkeleton className="h-4 w-16 max-w-full" />
+              <Skeleton className="h-4 w-28 max-w-full" />
+              <Skeleton className="h-4 w-20 max-w-full" />
+              <Skeleton className="h-4 w-16 max-w-full" />
             </div>
           ))}
-        </div>
-      </TCard>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -61,7 +66,7 @@ export function ReportsLoadingState(): React.ReactElement {
 /** Empty state shown alongside zero-value KPI cards when nothing exists yet. */
 export function ReportsEmptyState(): React.ReactElement {
   return (
-    <EmptyState1
+    <EmptyState
       title="No failures recorded yet"
       description="Weekly summaries appear here once failures are captured, diagnosed, patched, or replayed. The CSV download always includes a current-week zero row. Connect an instance and send a test failure, or install the Error Workflow, to populate this report."
     />
@@ -77,7 +82,7 @@ export function ReportsErrorState({
   onRetry: () => void;
 }): React.ReactElement {
   return (
-    <EmptyState4
+    <EmptyState
       title="Could not load weekly report"
       description={
         <p className="text-pretty">
@@ -85,9 +90,9 @@ export function ReportsErrorState({
         </p>
       }
       action={
-        <TButton variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="outline" size="sm" onClick={onRetry}>
           Retry
-        </TButton>
+        </Button>
       }
     />
   );

@@ -76,22 +76,25 @@ describe("failure detail route and UI contracts", () => {
     expect(page).toContain("<ReplayCard");
   });
 
-  it("renders required copy with Techa components across detail states and sections", () => {
+  it("renders required copy with ReUI components across detail states and sections", () => {
     const states = read(`${featureDir}/detail-states.tsx`);
     expect(states).toContain("Failure not found");
     expect(states).toContain("Loading…");
-    expect(states).toContain("TSkeleton");
+    expect(states).toContain("Skeleton");
     expect(states).toContain("Could not load failure");
-    expect(states).toContain("EmptyState4");
-    expect(states).toContain("TButton");
+    expect(states).toContain("EmptyState");
+    expect(states).toContain("Button");
     expect(states).toContain("Retry");
-    expect(states).toContain("TBadge");
+    expect(states).toContain("Badge");
 
     const header = read(`${featureDir}/detail-header.tsx`);
-    expect(header).toContain("Monitoring3");
-    expect(header).toContain("TBadge");
+    expect(header).toContain('from "@/components/techa/reui/kit"');
+    expect(header).toContain("Badge");
+    expect(header).toContain("Button");
+    expect(header).toContain("ButtonLink");
+    expect(header).toContain("Callout");
+    expect(header).toContain("Card");
     expect(header).toContain("disabled");
-    expect(header).toContain("buttonClass");
     expect(header).toContain("approvalReviewLink");
     expect(header).toContain("Review in approvals");
     expect(header).toContain("reviewLink.available");
@@ -103,60 +106,61 @@ describe("failure detail route and UI contracts", () => {
     expect(header).toContain("Verified");
 
     const timeline = read(`${featureDir}/timeline-card.tsx`);
-    expect(timeline).toContain("AgentActivity4");
-    const timelineVendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity4.tsx");
-    expect(timelineVendor).toContain("TTable");
-    expect(timelineVendor).toContain("TBadge");
-    expect(timelineVendor).toContain("Execution timeline");
-    expect(timelineVendor).toContain("No timeline was captured");
+    expect(timeline).toContain('from "@/components/techa/reui/kit"');
+    expect(timeline).toContain("Timeline");
+    expect(timeline).toContain("TimelineItem");
+    expect(timeline).toContain("Panel");
+    expect(timeline).toContain("Badge");
+    expect(timeline).toContain("Execution timeline");
+    expect(timeline).toContain("No timeline was captured");
 
     const diagnosis = read(`${featureDir}/diagnosis-card.tsx`);
-    expect(diagnosis).toContain("ToolCalls1");
-    expect(diagnosis).toContain("AppDialog6");
-    expect(diagnosis).toContain("TBadge");
+    expect(diagnosis).toContain('from "@/components/techa/reui/kit"');
+    expect(diagnosis).toContain("Panel");
+    expect(diagnosis).toContain("Badge");
+    expect(diagnosis).toContain("Callout");
     expect(diagnosis).toContain("Diagnosis");
     expect(diagnosis).toContain("Patch refused");
     expect(diagnosis).toContain("No diagnosis yet");
-    const evidence = read("apps/web/components/techa/app-ui/app-dialog/AppDialog6.tsx");
-    expect(evidence).toContain("Evidence");
-    expect(evidence).toContain("Node");
-    expect(evidence).toContain("Path");
-    expect(evidence).toContain("Quote");
-    const metaGrid = read("apps/web/components/techa/app-ui/tool-calls/ToolCalls1.tsx");
-    expect(metaGrid).toContain("<dl");
-    expect(metaGrid).toContain("<dt");
-    expect(metaGrid).toContain("<dd");
+    expect(diagnosis).toContain("Evidence");
+    expect(diagnosis).toContain("Node");
+    expect(diagnosis).toContain("Path");
+    expect(diagnosis).toContain("Quote");
+    expect(diagnosis).toContain("<dl");
+    expect(diagnosis).toContain("<dt");
+    expect(diagnosis).toContain("<dd");
 
     const patch = read(`${featureDir}/patch-card.tsx`);
-    expect(patch).toContain('role="tab"');
+    expect(patch).toContain("TabsTrigger");
     expect(patch).toContain('aria-label="Patches"');
-    expect(patch).toContain("TBadge");
+    expect(patch).toContain("Badge");
     expect(patch).toContain("Risk");
     expect(patch).toContain("PatchDiffBody");
     expect(patch).toContain("No patch has been planned");
     const patchDiff = read(`${featureDir}/patch-diff.tsx`);
-    expect(patchDiff).toContain("ToolCalls3");
     expect(patchDiff).toContain("PatchDiffBody");
-    const diffVendor = read("apps/web/components/techa/app-ui/tool-calls/ToolCalls3.tsx");
-    expect(diffVendor).toContain("TTable");
-    expect(diffVendor).toContain("Before");
-    expect(diffVendor).toContain("After");
+    expect(patchDiff).toContain("DataTable");
+    expect(patchDiff).toContain("Before");
+    expect(patchDiff).toContain("After");
 
     const replay = read(`${featureDir}/replay-card.tsx`);
-    expect(replay).toContain("AgentActivity7");
+    expect(replay).toContain('from "@/components/techa/reui/kit"');
+    expect(replay).toContain("Panel");
+    expect(replay).toContain("DataTable");
+    expect(replay).toContain("TabsTrigger");
+    expect(replay).toContain("Badge");
     expect(replay).toContain("showReplayStatusBadge");
     expect(replay).toContain("isTerminalReplayOutcome");
     expect(replay).toContain("replayCountLabel");
     expect(replay).not.toContain("replays.length} replays");
-    const replayVendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx");
-    expect(replayVendor).toContain("Replay report");
-    expect(replayVendor).toContain("Mocked calls");
-    expect(replayVendor).toContain("Violations");
-    expect(replayVendor).toContain("Assertions");
-    expect(replayVendor).toContain("No replay has been recorded");
-    expect(replayVendor).toContain("Assertions stay pending");
-    expect(replayVendor).toContain("pending");
-    expect(replayVendor).toContain("TTable");
+    expect(replay).toContain("Replay report");
+    expect(replay).toContain("Mocked calls");
+    expect(replay).toContain("Violations");
+    expect(replay).toContain("Assertions");
+    expect(replay).toContain("No replay has been recorded");
+    expect(replay).toContain("Assertions stay pending");
+    expect(replay).toContain("pending");
+    expect(replay).toContain('label="Replay assertions"');
 
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("isTerminalReplayOutcome");
@@ -168,16 +172,18 @@ describe("failure detail route and UI contracts", () => {
     expect(format).toContain('"high"');
   });
 
-  it("vendors Techa tab/diff components and records them in the UI ledger", () => {
+  it("vendors ReUI tab/timeline blocks and records them in the UI ledger", () => {
     for (const file of [
-      "apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx",
-      "apps/web/components/techa/app-ui/tool-calls/ToolCalls3.tsx",
-      "apps/web/components/techa/app-ui/agent-activity/AgentActivity4.tsx",
+      "apps/web/components/techa/reui/kit.tsx",
+      "apps/web/components/techa/reui-blocks/shared/ui/tabs.js",
+      "apps/web/components/techa/reui-blocks/shared/reui/timeline.js",
+      "apps/web/components/techa/reui-blocks/application/timeline/Timeline1.js",
+      "apps/web/components/techa/reui-blocks/ai-agents/agent-activity/AgentActivity1.js",
     ]) {
       expect(existsSync(file), file).toBe(true);
-      expect(read(file)).toContain("@/components/techa/kit");
     }
-    expect(read("apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx")).toContain('role="tablist"');
+    expect(read("apps/web/components/techa/reui/kit.tsx")).toContain("TabsTrigger");
+    expect(read("apps/web/components/techa/reui/kit.tsx")).toContain("TimelineItem");
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("`tabs`");
     expect(ledger).toContain("`segmented-control`");

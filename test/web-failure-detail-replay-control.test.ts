@@ -330,45 +330,39 @@ describe("failure detail replay control contracts", () => {
     expect(client).toContain("replayQueueErrorMessage");
   });
 
-  it("renders the queue control with Techa AgentActivity2 view and Techa kit primitives", () => {
+  it("renders the queue control with ReUI primitives", () => {
     const control = read(`${featureDir}/replay-control.tsx`);
     expect(control).toContain('"use client"');
-    expect(control).toContain("AgentActivity2");
+    expect(control).toContain('from "@/components/techa/reui/kit"');
     for (const token of [
-      "<AgentActivity2",
-      "pending={pending}",
-      "queueable={queueable}",
-      "feedback=",
+      "SelectField",
+      "Button",
+      "Callout",
+      "Spinner",
+      "pending",
       "REPLAY_STRATEGY_CHOICES",
       "queueReplay",
       "onQueued",
       "replayQueueUnavailableReason",
-    ]) {
-      expect(control, token).toContain(token);
-    }
-    const vendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity2.tsx");
-    for (const token of [
-      "<TSelect",
-      "<TButton",
-      "<TAlert",
-      "loading={pending}",
       "Replay strategy",
       "Queue replay",
       "disabled={!queueable || pending}",
+      "aria-busy={pending || undefined}",
     ]) {
-      expect(vendor, token).toContain(token);
+      expect(control, token).toContain(token);
     }
   });
 
   it("composes the control in ReplayCard and polls the detail after queueing", () => {
     const card = read(`${featureDir}/replay-card.tsx`);
     expect(card).toContain("action?: React.ReactNode");
-    expect(card).toContain("AgentActivity7");
-    expect(card).toContain("action={action}");
-    const vendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx");
-    expect(vendor).toContain("Replay report");
-    expect(vendor).toContain("No replay has been recorded");
-    expect(vendor).toContain("action");
+    expect(card).toContain("Panel");
+    expect(card).toContain("TabsTrigger");
+    expect(card).toContain("Replay report");
+    expect(card).toContain("No replay has been recorded");
+    expect(card).toContain("Mocked calls");
+    expect(card).toContain("Assertions");
+    expect(card).toContain('label="Replay assertions"');
 
     const page = read(`${featureDir}/failure-detail-page.tsx`);
     for (const token of [

@@ -54,12 +54,12 @@ describe("signup route architecture", () => {
     expect(signup).toContain("postRegister");
     expect(signup).toContain("setSessionHint");
     expect(signup).toContain('router.replace("/app")');
-    expect(signup).toContain("Authentication7");
+    expect(signup).toContain("AuthSignup");
     expect(signup).toContain("normalizeWorkspaceSlug");
     expect(signup).toContain("slugRef");
     expect(signup).toContain("fieldErrors.slug");
     expect(signup).not.toContain("/api/");
-    const signupView = read("apps/web/components/techa/app-ui/authentication/Authentication7.tsx");
+    const signupView = read("apps/web/components/techa/reui/auth-signup.tsx");
     expect(signupView).toContain("tenant_name");
     expect(signupView).toContain("tenant_slug");
     expect(signupView).toContain("signup-workspace-slug-error");
@@ -69,8 +69,8 @@ describe("signup route architecture", () => {
 
   it("links /login to /signup and exports the new auth surface", () => {
     const login = read("apps/web/features/auth/login-page.tsx");
-    expect(login).toContain("Authentication1");
-    const loginView = read("apps/web/components/techa/app-ui/authentication/Authentication1.tsx");
+    expect(login).toContain("AuthLogin");
+    const loginView = read("apps/web/components/techa/reui/auth-login.tsx");
     expect(loginView).toContain('href="/signup"');
     expect(loginView).toContain("Create a workspace");
 

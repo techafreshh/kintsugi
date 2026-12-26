@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TBadge } from "@/components/techa/kit";
+import { Badge, PageHeader } from "@/components/techa/reui/kit";
 import { AuditEmptyState, AuditErrorState, AuditLoadingState } from "./audit-states";
 import { AuditTable } from "./audit-table";
 import { fetchAuditEvents, verifyAuditChain } from "./client";
@@ -93,22 +93,17 @@ export function AuditPage(): React.ReactElement {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
-            Audit
-          </h1>
-          {state.status === "ready" ? (
-            <TBadge variant="outline" className="font-mono">
+      <PageHeader
+        title="Audit"
+        description="Every automated decision made by the repair pipeline, listed newest first with its hash chain. Verify the chain on the server at any time."
+        badge={
+          state.status === "ready" ? (
+            <Badge variant="outline" className="font-mono">
               {countLabel}
-            </TBadge>
-          ) : null}
-        </div>
-        <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
-          Every automated decision made by the repair pipeline, listed newest
-          first with its hash chain. Verify the chain on the server at any time.
-        </p>
-      </header>
+            </Badge>
+          ) : undefined
+        }
+      />
 
       <VerifyPanel
         state={verifyState}

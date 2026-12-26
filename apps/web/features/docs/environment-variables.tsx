@@ -1,6 +1,10 @@
 import type React from "react";
-import Faq1 from "@/components/techa/blocks/faq/Faq1";
-import { TAlert } from "@/components/techa/kit";
+import {
+  Badge,
+  Callout,
+  DataTable,
+  Panel,
+} from "@/components/techa/reui/kit";
 
 interface EnvironmentVariable {
   name: string;
@@ -123,11 +127,26 @@ const ENVIRONMENT_VARIABLES: readonly EnvironmentVariable[] = [
 ];
 
 /**
- * Docs environment reference (issue #110, Techa blocks `Faq1`): variable
- * names and purposes only. Values are never rendered or interpolated into the
- * static export.
+ * Docs environment reference: variable names and purposes only. Values are
+ * never rendered or interpolated into the static export.
  */
 export function EnvironmentVariables(): React.ReactElement {
+  const rows = ENVIRONMENT_VARIABLES.map((variable) => ({
+    key: variable.name,
+    cells: [
+      <code
+        key="name"
+        translate="no"
+        className="font-mono text-xs break-all whitespace-normal"
+      >
+        {variable.name}
+      </code>,
+      <span key="purpose" className="text-pretty text-xs whitespace-normal">
+        {variable.purpose}
+      </span>,
+    ],
+  }));
+
   return (
     <section
       id="environment-variables"
@@ -135,13 +154,16 @@ export function EnvironmentVariables(): React.ReactElement {
       className="flex min-w-0 scroll-mt-6 flex-col gap-4"
     >
       <header className="flex min-w-0 flex-col gap-1.5">
+        <Badge variant="outline" className="w-fit font-mono">
+          Reference
+        </Badge>
         <h2
           id="environment-variables-heading"
-          className="text-balance font-serif text-[20px]/[26px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100"
+          className="cn-font-heading text-balance text-xl font-semibold tracking-tight"
         >
           Environment variables
         </h2>
-        <p className="max-w-2xl text-pretty font-serif text-[14px]/[22px] text-neutral-900/66 dark:text-neutral-100/66">
+        <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
           Configure Kintsugi Cloud through the deployment environment or a
           local, gitignored env file. Unset optional variables disable their
           feature instead of failing startup; POSTGRES_PASSWORD is required by
@@ -149,28 +171,28 @@ export function EnvironmentVariables(): React.ReactElement {
         </p>
       </header>
 
-      <div className="font-sans">
-        <TAlert variant="info" title="Names only, no values">
-          <p className="text-pretty">
-            This reference lists variable names and purposes only. Real values
-            belong in your environment or secret store and are never committed
-            to the repository or embedded in this static page.
-          </p>
-        </TAlert>
-      </div>
+      <Callout variant="info" title="Names only, no values">
+        <p className="text-pretty">
+          This reference lists variable names and purposes only. Real values
+          belong in your environment or secret store and are never committed to
+          the repository or embedded in this static page.
+        </p>
+      </Callout>
 
-      <div className="font-sans">
-        <Faq1
-          title="Reference"
-          headingLevel="h3"
-          items={ENVIRONMENT_VARIABLES.map((variable) => ({
-            key: variable.name,
-            question: variable.name,
-            monoQuestion: true,
-            answer: variable.purpose,
-          }))}
+      <Panel
+        title="Reference"
+        description="Variable names and what each one controls."
+      >
+        <DataTable
+          label="Environment variables"
+          columns={[
+            { key: "variable", label: "Variable" },
+            { key: "purpose", label: "Purpose" },
+          ]}
+          rows={rows}
+          minWidthClassName="min-w-[30rem]"
         />
-      </div>
+      </Panel>
     </section>
   );
 }

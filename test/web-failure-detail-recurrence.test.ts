@@ -286,7 +286,10 @@ describe("failure detail recurrence UI wiring", () => {
       expect(existsSync(`${detailDir}/${file}`), file).toBe(true);
     }
     const card = read(`${detailDir}/recurrence-card.tsx`);
-    expect(card).toContain("List10");
+    expect(card).toContain('from "@/components/techa/reui/kit"');
+    expect(card).toContain("Panel");
+    expect(card).toContain("Badge");
+    expect(card).toContain("ButtonLink");
     expect(card).toContain("priorFailure");
     expect(card).toContain("priorPatchStatus");
     expect(card).toContain("priorFailureStatus");
@@ -294,13 +297,10 @@ describe("failure detail recurrence UI wiring", () => {
     expect(card).toContain("formatTimestamp");
     expect(card).toContain("targetPatchId !== null");
     expect(card).not.toContain("fetch(");
-    const list10 = read("apps/web/components/techa/app-ui/list/List10.tsx");
-    expect(list10).toContain("No prior patch is available to roll back");
-    expect(list10).toContain("proposal.rollbackEndpoint !== null");
-    expect(list10).toContain("<TCard");
-    expect(list10).toContain("<TBadge");
+    expect(card).toContain("No prior patch is available to roll back");
+    expect(card).toContain("proposal.rollbackEndpoint !== null");
     for (const text of ["Recurrence", "Rollback proposal", "Rollback proposed", "Prior failure", "Fingerprint", "Target patch"]) {
-      expect(list10, text).toContain(text);
+      expect(card, text).toContain(text);
     }
 
     const page = read(`${detailDir}/failure-detail-page.tsx`);
@@ -321,6 +321,6 @@ describe("failure detail recurrence UI wiring", () => {
     expect(table).toContain("Rollback proposed");
     expect(table).toContain("failure.priorFailureId");
     expect(table).toContain("failure.rollbackProposed");
-    expect(table).toContain("TBadge");
+    expect(table).toContain("Badge");
   });
 });

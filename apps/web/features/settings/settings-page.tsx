@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import SettingsForm1 from "@/components/techa/app-ui/settings-form/SettingsForm1";
+import { PageHeader } from "@/components/techa/reui/kit";
 import { postLogout } from "@/features/auth";
 import { fetchInstances, type InstanceItem } from "@/features/instances";
 import { fetchSettings } from "./client";
@@ -98,7 +98,11 @@ export function SettingsPage(): React.ReactElement {
   }, [router]);
 
   return (
-    <SettingsForm1 description="Workspace identity, instance token policy, notification channels, effective server limits, and the approval-only repair policy for this deployment.">
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader
+        title="Settings"
+        description="Workspace identity, instance token policy, notification channels, effective server limits, and the approval-only repair policy for this deployment."
+      />
       {state.status === "loading" ? (
         <SettingsLoadingState />
       ) : state.status === "error" ? (
@@ -123,6 +127,6 @@ export function SettingsPage(): React.ReactElement {
           <PolicyCard />
         </div>
       )}
-    </SettingsForm1>
+    </div>
   );
 }

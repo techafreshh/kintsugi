@@ -1,0 +1,1 @@
+import{jsx as e}from"react/jsx-runtime";var o=l=>e("svg",{...l,fill:"none",viewBox:"100 100 312 312",children:e("path",{fill:"#533afd",fillRule:"evenodd",d:"m120 392 272-57.683V120l-272 58.357z",clipRule:"evenodd"})});export{o as Stripe};

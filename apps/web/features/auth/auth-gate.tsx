@@ -1,48 +1,48 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useEffect } from "react";
-import EmptyState4 from "@/components/techa/app-ui/empty-state/EmptyState4";
 import {
-  TAlert,
-  TButton,
-  TCard,
-  TSkeleton,
-  buttonClass,
-} from "@/components/techa/kit";
+  Button,
+  ButtonLink,
+  Callout,
+  Card,
+  CardContent,
+  EmptyState,
+  Skeleton,
+} from "@/components/techa/reui/kit";
 import { useAuth } from "./auth-context";
 
 function AuthLoadingState(): React.ReactElement {
   return (
-    <TCard className="min-w-0">
-      <div className="flex min-w-0 flex-col gap-2 p-4">
+    <Card className="min-w-0">
+      <CardContent className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-[20px]/[24px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
+          <h1 className="cn-font-heading text-xl font-semibold tracking-tight">
             Loading workspace
           </h1>
-          <span className="font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+          <span className="text-muted-foreground font-mono text-xs">
             Loading…
           </span>
         </div>
-        <p className="text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
+        <p className="text-muted-foreground text-pretty text-sm">
           Checking your session and loading tenant context.
         </p>
         <div className="mt-2 flex min-w-0 flex-col gap-2">
-          <TSkeleton className="h-4 w-full" />
-          <TSkeleton className="h-4 w-5/6" />
-          <TSkeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+          <Skeleton className="h-4 w-2/3" />
         </div>
-      </div>
-    </TCard>
+      </CardContent>
+    </Card>
   );
 }
 
 /**
- * Gates authenticated route content. Loading shows the Techa skeleton;
- * expired sessions render the inline `Session expired` error state; other
- * failures render the Techa error surface with Retry; signed-out visitors redirect.
+ * Gates authenticated route content. Loading shows the ReUI skeleton;
+ * expired sessions render the inline `Session expired` alert; other failures
+ * render the ReUI empty-state surface with Retry; signed-out visitors redirect.
  */
 export function AuthGate({
   children,
@@ -64,20 +64,20 @@ export function AuthGate({
   }
   if (status === "expired") {
     return (
-      <TAlert variant="error" title="Session expired">
+      <Callout variant="error" title="Session expired">
         <p className="text-pretty">
           Your session is no longer valid. Sign in again to continue.
         </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Link href="/login" className={buttonClass("outline", "sm")}>
+          <ButtonLink href="/login" variant="outline" size="sm">
             Sign in
-          </Link>
+          </ButtonLink>
         </div>
-      </TAlert>
+      </Callout>
     );
   }
   return (
-    <EmptyState4
+    <EmptyState
       title="Unable to load session"
       description={
         <p className="text-pretty">
@@ -85,9 +85,9 @@ export function AuthGate({
         </p>
       }
       action={
-        <TButton variant="outline" size="sm" onClick={() => void refresh()}>
+        <Button variant="outline" size="sm" onClick={() => void refresh()}>
           Retry
-        </TButton>
+        </Button>
       }
     />
   );

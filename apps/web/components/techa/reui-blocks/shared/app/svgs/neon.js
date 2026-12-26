@@ -1,0 +1,1 @@
+import{jsx as o,jsxs as e}from"react/jsx-runtime";var t=V=>e("svg",{...V,viewBox:"0 0 64 64",fill:"none",children:[o("title",{children:"Neon"}),o("path",{d:"M63 0.0177909V63.5526L38.4178 42.2501V63.5526H0V0L63 0.0177909ZM7.72251 55.8389H30.6953V25.3238L55.2779 47.0476V7.72922L7.72251 7.71559V55.8389Z",fill:"#37C38F"})]});export{t as Neon};

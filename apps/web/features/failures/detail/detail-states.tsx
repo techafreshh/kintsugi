@@ -1,34 +1,34 @@
-import Link from "next/link";
 import type React from "react";
-import EmptyState1 from "@/components/techa/app-ui/empty-state/EmptyState1";
-import EmptyState4 from "@/components/techa/app-ui/empty-state/EmptyState4";
 import {
-  TButton,
-  TBadge,
-  TCard,
-  TSkeleton,
-  buttonClass,
-} from "@/components/techa/kit";
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  CardContent,
+  CardHeader,
+  EmptyState,
+  Skeleton,
+} from "@/components/techa/reui/kit";
 import { FAILURES_BACK_PATH } from "./paths";
 
 function SkeletonSectionCard({ label }: { label: string }): React.ReactElement {
   return (
-    <TCard aria-hidden="true">
-      <div className="flex min-w-0 flex-col gap-1.5 border-b border-neutral-900/8 px-4 py-3.5 dark:border-neutral-100/8">
+    <Card aria-hidden="true">
+      <CardHeader>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="text-[16px]/[20px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
+          <h2 className="cn-font-heading min-w-0 text-base leading-snug font-medium">
             {label}
           </h2>
-          <TSkeleton className="h-4 w-14" />
+          <Skeleton className="h-4 w-14" />
         </div>
-        <TSkeleton className="h-3 w-full max-w-72" />
-      </div>
-      <div className="flex min-w-0 flex-col gap-2.5 p-4 sm:p-6">
-        <TSkeleton className="h-4 w-full" />
-        <TSkeleton className="h-4 w-11/12" />
-        <TSkeleton className="h-4 w-2/3" />
-      </div>
-    </TCard>
+        <Skeleton className="h-3 w-full max-w-72" />
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-2.5">
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-11/12" />
+        <Skeleton className="h-4 w-2/3" />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -36,27 +36,27 @@ function SkeletonSectionCard({ label }: { label: string }): React.ReactElement {
 export function FailureDetailLoadingState(): React.ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-4" aria-busy="true">
-      <TCard>
-        <div className="flex min-w-0 flex-col gap-2 p-4 sm:p-6">
+      <Card>
+        <CardContent className="flex min-w-0 flex-col gap-2 p-4 sm:p-6">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-[20px]/[26px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
+            <h1 className="cn-font-heading text-balance text-xl font-semibold tracking-tight">
               Loading failure
             </h1>
-            <span className="font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+            <span className="text-muted-foreground font-mono text-xs">
               Loading…
             </span>
           </div>
-          <TSkeleton className="h-3 w-64 max-w-full" />
+          <Skeleton className="h-3 w-64 max-w-full" />
           <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }, (_, index) => (
               <div key={index} className="flex min-w-0 flex-col gap-1.5">
-                <TSkeleton className="h-3 w-16" />
-                <TSkeleton className="h-4 w-full" />
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-4 w-full" />
               </div>
             ))}
           </div>
-        </div>
-      </TCard>
+        </CardContent>
+      </Card>
       <SkeletonSectionCard label="Execution timeline" />
       <SkeletonSectionCard label="Diagnosis" />
       <SkeletonSectionCard label="LLM trace" />
@@ -70,13 +70,13 @@ export function FailureDetailLoadingState(): React.ReactElement {
 /** Not-found state for unknown or cross-tenant failure ids. */
 export function FailureNotFoundState(): React.ReactElement {
   return (
-    <EmptyState1
+    <EmptyState
       title="Failure not found"
       description="This failure id does not exist or belongs to another workspace. Check the id or return to the failure queue."
       action={
-        <Link href={FAILURES_BACK_PATH} className={buttonClass("outline", "sm")}>
+        <ButtonLink href={FAILURES_BACK_PATH} variant="outline" size="sm">
           Back to failures
-        </Link>
+        </ButtonLink>
       }
     />
   );
@@ -92,10 +92,10 @@ export function FailureDetailErrorState({
 }): React.ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
+      <h1 className="cn-font-heading text-balance text-2xl font-semibold tracking-tight">
         Failure detail
       </h1>
-      <EmptyState4
+      <EmptyState
         title="Could not load failure"
         description={
           <p className="text-pretty">
@@ -103,9 +103,9 @@ export function FailureDetailErrorState({
           </p>
         }
         action={
-          <TButton variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" size="sm" onClick={onRetry}>
             Retry
-          </TButton>
+          </Button>
         }
       />
     </div>
@@ -119,11 +119,9 @@ export function SectionEmptyState({
   message: string;
 }): React.ReactElement {
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5 p-4 sm:p-6">
-      <TBadge variant="secondary">Empty</TBadge>
-      <p className="text-pretty text-[13px]/[18px] text-neutral-900/66 dark:text-neutral-100/66">
-        {message}
-      </p>
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <Badge variant="secondary">Empty</Badge>
+      <p className="text-muted-foreground text-pretty text-sm">{message}</p>
     </div>
   );
 }

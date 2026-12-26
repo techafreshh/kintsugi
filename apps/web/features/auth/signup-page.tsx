@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useRef, useState } from "react";
-import Authentication7 from "@/components/techa/app-ui/authentication/Authentication7";
+import AuthSignup from "@/components/techa/reui/auth-signup";
 import { postRegister } from "./client";
 import { setSessionHint } from "./session-hint";
 import type { RegisterInput } from "./types";
@@ -118,7 +118,7 @@ export function SignupPage(): React.ReactElement {
   }
 
   return (
-    <Authentication7
+    <AuthSignup
       workspaceName={workspaceName}
       workspaceSlug={workspaceSlug}
       email={email}

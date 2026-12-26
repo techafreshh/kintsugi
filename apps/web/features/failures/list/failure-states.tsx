@@ -1,39 +1,44 @@
 import type React from "react";
-import EmptyState1 from "@/components/techa/app-ui/empty-state/EmptyState1";
-import EmptyState4 from "@/components/techa/app-ui/empty-state/EmptyState4";
-import { TButton, TCard, TSkeleton } from "@/components/techa/kit";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  EmptyState,
+  Skeleton,
+} from "@/components/techa/reui/kit";
 
 /** Loading skeleton sized like the table density, with a visible label. */
 export function FailuresLoadingState(): React.ReactElement {
   return (
-    <TCard aria-busy="true">
-      <div className="flex min-w-0 flex-col gap-1.5 border-b border-neutral-900/8 px-4 py-3.5 dark:border-neutral-100/8">
+    <Card aria-busy="true">
+      <CardHeader>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="text-[16px]/[20px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
+          <h2 className="cn-font-heading text-base leading-snug font-medium">
             Loading failures
           </h2>
-          <span className="font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+          <span className="text-muted-foreground font-mono text-xs">
             Loading…
           </span>
         </div>
-        <p className="text-[13px]/[18px] text-pretty text-neutral-900/66 dark:text-neutral-100/66">
+        <p className="text-muted-foreground text-pretty text-sm">
           Fetching failures for this workspace.
         </p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-3 px-4 py-3.5">
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 6 }, (_, index) => (
           <div
             key={index}
-            className="flex min-w-0 items-center gap-3 border-b border-neutral-900/8 pb-3 last:border-b-0 last:pb-0 dark:border-neutral-100/8"
+            className="border-border flex min-w-0 items-center gap-3 border-b pb-3 last:border-b-0 last:pb-0"
           >
-            <TSkeleton className="h-4 w-32 sm:w-64" />
-            <TSkeleton className="h-5 w-20 shrink-0" />
-            <TSkeleton className="hidden h-4 w-32 sm:block" />
-            <TSkeleton className="ml-auto hidden h-4 w-28 md:block" />
+            <Skeleton className="h-4 w-32 sm:w-64" />
+            <Skeleton className="h-5 w-20 shrink-0" />
+            <Skeleton className="hidden h-4 w-32 sm:block" />
+            <Skeleton className="ml-auto hidden h-4 w-28 md:block" />
           </div>
         ))}
-      </div>
-    </TCard>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -44,7 +49,7 @@ export function FailuresEmptyState({
   hasActiveFilters: boolean;
 }): React.ReactElement {
   return (
-    <EmptyState1
+    <EmptyState
       title="No failures match these filters"
       description={
         hasActiveFilters
@@ -64,7 +69,7 @@ export function FailuresErrorState({
   onRetry: () => void;
 }): React.ReactElement {
   return (
-    <EmptyState4
+    <EmptyState
       title="Could not load failures"
       description={
         <p className="text-pretty">
@@ -72,9 +77,9 @@ export function FailuresErrorState({
         </p>
       }
       action={
-        <TButton variant="outline" size="sm" onClick={onRetry}>
+        <Button variant="outline" size="sm" onClick={onRetry}>
           Retry
-        </TButton>
+        </Button>
       }
     />
   );

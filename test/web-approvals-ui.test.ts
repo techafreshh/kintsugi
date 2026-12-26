@@ -72,10 +72,13 @@ describe("approvals route and UI contracts", () => {
     expect(page).not.toContain("popstate");
   });
 
-  it("reuses Techa approval row, states, summary, and dialog components", () => {
+  it("reuses ReUI approval row, states, summary, and dialog components", () => {
     const row = read(`${featureDir}/approval-row.tsx`);
-    expect(row).toContain('from "@/components/techa/app-ui/agent-approval/AgentApproval2"');
-    expect(row).toContain("AgentApproval2");
+    expect(row).toContain('from "@/components/techa/reui/kit"');
+    expect(row).toContain("Card");
+    expect(row).toContain("Badge");
+    expect(row).toContain("Button");
+    expect(row).toContain("Callout");
     expect(row).toContain("failureDetailPath");
     expect(row).toContain("formatTimestamp");
     expect(row).toContain("ApprovalDiffSummary");
@@ -83,30 +86,24 @@ describe("approvals route and UI contracts", () => {
     expect(row).toContain("approvalActionDisabledReason");
     expect(row).toContain("role: string | null");
     expect(row).toContain("selected?: boolean");
-    const rowVendor = read("apps/web/components/techa/app-ui/agent-approval/AgentApproval2.tsx");
     for (const token of [
-      'from "@/components/techa/kit"',
-      "TCard",
-      "TBadge",
-      "TButton",
-      "TAlert",
-      "data-slot=\"approval-action-reason\"",
+      'data-slot="approval-action-reason"',
       "text-pretty",
       'aria-live="polite"',
       "No further approval actions are available.",
-      "flex-col gap-2",
-      "sm:flex-row",
+      "flex min-w-0 w-full flex-col gap-2 sm:flex-row",
       "w-full sm:w-auto",
       "min-w-0",
       'data-state={selected ? "selected" : undefined}',
     ]) {
-      expect(rowVendor, token).toContain(token);
+      expect(row, token).toContain(token);
     }
 
     const summary = read(`${featureDir}/approval-diff-summary.tsx`);
-    expect(summary).toContain("<TBadge");
+    expect(summary).toContain("<Badge");
     expect(summary).toContain("approvalDiffCountLabel");
     expect(summary).toContain("No diff or operations were recorded for this patch.");
+
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("changes");
     expect(format).toContain("change");
@@ -117,29 +114,29 @@ describe("approvals route and UI contracts", () => {
     expect(review).toContain("PatchDiffBody");
     expect(review).toContain("Side-by-side diff");
     expect(review).toContain("min-w-0");
+    expect(review).toContain("Panel");
 
     const states = read(`${featureDir}/approval-states.tsx`);
-    expect(states).toContain("TSkeleton");
+    expect(states).toContain("Skeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("EmptyState1");
-    expect(states).toContain("EmptyState4");
-    expect(states).toContain("TButton");
+    expect(states).toContain("EmptyState");
+    expect(states).toContain("Button");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load approvals");
   });
 
-  it("uses the Techa AppDialog2 / TDialog confirmation with pending guards", () => {
+  it("uses the ReUI ConfirmDialog confirmation with pending guards", () => {
     const dialog = read(`${featureDir}/confirm-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog2"');
-    expect(dialog).toContain("AppDialog2");
+    expect(dialog).toContain('from "@/components/techa/reui/confirm-dialog"');
+    expect(dialog).toContain("ConfirmDialog");
     expect(dialog).toContain("approvalActionCopy");
     expect(dialog).toContain("pending={pending}");
     expect(dialog).not.toContain("window.confirm");
-    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx");
-    expect(vendor).toContain("<TDialog");
-    expect(vendor).toContain("title={title}");
-    expect(vendor).toContain("loading={pending}");
+    const vendor = read("apps/web/components/techa/reui/confirm-dialog.tsx");
+    expect(vendor).toContain("<Dialog");
+    expect(vendor).toContain("<DialogTitle>{title}</DialogTitle>");
     expect(vendor).toContain("disabled={pending}");
+    expect(vendor).toContain("aria-busy={pending || undefined}");
     expect(vendor).toContain("Cancel");
     expect(vendor).toContain("confirmLabel");
     const actions = read(`${featureDir}/actions.ts`);
@@ -171,16 +168,17 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("return \"rejected\"");
   });
 
-  it("vendors Techa modal + kit components and records them in the UI ledger", () => {
+  it("vendors ReUI dialog + kit components and records them in the UI ledger", () => {
     for (const file of [
-      "apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx",
-      "apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx",
-      "apps/web/components/techa/kit.tsx",
+      "apps/web/components/techa/reui/confirm-dialog.tsx",
+      "apps/web/components/techa/reui/kit.tsx",
+      "apps/web/components/techa/reui-blocks/application/dialog/Dialog2.js",
+      "apps/web/components/techa/reui-blocks/application/wizard/Wizard1.js",
     ]) {
       expect(existsSync(file), file).toBe(true);
     }
-    expect(read("apps/web/components/techa/kit.tsx")).toContain("TDialog");
-    expect(read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx")).toContain("@/components/techa/kit");
+    expect(read("apps/web/components/techa/reui/kit.tsx")).toContain("Dialog");
+    expect(read("apps/web/components/techa/reui/confirm-dialog.tsx")).toContain("@/components/techa/reui/kit");
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("`dialog`");
     expect(ledger).toContain("`scroll-area`");
@@ -188,8 +186,8 @@ describe("approvals route and UI contracts", () => {
     const agents = read("AGENTS.md");
     expect(agents).toContain("apps/web/features/approvals/");
     expect(agents).toContain("ApprovalsPage");
-    expect(agents).toContain("`dialog`");
-    expect(agents).toContain("`scroll-area`");
+    expect(agents).toContain("ConfirmDialog");
+    expect(agents).toContain("Dialog");
   });
 
   it("links the failures queue header to the approvals queue", () => {
@@ -198,8 +196,8 @@ describe("approvals route and UI contracts", () => {
     );
     expect(failuresPage).toContain("Approvals queue");
     expect(failuresPage).toContain("APPROVALS_PATH");
-    expect(failuresPage).toContain("buttonClass");
-    expect(failuresPage).toContain("next/link");
+    expect(failuresPage).toContain("ButtonLink");
+    expect(failuresPage).toContain("PageHeader");
     expect(read(`${featureDir}/actions.ts`)).toContain(
       'APPROVALS_PATH = "/app/approvals"',
     );

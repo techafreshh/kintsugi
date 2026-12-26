@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type React from "react";
-import { TPageTitle, buttonClass } from "@/components/techa/kit";
+import { ButtonLink, PageHeader } from "@/components/techa/reui/kit";
 import { APPROVALS_PATH } from "@/features/approvals/actions";
 import {
   Suspense,
@@ -117,21 +116,15 @@ function FailuresListScreen(): React.ReactElement {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <TPageTitle>Failures</TPageTitle>
-          <Link
-            href={APPROVALS_PATH}
-            className={buttonClass("outline", "sm")}
-          >
+      <PageHeader
+        title="Failures"
+        description="Scan failures across connected n8n instances, filter the queue, and open a failure to review its diagnosis, patch, and verification."
+        actions={
+          <ButtonLink href={APPROVALS_PATH} variant="outline" size="sm">
             Approvals queue
-          </Link>
-        </div>
-        <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
-          Scan failures across connected n8n instances, filter the queue, and
-          open a failure to review its diagnosis, patch, and verification.
-        </p>
-      </header>
+          </ButtonLink>
+        }
+      />
 
       {state.status === "loading" ? (
         <FailuresLoadingState />

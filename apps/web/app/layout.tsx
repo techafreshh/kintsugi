@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type React from "react";
+import { ThemeProvider } from "@/components/techa/reui/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,15 +13,15 @@ export const metadata: Metadata = {
     "Operator console for the Kintsugi self-repairing agent: failures, instances, audit, and reports.",
 };
 
-/** Matches DESIGN.md `--background` so browser chrome blends with the shell. */
+/** ReUI nova light + dark theme; the default dark class is applied by next-themes. */
 export const viewport: Viewport = {
-  colorScheme: "dark",
-  themeColor: "#0a0c0f",
+  colorScheme: "dark light",
 };
 
 /**
- * Thin root layout: owns html/body chrome and metadata only. The authenticated
- * app shell lives in `(app)/layout.tsx`; `/login` renders without the rail.
+ * Thin root layout: owns html/body chrome, theme provider, and metadata only.
+ * The authenticated app shell lives in `(app)/layout.tsx`; `/login` renders
+ * without the rail.
  */
 export default function RootLayout({
   children,
@@ -28,9 +29,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }): React.ReactElement {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

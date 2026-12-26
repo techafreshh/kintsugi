@@ -159,15 +159,15 @@ describe("fetchFailureDetailForViewer preview fallback", () => {
 });
 
 describe("preview badge and detail wiring contracts", () => {
-  it("labels preview sessions truthfully with the Techa Badge", () => {
+  it("labels preview sessions truthfully with the ReUI Badge", () => {
     const tenant = read("apps/web/features/auth/tenant-context.tsx");
-    expect(tenant).toContain('from "@/components/techa/kit"');
-    expect(tenant).toContain("TBadge");
+    expect(tenant).toContain('from "@/components/techa/reui/kit"');
+    expect(tenant).toContain("Badge");
     expect(tenant).toContain("auth.preview === true");
     expect(tenant).toContain("Preview");
     expect(tenant).toContain("Verified");
     expect(tenant).toContain('variant="outline"');
-    expect(tenant).toContain('variant="success"');
+    expect(tenant).toContain('variant="success-light"');
     expect(tenant).toContain("auth.role");
   });
 

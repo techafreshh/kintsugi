@@ -3,16 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type React from "react";
-import DataTable1 from "@/components/techa/app-ui/data-table/DataTable1";
-import { TBadge, toTBadgeVariant } from "@/components/techa/kit";
+import {
+  Badge,
+  DataTable,
+  Panel,
+  badgeVariant,
+} from "@/components/techa/reui/kit";
 import { emptyValue, formatTimestamp } from "../format";
 import { failureDetailPath } from "./paths";
 import { failureStatusBadgeVariant, failureStatusLabel } from "./status";
 import type { FailureListItem } from "./types";
 
 /**
- * Failure queue table (Teacha `DataTable1`). Rows navigate to their failure
- * detail; the shared table wrapper owns horizontal scrolling on narrow screens.
+ * Failure queue table adapted from ReUI `DataGridFiltering1`. Rows navigate
+ * to their failure detail; the wrapper owns horizontal scrolling on mobile.
  */
 export function FailuresTable({
   failures,
@@ -64,32 +68,34 @@ export function FailuresTable({
           key="id"
           href={href}
           title={failure.id}
-          className="block max-w-[8.5rem] truncate rounded-[var(--rb-r-sm,6px)] font-mono text-[12px]/[16px] text-neutral-900 underline-offset-4 outline-none transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100 sm:max-w-[16rem]"
+          className="block max-w-[8.5rem] truncate font-mono text-xs underline-offset-4 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 sm:max-w-[16rem]"
         >
           {failure.id}
         </Link>,
         <div key="status" className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <TBadge variant={toTBadgeVariant(failureStatusBadgeVariant(failure.status))}>
+          <Badge
+            variant={badgeVariant(failureStatusBadgeVariant(failure.status))}
+          >
             {failureStatusLabel(failure.status)}
-          </TBadge>
+          </Badge>
           {failure.priorFailureId !== null &&
           failure.priorFailureId !== undefined ? (
-            <TBadge variant="secondary">Recurrence</TBadge>
+            <Badge variant="secondary">Recurrence</Badge>
           ) : null}
           {failure.rollbackProposed === true ? (
-            <TBadge variant="warning">Rollback proposed</TBadge>
+            <Badge variant="warning-light">Rollback proposed</Badge>
           ) : null}
         </div>,
         <span
           key="workflow"
-          className="block max-w-[10rem] truncate font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+          className="text-muted-foreground block max-w-[10rem] truncate font-mono text-xs"
           title={emptyValue(failure.workflowId)}
         >
           {emptyValue(failure.workflowId)}
         </span>,
         <span
           key="instance"
-          className="block max-w-[10rem] truncate font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+          className="text-muted-foreground block max-w-[10rem] truncate font-mono text-xs"
           title={emptyValue(failure.instanceId)}
         >
           {emptyValue(failure.instanceId)}
@@ -97,7 +103,7 @@ export function FailuresTable({
         <time
           key="created"
           dateTime={failure.createdAt ?? undefined}
-          className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900/66 dark:text-neutral-100/66"
+          className="text-muted-foreground font-mono text-xs tabular-nums"
         >
           {formatTimestamp(failure.createdAt)}
         </time>,
@@ -106,25 +112,40 @@ export function FailuresTable({
   });
 
   return (
-    <DataTable1
+    <Panel
       title="Failure queue"
       description="Select a row to open its failure detail."
       badge={
-        <TBadge variant="outline" className="font-mono">
+        <Badge variant="outline" className="font-mono">
           {countLabel}
-        </TBadge>
+        </Badge>
       }
-      tableLabel="Failures"
-      tableClassName="min-w-[44rem]"
-      columns={[
-        { key: "id", label: "Failure" },
-        { key: "status", label: "Status" },
-        { key: "workflow", label: "Workflow", className: "hidden md:table-cell" },
-        { key: "instance", label: "Instance", className: "hidden xl:table-cell" },
-        { key: "created", label: "Created", className: "hidden xl:table-cell" },
-      ]}
-      rows={rows}
-      emptyText="No failures recorded yet."
-    />
+      contentClassName="min-w-0"
+    >
+      <DataTable
+        label="Failures"
+        minWidthClassName="min-w-[44rem]"
+        columns={[
+          { key: "id", label: "Failure" },
+          { key: "status", label: "Status" },
+          {
+            key: "workflow",
+            label: "Workflow",
+            className: "hidden md:table-cell",
+          },
+          {
+            key: "instance",
+            label: "Instance",
+            className: "hidden xl:table-cell",
+          },
+          {
+            key: "created",
+            label: "Created",
+            className: "hidden xl:table-cell",
+          },
+        ]}
+        rows={rows}
+      />
+    </Panel>
   );
 }

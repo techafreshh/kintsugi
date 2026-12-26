@@ -3,7 +3,7 @@
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PublicShell } from "@/components/public-shell";
-import { TBadge } from "@/components/techa/kit";
+import { Badge, PageHeader } from "@/components/techa/reui/kit";
 import { BenchCasesTable } from "./bench-cases";
 import { BenchLeaderboard } from "./bench-leaderboard";
 import { BenchMethodology } from "./bench-methodology";
@@ -53,22 +53,15 @@ export function BenchPage(): React.ReactElement {
   return (
     <PublicShell>
       <div className="flex min-w-0 flex-col gap-5">
-        <header className="flex min-w-0 flex-col gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
-              WorkflowBench v0
-            </h1>
-            <TBadge variant="outline" className="font-mono">
+        <PageHeader
+          title="WorkflowBench v0"
+          description="Public leaderboard for the Kintsugi repair pipeline over the versioned golden set: repair success, safety, model cost, and run latency. Reproducible from the repository with one command and no live model calls."
+          badge={
+            <Badge variant="outline" className="font-mono">
               Public benchmark
-            </TBadge>
-          </div>
-          <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
-            Public leaderboard for the Kintsugi repair pipeline over the
-            versioned golden set: repair success, safety, model cost, and run
-            latency. Reproducible from the repository with one command and no
-            live model calls.
-          </p>
-        </header>
+            </Badge>
+          }
+        />
 
         <section
           aria-label="WorkflowBench v0 results"

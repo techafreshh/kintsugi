@@ -3,9 +3,16 @@
 import Link from "next/link";
 import type React from "react";
 import { useState } from "react";
-import Integrations2 from "@/components/techa/app-ui/integrations/Integrations2";
-import { TAlert, TBadge, TButton, toTBadgeVariant } from "@/components/techa/kit";
 import { normalizeInstanceScopes } from "@kintsugi/shared";
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  CardContent,
+  CardFooter,
+  badgeVariant,
+} from "@/components/techa/reui/kit";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import {
   availableInstanceActions,
@@ -59,17 +66,13 @@ function MetaItem({
 }): React.ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-[12px]/[16px] font-[450] text-neutral-900/66 dark:text-neutral-100/66">
-        {label}
-      </dt>
-      <dd className="min-w-0 font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100">
-        {children}
-      </dd>
+      <dt className="text-muted-foreground text-xs font-medium">{label}</dt>
+      <dd className="min-w-0 font-mono text-xs tabular-nums">{children}</dd>
     </div>
   );
 }
 
-/** One connected-instance card (Teacha `Integrations2`) with status badges, last event, and actions. */
+/** One connected-instance card with status badges, last event, and actions. */
 export function InstanceRow({
   item,
   lastEvent,
@@ -113,38 +116,38 @@ export function InstanceRow({
 
   const badges = (
     <>
-      <TBadge
-        variant={toTBadgeVariant(statusBadgeVariantFor(item.status))}
+      <Badge
+        variant={badgeVariant(statusBadgeVariantFor(item.status))}
         className="font-mono"
       >
         {statusLabel(item.status)}
-      </TBadge>
-      <TBadge
-        variant={toTBadgeVariant(healthBadgeVariant(item.healthStatus))}
+      </Badge>
+      <Badge
+        variant={badgeVariant(healthBadgeVariant(item.healthStatus))}
         className="font-mono"
       >
         {healthLabel(item.healthStatus)}
-      </TBadge>
-      <TBadge
-        variant={toTBadgeVariant(deploymentBadgeVariant(item.deploymentType))}
+      </Badge>
+      <Badge
+        variant={badgeVariant(deploymentBadgeVariant(item.deploymentType))}
         className="font-mono"
       >
         {deploymentTypeLabel(item.deploymentType)}
-      </TBadge>
+      </Badge>
       {scopeNotice !== null ? (
-        <TBadge
-          variant="warning"
+        <Badge
+          variant="warning-light"
           className="font-mono"
           data-scope-state={currentScopeState}
         >
           {scopeBadgeLabel(scopes)}
-        </TBadge>
+        </Badge>
       ) : null}
     </>
   );
 
   const meta = (
-    <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-[12px]/[16px]">
+    <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 text-xs">
       <MetaItem label="Type">
         {deploymentTypeLabel(item.deploymentType)}
       </MetaItem>
@@ -155,9 +158,9 @@ export function InstanceRow({
         ) : (
           <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
             {recordedScopes.map((scope) => (
-              <TBadge key={scope} variant="outline" className="font-mono">
+              <Badge key={scope} variant="outline" className="font-mono">
                 {scope.trim()}
-              </TBadge>
+              </Badge>
             ))}
           </span>
         )}
@@ -167,17 +170,17 @@ export function InstanceRow({
           "—"
         ) : (
           <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-            <TBadge
-              variant={toTBadgeVariant(lastEventBadgeVariant(lastEvent))}
+            <Badge
+              variant={badgeVariant(lastEventBadgeVariant(lastEvent))}
               className="font-mono"
             >
               {lastEventStatusLabel(lastEvent)}
-            </TBadge>
+            </Badge>
             <Link
               href={failureDetailPath(lastEvent.failureId)}
               title={lastEvent.failureId}
               aria-label={`View failure ${lastEvent.failureId} (${lastEventStatusLabel(lastEvent)})`}
-              className="min-w-0 rounded-[var(--rb-r-sm,6px)] break-all underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))]"
+              className="min-w-0 break-all underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {lastEventTimestampLabel(lastEvent)}
             </Link>
@@ -194,24 +197,24 @@ export function InstanceRow({
 
   const feedbackNode =
     feedback === null ? null : (
-      <TAlert
+      <Callout
         variant={feedback.kind === "success" ? "success" : "error"}
         title={instanceFeedbackTitle(feedback.action, feedback.kind)}
       >
         <p className="text-pretty break-words">{feedback.message}</p>
         {rotatedSecret !== null ? (
           <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-[12px]/[16px] font-[450]">
+            <span className="text-xs font-medium">
               New webhook secret (shown once)
             </span>
             <code
               translate="no"
-              className="block min-w-0 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-white px-2 py-1.5 font-mono text-[12px]/[16px] break-all text-neutral-900 dark:border-neutral-100/8 dark:bg-neutral-900 dark:text-neutral-100"
+              className="bg-background border-border block min-w-0 rounded-md border px-2 py-1.5 font-mono text-xs break-all"
             >
               {rotatedSecret}
             </code>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <TButton
+              <Button
                 variant="outline"
                 size="sm"
                 className="w-full sm:w-auto"
@@ -220,17 +223,14 @@ export function InstanceRow({
                 }}
               >
                 Copy secret
-              </TButton>
-              <span
-                aria-live="polite"
-                className="text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
-              >
+              </Button>
+              <span aria-live="polite" className="text-muted-foreground text-xs">
                 {copiedSecret ? "Secret copied." : ""}
               </span>
             </div>
           </div>
         ) : null}
-      </TAlert>
+      </Callout>
     );
 
   const rowActions = actions.map((action) => {
@@ -238,42 +238,86 @@ export function InstanceRow({
     return {
       key: action,
       label: copy.label,
-      tone: copy.rowVariant === "outline" ? ("outline" as const) : ("danger" as const),
+      variant: copy.rowVariant === "outline" ? ("outline" as const) : ("destructive" as const),
       disabled: anyPending,
       onClick: () => onRequestAction(item, action),
     };
   });
 
+  const title =
+    item.label.trim() === "" ? "Unnamed instance" : item.label;
+  const subtitle = item.baseUrl.trim() === "" ? "—" : item.baseUrl;
+
   return (
-    <Integrations2
-      badges={badges}
-      title={item.label.trim() === "" ? "Unnamed instance" : item.label}
-      subtitle={item.baseUrl.trim() === "" ? "—" : item.baseUrl}
-      scopeNotice={scopeNotice}
-      meta={meta}
-      feedback={feedbackNode}
-      actions={rowActions}
-      pendingLabel={
-        pendingAction !== null
-          ? instanceActionCopy(pendingAction).pendingLabel
-          : null
-      }
-      emptyActionsMessage="This instance is disconnected. Rotate and disconnect actions are unavailable; connect it again to receive new failures."
-      suppressActions={suppressActions}
-      busy={pendingAction !== null}
-    >
-      {showPersistentControls ? (
-        <>
-          <ErrorWorkflowInstaller
-            instanceId={item.id}
-            webhookSecret={rotatedSecret}
-          />
-          <SendTestFailureControl
-            instanceId={item.id}
-            disabled={anyPending}
-          />
-        </>
-      ) : null}
-    </Integrations2>
+    <Card aria-busy={pendingAction !== null || undefined}>
+      <CardContent className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {badges}
+          </div>
+          <h2 className="cn-font-heading text-balance text-base leading-snug font-medium break-words">
+            {title}
+          </h2>
+          <p className="text-muted-foreground font-mono text-xs break-all">
+            {subtitle}
+          </p>
+        </div>
+
+        {scopeNotice !== null ? (
+          <Callout variant="warning" title={scopeNotice.title}>
+            <p className="text-pretty break-words text-xs">
+              {scopeNotice.description}
+            </p>
+          </Callout>
+        ) : null}
+
+        {meta}
+        {feedbackNode}
+
+        {showPersistentControls ? (
+          <>
+            <ErrorWorkflowInstaller
+              instanceId={item.id}
+              webhookSecret={rotatedSecret}
+            />
+            <SendTestFailureControl
+              instanceId={item.id}
+              disabled={anyPending}
+            />
+          </>
+        ) : null}
+      </CardContent>
+
+      {suppressActions ? null : (
+        <CardFooter className="flex min-w-0 flex-wrap items-center gap-2 py-3">
+          {rowActions.length > 0 ? (
+            <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              {rowActions.map((action) => (
+                <Button
+                  key={action.key}
+                  variant={action.variant}
+                  size="sm"
+                  className="w-full sm:w-auto"
+                  disabled={action.disabled}
+                  onClick={action.onClick}
+                >
+                  {action.label}
+                </Button>
+              ))}
+              {pendingAction !== null ? (
+                <span aria-live="polite" className="text-muted-foreground text-xs">
+                  {instanceActionCopy(pendingAction).pendingLabel}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-pretty text-xs">
+              This instance is disconnected. Rotate and disconnect actions are
+              unavailable; connect it again to receive new failures.
+            </p>
+          )}
+        </CardFooter>
+      )}
+    </Card>
   );
 }

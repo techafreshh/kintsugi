@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Dashboard3 from "@/components/techa/app-ui/dashboard/Dashboard3";
+import { PageHeader } from "@/components/techa/reui/kit";
 import { fetchOverview } from "./client";
 import { InstanceSwitcher } from "./instance-switcher";
 import { OverviewCounters } from "./overview-counters";
@@ -35,9 +35,9 @@ function isEmptyWorkspace(overview: OverviewData): boolean {
 }
 
 /**
- * `/app` overview screen (Teacha `Dashboard3` layout): fetches the
+ * `/app` overview screen adapted from ReUI `Dashboard1`: fetches the
  * server-computed aggregate once per selected instance (and on retry), keeps
- * the last instance list while refetching, and renders counters, failure
+ * the last instance list while refetching, and renders KPI cards, failure
  * inbox, top workflows, recent feed, and loading/empty/error states.
  */
 export function OverviewPage(): React.ReactElement {
@@ -76,18 +76,20 @@ export function OverviewPage(): React.ReactElement {
   const loading = state.status === "loading";
 
   return (
-    <Dashboard3
-      title="Overview"
-      description="Repair inbox for connected n8n instances. Failures awaiting a human appear first, with server-computed counters, top failing workflows, and the latest activity."
-      actions={
-        <InstanceSwitcher
-          instances={instances}
-          value={selectedInstanceId}
-          loading={loading}
-          onValueChange={handleInstanceChange}
-        />
-      }
-    >
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader
+        title="Overview"
+        description="Repair inbox for connected n8n instances. Failures awaiting a human appear first, with server-computed counters, top failing workflows, and the latest activity."
+        actions={
+          <InstanceSwitcher
+            instances={instances}
+            value={selectedInstanceId}
+            loading={loading}
+            onValueChange={handleInstanceChange}
+          />
+        }
+      />
+
       {state.status === "loading" ? (
         <OverviewLoadingState />
       ) : state.status === "error" ? (
@@ -96,14 +98,20 @@ export function OverviewPage(): React.ReactElement {
         <>
           <OverviewCounters counters={state.overview.counters} />
           {isEmptyWorkspace(state.overview) ? <OverviewEmptyState /> : null}
-          <OverviewInbox failures={state.overview.inbox} />
-          <OverviewTopWorkflows workflows={state.overview.topWorkflows} />
-          <OverviewRecentFeed
-            failures={state.overview.recent}
-            instances={state.overview.instances}
-          />
+          <div className="grid min-w-0 gap-4 xl:grid-cols-12">
+            <div className="flex min-w-0 flex-col gap-4 xl:col-span-8">
+              <OverviewInbox failures={state.overview.inbox} />
+              <OverviewRecentFeed
+                failures={state.overview.recent}
+                instances={state.overview.instances}
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-4 xl:col-span-4">
+              <OverviewTopWorkflows workflows={state.overview.topWorkflows} />
+            </div>
+          </div>
         </>
       )}
-    </Dashboard3>
+    </div>
   );
 }

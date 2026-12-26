@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import AppDialog2 from "@/components/techa/app-ui/app-dialog/AppDialog2";
+import { ConfirmDialog } from "@/components/techa/reui/confirm-dialog";
 import { instanceActionCopy } from "./actions";
 import type { InstanceDialogTarget } from "./types";
 
@@ -13,8 +13,8 @@ export interface ConfirmInstanceDialogProps {
 }
 
 /**
- * Controlled Techa `AppDialog2` confirmation for rotate-key and disconnect.
- * Escape, backdrop, and close presses are cancelled while a mutation is in flight.
+ * Controlled ReUI confirmation for rotate-key and disconnect. Escape,
+ * backdrop, and close presses are cancelled while a mutation is in flight.
  */
 export function ConfirmInstanceDialog({
   target,
@@ -37,11 +37,12 @@ export function ConfirmInstanceDialog({
       : `${target.item.label.trim() === "" ? "Unnamed instance" : target.item.label} · ${target.item.baseUrl}`;
 
   return (
-    <AppDialog2
+    <ConfirmDialog
       open={target !== null && copy !== null}
       title={copy?.title ?? "Confirm action"}
       description={copy?.description ?? ""}
       detailId={target?.item.id ?? null}
+      detailLabel="Instance"
       note={label}
       confirmLabel={copy?.confirmLabel ?? "Confirm"}
       confirmTone={tone}

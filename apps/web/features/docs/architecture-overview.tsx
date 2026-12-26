@@ -1,5 +1,10 @@
 import type React from "react";
-import Bento16 from "@/components/techa/blocks/bento/Bento16";
+import {
+  Badge,
+  Card,
+  CardContent,
+  IconTile,
+} from "@/components/techa/reui/kit";
 
 interface ArchitectureStage {
   stage: string;
@@ -52,7 +57,7 @@ const ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
   },
 ];
 
-/** Docs architecture overview (Teacha blocks `Bento16`): capture → diagnose → patch → replay → publish → audit. */
+/** Docs architecture overview: capture → diagnose → patch → replay → publish → audit. */
 export function ArchitectureOverview(): React.ReactElement {
   return (
     <section
@@ -61,13 +66,16 @@ export function ArchitectureOverview(): React.ReactElement {
       className="flex min-w-0 scroll-mt-6 flex-col gap-4"
     >
       <header className="flex min-w-0 flex-col gap-1.5">
+        <Badge variant="outline" className="w-fit font-mono">
+          Architecture
+        </Badge>
         <h2
           id="architecture-heading"
-          className="text-balance font-serif text-[20px]/[26px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100"
+          className="cn-font-heading text-balance text-xl font-semibold tracking-tight"
         >
           Architecture overview
         </h2>
-        <p className="max-w-2xl text-pretty font-serif text-[14px]/[22px] text-neutral-900/66 dark:text-neutral-100/66">
+        <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
           Kintsugi Cloud is a hosted Postgres-backed control plane with a
           Next.js operator console, a durable background worker, and an
           optional customer-side replay runner. The pipeline keeps each stage
@@ -75,14 +83,28 @@ export function ArchitectureOverview(): React.ReactElement {
         </p>
       </header>
 
-      <Bento16
-        stages={ARCHITECTURE_STAGES.map((stage) => ({
-          key: stage.stage,
-          stage: stage.stage,
-          title: stage.title,
-          description: stage.description,
-        }))}
-      />
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        {ARCHITECTURE_STAGES.map((stage) => (
+          <Card key={stage.stage} className="min-w-0 gap-0 py-0">
+            <CardContent className="flex min-w-0 flex-col gap-2 p-4">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <IconTile variant="outline" size="xs" className="text-primary">
+                  <span className="font-mono text-[10px]">→</span>
+                </IconTile>
+                <Badge variant="secondary" className="font-mono">
+                  {stage.stage}
+                </Badge>
+                <h3 className="cn-font-heading text-sm font-medium">
+                  {stage.title}
+                </h3>
+              </div>
+              <p className="text-muted-foreground text-pretty text-xs">
+                {stage.description}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
     </section>
   );
 }

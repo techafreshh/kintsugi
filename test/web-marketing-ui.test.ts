@@ -124,20 +124,18 @@ describe("public landing route and feature contracts", () => {
 
   it("ships a public shell without auth chrome", () => {
     const shell = read("apps/web/components/public-shell.tsx");
-    expect(shell).toContain("Navigation12");
-    expect(shell).toContain("Footer14");
+    expect(shell).toContain("PublicNav");
+    expect(shell).toContain("ThemeToggle");
+    expect(shell).toContain("next/link");
     expect(shell).toContain("Skip to main content");
     expect(shell).toContain("<main");
     expect(shell).toContain('id="main-content"');
     expect(shell).toContain("max-w-[1400px]");
     expect(shell).toContain("min-w-0");
-    const header = read("apps/web/components/techa/blocks/navigation/Navigation12.tsx");
-    expect(header).toContain("next/link");
-    expect(header).toContain("PublicNav");
-    expect(header).toContain("<header");
-    expect(header).toContain("flex-wrap");
-    expect(header).toContain("min-w-0");
-    expect(header).toContain('href="/"');
+    expect(shell).toContain("<header");
+    expect(shell).toContain("flex-wrap");
+    expect(shell).toContain('href="/"');
+    expect(shell).toContain("reui/kit");
     expect(shell).not.toMatch(
       /\b(AppShell|AuthGate|AuthProvider|TenantContext|ShellNav)\b/,
     );
@@ -152,12 +150,14 @@ describe("public landing route and feature contracts", () => {
     expect(landing).toContain('"/bench"');
     expect(landing).toContain('"/docs"');
     expect(landing).toContain('"/login"');
-    expect(landing).toContain('from "@/components/techa/blocks/hero-section/HeroSection43"');
-    expect(landing).toContain('from "@/components/techa/blocks/how-it-works/HowItWorks6"');
-    expect(landing).toContain('from "@/components/techa/blocks/features/Features9"');
-    expect(landing).toContain('from "@/components/techa/blocks/cta/Cta6"');
+    expect(landing).toContain('from "@/components/techa/reui/kit"');
+    expect(landing).toContain("ButtonLink");
+    expect(landing).toContain("Badge");
+    expect(landing).toContain("Card");
+    expect(landing).toContain("Icon");
     expect(landing).toContain("min-w-0");
-    expect(landing).toContain("HeroSection43");
+    expect(landing).toContain("repair-loop-heading");
+    expect(landing).toContain("explore-heading");
     expect(landing).toContain("WorkflowBench v0");
     expect(landing).toContain("Open WorkflowBench v0");
     expect(landing).not.toContain("coming soon");

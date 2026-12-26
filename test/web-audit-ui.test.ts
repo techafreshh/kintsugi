@@ -55,10 +55,12 @@ describe("audit route and UI contracts", () => {
     expect(page).toContain("min-w-0");
   });
 
-  it("reuses Techa DataTable4, Monitoring4, and state components", () => {
+  it("reuses ReUI DataTable, verify panel, and state components", () => {
     const table = read(`${featureDir}/audit-table.tsx`);
-    expect(table).toContain('from "@/components/techa/app-ui/data-table/DataTable4"');
-    expect(table).toContain("DataTable4");
+    expect(table).toContain('from "@/components/techa/reui/kit"');
+    expect(table).toContain("DataTable");
+    expect(table).toContain("Panel");
+    expect(table).toContain("Badge");
     expect(table).toContain("formatTimestamp");
     expect(table).toContain("emptyValue");
     expect(table).toContain("event.action");
@@ -67,42 +69,39 @@ describe("audit route and UI contracts", () => {
     expect(table).toContain("event.prevHash");
     expect(table).toContain("event.beforeHash");
     expect(table).toContain("event.afterHash");
-    const tableVendor = read("apps/web/components/techa/app-ui/data-table/DataTable4.tsx");
     for (const column of ["Action", "Target", "Actor", "Timestamp", "Hashes"]) {
-      expect(tableVendor, column).toContain(`>${column}</TTh>`);
+      expect(table, column).toContain(`"${column}"`);
     }
-    expect(tableVendor).toContain("min-w-[44rem]");
-    expect(tableVendor).toContain("min-w-0");
-    expect(tableVendor).not.toMatch(/hidden\s+(sm|md|lg|xl):table-cell/);
+    expect(table).toContain("min-w-[44rem]");
+    expect(table).toContain("min-w-0");
+    expect(table).toContain('label="Audit events"');
 
     const panel = read(`${featureDir}/verify-panel.tsx`);
-    expect(panel).toContain("Monitoring4");
-    const panelVendor = read("apps/web/components/techa/app-ui/monitoring/Monitoring4.tsx");
+    expect(panel).toContain('from "@/components/techa/reui/kit"');
     for (const token of [
-      'from "@/components/techa/kit"',
-      "TCard",
-      "TButton",
-      "TBadge",
-      "TAlert",
+      "Panel",
+      "Button",
+      "Badge",
+      "Callout",
+      "Spinner",
       "Verify chain",
       "Chain valid",
-      'variant="success"',
+      'variant="success-light"',
       "First broken event:",
       'variant="error"',
       "Verifying chain…",
       "disabled={verifying}",
-      "loading={verifying}",
-      'aria-live="polite"',
+      "aria-live=\"polite\"",
     ]) {
-      expect(panelVendor, token).toContain(token);
+      expect(panel, token).toContain(token);
     }
 
     const states = read(`${featureDir}/audit-states.tsx`);
-    expect(states).toContain("TSkeleton");
+    expect(states).toContain("Skeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("EmptyState1");
+    expect(states).toContain("EmptyState");
     expect(states).toContain("No audit events yet");
-    expect(states).toContain("EmptyState4");
+    expect(states).toContain("Button");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load audit events");
   });

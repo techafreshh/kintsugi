@@ -2,7 +2,13 @@
 
 import type React from "react";
 import { useState } from "react";
-import AgentActivity2 from "@/components/techa/app-ui/agent-activity/AgentActivity2";
+import {
+  Button,
+  Callout,
+  Label,
+  SelectField,
+  Spinner,
+} from "@/components/techa/reui/kit";
 import { queueReplay } from "./client";
 import {
   REPLAY_STRATEGY_CHOICES,
@@ -24,7 +30,7 @@ interface QueueFeedback {
   message: string;
 }
 
-/** Queues one runner/test-run replay for the latest patch and reports errors (Teacha `AgentActivity2`). */
+/** Queues one runner/test-run replay for the latest patch and reports errors. */
 export function ReplayQueueControl({
   patch,
   onQueued,
@@ -62,23 +68,45 @@ export function ReplayQueueControl({
   }
 
   return (
-    <AgentActivity2
-      strategy={strategy}
-      choices={[...REPLAY_STRATEGY_CHOICES]}
-      pending={pending}
-      queueable={queueable}
-      unavailableReason={unavailableReason}
-      feedback={
-        feedback === null
-          ? null
-          : {
-              tone: feedback.variant,
-              title: feedback.title,
-              message: feedback.message,
-            }
-      }
-      onStrategyChange={handleStrategyChange}
-      onQueue={() => void handleQueue()}
-    />
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-wrap items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-56">
+          <Label htmlFor="replay-strategy" className="text-xs font-medium">
+            Replay strategy
+          </Label>
+          <SelectField
+            id="replay-strategy"
+            value={strategy}
+            disabled={pending}
+            options={REPLAY_STRATEGY_CHOICES.map((choice) => ({
+              value: choice.value,
+              label: choice.label,
+            }))}
+            onValueChange={handleStrategyChange}
+          />
+        </div>
+        <Button
+          size="sm"
+          disabled={!queueable || pending}
+          aria-busy={pending || undefined}
+          onClick={() => {
+            void handleQueue();
+          }}
+        >
+          {pending ? <Spinner className="size-3.5" /> : null}
+          Queue replay
+        </Button>
+      </div>
+      {unavailableReason !== null ? (
+        <p className="text-muted-foreground text-pretty text-xs">
+          {unavailableReason}
+        </p>
+      ) : null}
+      {feedback !== null ? (
+        <Callout variant={feedback.variant} title={feedback.title}>
+          {feedback.message}
+        </Callout>
+      ) : null}
+    </div>
   );
 }

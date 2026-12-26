@@ -3,7 +3,7 @@
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PublicShell } from "@/components/public-shell";
-import { TBadge } from "@/components/techa/kit";
+import { Badge, PageHeader } from "@/components/techa/reui/kit";
 import { DemoBanner } from "./demo-banner";
 import { DemoDetailPreview } from "./demo-detail-preview";
 import { DemoFailuresTable } from "./demo-failures-table";
@@ -134,21 +134,15 @@ export function DemoPage(): React.ReactElement {
     <PublicShell>
       <div className="flex min-w-0 flex-col gap-4">
         <DemoBanner />
-        <header className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
-              Public demo
-            </h1>
-            <TBadge variant="outline" className="font-mono">
+        <PageHeader
+          title="Public demo"
+          description="Inspect sample failures from a demo n8n workspace, then select one to preview its execution timeline, diagnosis, patch diff, and replay report."
+          badge={
+            <Badge variant="outline" className="font-mono">
               Read-only
-            </TBadge>
-          </div>
-          <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
-            Inspect sample failures from a demo n8n workspace, then select one
-            to preview its execution timeline, diagnosis, patch diff, and
-            replay report.
-          </p>
-        </header>
+            </Badge>
+          }
+        />
         {overviewState.status === "loading" ? (
           <DemoLoadingState />
         ) : overviewState.status === "not_found" ? (

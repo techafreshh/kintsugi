@@ -1,9 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { TAlert, TButton } from "@/components/techa/kit";
+import {
+  Button,
+  ButtonLink,
+  Callout,
+  Icon,
+  Spinner,
+} from "@/components/techa/reui/kit";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import { sendTestFailure } from "./client";
 
@@ -61,62 +66,60 @@ export function SendTestFailureControl({
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/2 p-3 dark:border-neutral-100/8 dark:bg-neutral-100/2">
+    <section className="bg-muted/30 border-border flex min-w-0 flex-col gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-[13px]/[18px] font-[450] text-neutral-900 dark:text-neutral-100">
-          Send a test failure
-        </h3>
-        <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+        <div className="flex items-center gap-2">
+          <Icon name="PlayIcon" size={16} className="text-muted-foreground" />
+          <h3 className="text-sm font-medium">Send a test failure</h3>
+        </div>
+        <p className="text-muted-foreground text-pretty text-xs">
           Creates one synthetic failure for this instance through the
           authenticated API so you can confirm the intake path end to end.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <TButton
+        <Button
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
-          loading={sending}
           disabled={sending || disabled}
+          aria-busy={sending || undefined}
           onClick={() => {
             void handleSendTestFailure();
           }}
         >
+          {sending ? <Spinner className="size-3.5" /> : null}
           Send test failure
-        </TButton>
-        <span
-          aria-live="polite"
-          className="text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
-        >
+        </Button>
+        <span aria-live="polite" className="text-muted-foreground text-xs">
           {sending ? "Sending test failure…" : ""}
         </span>
       </div>
       {testState.status === "success" ? (
-        <TAlert variant="success" title="Test failure sent">
+        <Callout variant="success" title="Test failure sent">
           <p className="text-pretty break-words">
             The API returned failure id{" "}
-            <code
-              translate="no"
-              className="font-mono text-[12px]/[16px] break-all text-neutral-900 dark:text-neutral-100"
-            >
+            <code translate="no" className="font-mono text-xs break-all">
               {testState.failureId}
             </code>
             {testState.created
               ? "."
               : " (an existing test failure was reused)."}
           </p>
-          <Link
+          <ButtonLink
             href={failureDetailPath(testState.failureId)}
-            className="w-fit rounded-[var(--rb-r-sm,6px)] text-[12px]/[16px] font-[450] text-neutral-900 underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100"
+            variant="outline"
+            size="sm"
+            className="w-fit"
           >
             View failure
-          </Link>
-        </TAlert>
+          </ButtonLink>
+        </Callout>
       ) : null}
       {testState.status === "error" ? (
-        <TAlert variant="error" title="Test failure failed">
+        <Callout variant="error" title="Test failure failed">
           <p className="text-pretty break-words">{testState.message}</p>
-        </TAlert>
+        </Callout>
       ) : null}
     </section>
   );

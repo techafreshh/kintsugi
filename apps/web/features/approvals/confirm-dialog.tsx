@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import AppDialog2 from "@/components/techa/app-ui/app-dialog/AppDialog2";
+import { ConfirmDialog } from "@/components/techa/reui/confirm-dialog";
 import { approvalActionCopy } from "./actions";
 import type { ApprovalDialogTarget } from "./types";
 
@@ -13,8 +13,8 @@ export interface ConfirmApprovalDialogProps {
 }
 
 /**
- * Controlled Techa `AppDialog2` confirmation surface. Escape, backdrop, and
- * close presses are cancelled while a mutation is in flight.
+ * Controlled ReUI confirmation surface for approval actions. Escape,
+ * backdrop, and close presses are cancelled while a mutation is in flight.
  */
 export function ConfirmApprovalDialog({
   target,
@@ -33,11 +33,12 @@ export function ConfirmApprovalDialog({
           : "danger";
 
   return (
-    <AppDialog2
+    <ConfirmDialog
       open={target !== null && copy !== null}
       title={copy?.title ?? "Confirm action"}
       description={copy?.description ?? ""}
       detailId={target?.item.id ?? null}
+      detailLabel="Patch"
       note="This action is recorded in the audit trail."
       confirmLabel={copy?.confirmLabel ?? "Confirm"}
       confirmTone={tone}

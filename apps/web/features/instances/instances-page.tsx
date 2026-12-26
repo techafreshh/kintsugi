@@ -7,7 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import Integrations1 from "@/components/techa/app-ui/integrations/Integrations1";
+import {
+  Badge,
+  Button,
+  Icon,
+  PageHeader,
+} from "@/components/techa/reui/kit";
 import {
   disconnectInstance,
   fetchInstances,
@@ -216,16 +221,33 @@ export function InstancesPage(): React.ReactElement {
     );
   }, []);
 
+  const countLabel =
+    state.status === "ready" ? instanceCountLabel(state.items.length) : null;
+
   return (
     <>
-      <Integrations1
-        countLabel={
-          state.status === "ready" ? instanceCountLabel(state.items.length) : null
-        }
-        description="Connect n8n instances, install the prebuilt Error Workflow, and keep webhook credentials and health status current."
-        addLabel="Add instance"
-        onAdd={() => setOnboardingOpen(true)}
-      >
+      <div className="flex min-w-0 flex-col gap-4">
+        <PageHeader
+          title="Instances"
+          description="Connect n8n instances, install the prebuilt Error Workflow, and keep webhook credentials and health status current."
+          badge={
+            countLabel !== null ? (
+              <Badge variant="outline" className="font-mono">
+                {countLabel}
+              </Badge>
+            ) : undefined
+          }
+          actions={
+            <Button
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => setOnboardingOpen(true)}
+            >
+              <Icon name="PlusIcon" size={16} />
+              Add instance
+            </Button>
+          }
+        />
         {state.status === "loading" ? (
           <InstancesLoadingState />
         ) : state.status === "error" ? (
@@ -253,7 +275,7 @@ export function InstancesPage(): React.ReactElement {
             ))}
           </section>
         )}
-      </Integrations1>
+      </div>
 
       <OnboardingDialog
         open={onboardingOpen}
