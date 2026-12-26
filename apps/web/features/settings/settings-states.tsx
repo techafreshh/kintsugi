@@ -27,9 +27,6 @@ export function SettingsLoadingState(): React.ReactElement {
                 Loading…
               </span>
             </div>
-            <p className="text-muted-foreground text-pretty text-sm">
-              Fetching workspace identity and effective server limits.
-            </p>
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-3">
             <Skeleton className="h-4 w-full" />
@@ -53,11 +50,7 @@ export function SettingsErrorState({
   return (
     <EmptyState
       title="Could not load workspace settings"
-      description={
-        <p className="text-pretty break-words">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty break-words">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

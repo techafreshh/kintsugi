@@ -259,7 +259,6 @@ function ApprovalsScreen(): React.ReactElement {
       <div className="flex min-w-0 flex-col gap-4">
         <PageHeader
           title="Approvals"
-          description="Review the diagnosis, evidence, side-by-side diff, and replay report for each patch before approving, rolling back, or sending it back for changes."
           badge={
             state.status === "ready" ? (
               <Badge variant="outline" className="font-mono">

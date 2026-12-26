@@ -16,44 +16,37 @@ const ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
   {
     stage: "intake",
     title: "Error hook intake",
-    description:
-      "Each n8n workflow's Error Workflow posts failed executions to a public per-instance hook. Kintsugi checks the shared secret, applies payload and rate limits, claims the execution idempotently, stores the raw artifact, and enqueues a durable capture job.",
+    description: "Error Workflow posts failed executions to a per-instance hook.",
   },
   {
     stage: "capture",
     title: "Redacted capture and timeline",
-    description:
-      "The worker loads the tenant-scoped failure, fetches execution data and the workflow through the instance's decrypted n8n client, drops credentials and secrets, and writes redacted tenant-prefixed artifacts plus a node timeline.",
+    description: "Worker fetches execution and workflow, redacts secrets, stores artifacts and timeline.",
   },
   {
     stage: "diagnosis",
     title: "Rules before LLM",
-    description:
-      "Deterministic rules classify common HTTP, schema, expression, data, and node-type failures with exact evidence pointers. Only inconclusive cases reach the optional LLM stage, which validates a strict schema and resolves evidence before a diagnosis is accepted.",
+    description: "Deterministic rules first; inconclusive cases use the optional LLM stage.",
   },
   {
     stage: "patch",
     title: "Minimal patch planning",
-    description:
-      "Planners derive allowlisted operations over the affected nodes only, validate the exact diff and scope, assign a risk level, and refuse unsafe classes such as credentials or destructive external changes.",
+    description: "Allowlisted ops over affected nodes, validated and risk-labeled.",
   },
   {
     stage: "replay",
     title: "Replay verification",
-    description:
-      "The replay strategy runs the patched workflow either in the customer-side isolated runner or an n8n evaluation test-run, with cassette-backed mock HTTP, five standard assertions, and unmatched-request violations captured in the report.",
+    description: "Isolated runner or n8n test-run against cassette mocks.",
   },
   {
     stage: "approval",
     title: "Approval, publish, and rollback",
-    description:
-      "Approval requires a passed replay, persists a redacted snapshot before any n8n write, and publishes through n8n with conflict handling. Rollback restores the snapshot version; post-publish verification polls for recovery and records MTTR.",
+    description: "Approval, pre-publish snapshot, publish, rollback, and MTTR verification.",
   },
   {
     stage: "audit",
     title: "Audit chain and tenant isolation",
-    description:
-      "Every transition and publish decision appends a hash-chained audit event under the tenant's Postgres RLS scope, so operators can list and verify the chain for each workspace.",
+    description: "Hash-chained events under tenant RLS.",
   },
 ];
 
@@ -75,12 +68,6 @@ export function ArchitectureOverview(): React.ReactElement {
         >
           Architecture overview
         </h2>
-        <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
-          Kintsugi Cloud is a hosted Postgres-backed control plane with a
-          Next.js operator console, a durable background worker, and an
-          optional customer-side replay runner. The pipeline keeps each stage
-          evidence-backed and reversible.
-        </p>
       </header>
 
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">

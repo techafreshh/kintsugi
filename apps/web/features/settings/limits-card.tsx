@@ -5,7 +5,6 @@ import {
 } from "@/components/techa/reui/kit";
 import {
   formatBytes,
-  formatCount,
   formatPollMs,
   formatRateLimit,
   formatRetentionDays,
@@ -30,33 +29,27 @@ export function LimitsCard({
     {
       label: "Max hook payload",
       value: formatBytes(capture.maxPayloadBytes),
-      detail: `${formatCount(capture.maxPayloadBytes)} bytes per request`,
     },
     {
       label: "Hook rate limit",
       value: formatRateLimit(capture.rateLimit, capture.rateWindowMs),
-      detail: `Fixed window of ${formatPollMs(capture.rateWindowMs)} per instance`,
     },
     {
       label: "Artifact retention",
       value: formatRetentionDays(artifacts.retentionDays),
-      detail: "Older artifacts are removed by the retention job",
     },
     {
       label: "Publish poll interval",
       value: formatPollMs(publish.pollIntervalMs),
-      detail: "Delay between publication-status reads",
     },
     {
       label: "Publish poll timeout",
       value: formatPollMs(publish.pollTimeoutMs),
-      detail: "Budget for approve and rollback polling",
     },
   ];
   return (
     <Panel
       title="Server limits"
-      description="Effective limits applied by this server deployment, reported from its environment with blank or invalid values falling back to defaults."
       badge={<Badge variant="outline">Read-only</Badge>}
     >
       <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -68,9 +61,6 @@ export function LimitsCard({
             <dt className="text-muted-foreground text-xs">{row.label}</dt>
             <dd className="mt-1 font-mono text-sm tabular-nums break-words">
               {row.value}
-            </dd>
-            <dd className="text-muted-foreground mt-0.5 text-pretty text-xs">
-              {row.detail}
             </dd>
           </div>
         ))}

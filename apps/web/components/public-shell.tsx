@@ -62,14 +62,9 @@ export function PublicShell({
       </main>
       <footer className="border-border bg-muted/20 border-t">
         <div className="mx-auto flex w-full max-w-[1400px] min-w-0 flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="cn-font-heading text-sm font-semibold tracking-tight">
-              Kintsugi Cloud
-            </span>
-            <span className="text-muted-foreground text-xs">
-              Self-repairing agent for n8n — every break becomes a golden seam.
-            </span>
-          </div>
+          <span className="cn-font-heading text-sm font-semibold tracking-tight">
+            Kintsugi Cloud
+          </span>
           <div className="flex min-w-0 flex-wrap items-center gap-4 text-sm">
             {FOOTER_LINKS.map((link) => (
               <Link

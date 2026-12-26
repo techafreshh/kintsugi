@@ -19,7 +19,6 @@ export function BenchCasesTable({
   return (
     <Panel
       title="Golden set cases"
-      description="Per-case results from the deterministic golden eval: failure class, replay outcome, and cassette violations."
       badge={
         <Badge variant="outline" className="font-mono">
           {formatCount(cases.length)} cases
@@ -29,8 +28,7 @@ export function BenchCasesTable({
     >
       {cases.length === 0 ? (
         <p className="text-muted-foreground text-pretty text-sm">
-          No case results in this snapshot yet. Run npm run bench to evaluate
-          the golden dataset.
+          No case results yet.
         </p>
       ) : (
         <DataTable

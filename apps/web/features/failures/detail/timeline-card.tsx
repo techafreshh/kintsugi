@@ -24,7 +24,6 @@ export function TimelineCard({
   return (
     <Panel
       title="Execution timeline"
-      description="Redacted node-by-node execution order from the failing run."
       badge={
         <Badge variant="outline" className="font-mono">
           {nodes.length} nodes
@@ -35,7 +34,7 @@ export function TimelineCard({
         <div className="flex flex-col items-start gap-1.5">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No timeline was captured for this failure.
+            No timeline was captured.
           </p>
         </div>
       ) : (

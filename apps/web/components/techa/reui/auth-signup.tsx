@@ -31,12 +31,6 @@ export interface SignupViewProps {
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 }
 
-const SIGNUP_HIGHLIGHTS = [
-  "Capture n8n failures from one Error Workflow hook.",
-  "Diagnose with deterministic rules, then LLM evidence.",
-  "Replay-verify every patch before approval and publish.",
-];
-
 /** `/signup` screen adapted from ReUI `Auth1`: split layout with local visual panel. */
 export default function AuthSignup({
   workspaceName,
@@ -77,9 +71,6 @@ export default function AuthSignup({
                     Kintsugi
                   </Badge>
                 </div>
-                <p className="text-muted-foreground text-sm text-balance">
-                  Start a tenant workspace and its first owner account.
-                </p>
               </div>
             </div>
 
@@ -143,17 +134,10 @@ export default function AuthSignup({
                   aria-invalid={fieldErrors.slug !== undefined || undefined}
                   aria-describedby={
                     fieldErrors.slug !== undefined
-                      ? "signup-workspace-slug-hint signup-workspace-slug-error"
-                      : "signup-workspace-slug-hint"
+                      ? "signup-workspace-slug-error"
+                      : undefined
                   }
                 />
-                <p
-                  id="signup-workspace-slug-hint"
-                  className="text-muted-foreground text-pretty text-xs"
-                >
-                  Lowercase letters, numbers, and hyphens. Leave blank to derive
-                  one from the workspace name.
-                </p>
                 {fieldErrors.slug !== undefined ? (
                   <p
                     id="signup-workspace-slug-error"
@@ -242,9 +226,7 @@ export default function AuthSignup({
                 Create workspace
               </Button>
               <p aria-live="polite" className="text-muted-foreground text-xs">
-                {submitting
-                  ? "Creating workspace…"
-                  : "Credentials stay in an HttpOnly session cookie."}
+                {submitting ? "Creating workspace…" : ""}
               </p>
             </form>
           </div>
@@ -275,39 +257,7 @@ export default function AuthSignup({
               <span className="cn-font-heading text-lg font-semibold tracking-tight">
                 Kintsugi Cloud
               </span>
-              <span className="text-muted-foreground text-xs">
-                Self-repairing agent for n8n
-              </span>
             </div>
-          </div>
-          <blockquote className="text-foreground text-xl leading-snug font-medium text-balance">
-            Every break becomes a golden seam.
-          </blockquote>
-          <ul className="flex min-w-0 flex-col gap-3">
-            {SIGNUP_HIGHLIGHTS.map((highlight) => (
-              <li
-                key={highlight}
-                className="text-muted-foreground flex items-start gap-2.5 text-sm"
-              >
-                <Icon
-                  name="CheckCircleIcon"
-                  size={16}
-                  className="text-success mt-0.5"
-                />
-                <span className="min-w-0 text-pretty">{highlight}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="outline" className="font-mono">
-              Replay verified
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              Approval gated
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              Hash-chained audit
-            </Badge>
           </div>
         </div>
       </aside>

@@ -75,8 +75,7 @@ const ACTION_COPY: Record<InstanceAction, InstanceActionCopy> = {
     rowVariant: "outline",
     dialogVariant: "outline",
     title: "Rotate this instance's credentials?",
-    description:
-      "Rotation re-encrypts the stored n8n API key and issues a new webhook secret. The previous hook secret stops validating immediately.",
+    description: "Issues a new webhook secret and invalidates the old one.",
   },
   disconnect: {
     action: "disconnect",
@@ -86,8 +85,7 @@ const ACTION_COPY: Record<InstanceAction, InstanceActionCopy> = {
     rowVariant: "destructive-outline",
     dialogVariant: "destructive-outline",
     title: "Disconnect this n8n instance?",
-    description:
-      "Disconnecting revokes the instance's hook token and stops accepting failures from it. The instance stays listed with status disconnected.",
+    description: "Revokes the hook token and stops accepting failures.",
   },
 };
 

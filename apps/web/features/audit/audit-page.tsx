@@ -95,7 +95,6 @@ export function AuditPage(): React.ReactElement {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Audit"
-        description="Every automated decision made by the repair pipeline, listed newest first with its hash chain. Verify the chain on the server at any time."
         badge={
           state.status === "ready" ? (
             <Badge variant="outline" className="font-mono">

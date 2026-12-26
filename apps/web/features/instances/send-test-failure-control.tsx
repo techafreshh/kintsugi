@@ -72,10 +72,6 @@ export function SendTestFailureControl({
           <Icon name="PlayIcon" size={16} className="text-muted-foreground" />
           <h3 className="text-sm font-medium">Send a test failure</h3>
         </div>
-        <p className="text-muted-foreground text-pretty text-xs">
-          Creates one synthetic failure for this instance through the
-          authenticated API so you can confirm the intake path end to end.
-        </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <Button

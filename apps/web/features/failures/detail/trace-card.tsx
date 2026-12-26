@@ -38,7 +38,6 @@ export function TraceCard({
   return (
     <Panel
       title="LLM trace"
-      description="Model metadata, token usage, error details, and collapsed prompt and response text recorded during diagnosis."
       badge={
         <Badge variant="outline" className="font-mono">
           {traces.length} traces
@@ -50,8 +49,7 @@ export function TraceCard({
         <div className="flex flex-col items-start gap-1.5 px-(--card-spacing)">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No LLM trace was recorded for this failure. Rules-only diagnoses do
-            not call a model.
+            No LLM trace was recorded.
           </p>
         </div>
       ) : (

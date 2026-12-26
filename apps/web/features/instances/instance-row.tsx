@@ -312,8 +312,7 @@ export function InstanceRow({
             </div>
           ) : (
             <p className="text-muted-foreground text-pretty text-xs">
-              This instance is disconnected. Rotate and disconnect actions are
-              unavailable; connect it again to receive new failures.
+              This instance is disconnected.
             </p>
           )}
         </CardFooter>

@@ -21,7 +21,6 @@ export function ArtifactsCard({
   return (
     <Panel
       title="Artifacts"
-      description="Stored failure, replay log, execution, workflow, and snapshot artifacts streamed through tenant-scoped authenticated links."
       badge={
         <Badge variant="outline" className="font-mono">
           {artifacts.length} artifacts

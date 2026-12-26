@@ -34,7 +34,6 @@ export function ReportsChart({
   return (
     <Panel
       title="Weekly failures"
-      description="Recorded failures and fix rate by ISO week (Monday start, UTC), oldest to newest."
       badge={
         <Badge variant="outline" className="font-mono">
           {data.length} {data.length === 1 ? "week" : "weeks"}
@@ -43,7 +42,7 @@ export function ReportsChart({
     >
       {data.length === 0 ? (
         <p className="text-muted-foreground text-pretty text-sm">
-          No failures have been bucketed into a week yet.
+          No weekly data yet.
         </p>
       ) : (
         <div className="h-64 w-full min-w-0" aria-label="Weekly failures chart">

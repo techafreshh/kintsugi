@@ -39,7 +39,6 @@ export function ConfirmApprovalDialog({
       description={copy?.description ?? ""}
       detailId={target?.item.id ?? null}
       detailLabel="Patch"
-      note="This action is recorded in the audit trail."
       confirmLabel={copy?.confirmLabel ?? "Confirm"}
       confirmTone={tone}
       pending={pending}

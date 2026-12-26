@@ -7,17 +7,14 @@ import {
 } from "@/components/techa/reui/kit";
 import {
   formatCount,
-  formatFailuresDetail,
   formatMinutes,
   formatRatePercent,
-  formatReplayDetail,
 } from "./format";
 import type { WeeklyReportSummary } from "./types";
 
 interface SummaryCard {
   label: string;
   value: string;
-  detail: string;
   icon: string;
   tone: string;
 }
@@ -35,31 +32,24 @@ export function ReportsSummaryCards({
     {
       label: "Failures",
       value: formatCount(report.failures),
-      detail: formatFailuresDetail(report.fixed, report.failures),
       icon: "CircleAlertIcon",
       tone: "text-chart-1",
     },
     {
       label: "Fix rate",
       value: formatRatePercent(report.fixRatePercent),
-      detail:
-        report.failures === 0
-          ? "No failures to repair yet"
-          : `${formatCount(report.fixed)} of ${formatCount(report.failures)} failures fixed`,
       icon: "SettingsIcon",
       tone: "text-chart-4",
     },
     {
       label: "MTTR",
       value: formatMinutes(report.mttrMinutes),
-      detail: "Mean time to verified repair",
       icon: "ClockIcon",
       tone: "text-chart-3",
     },
     {
       label: "Replay accuracy",
       value: formatRatePercent(report.replayAccuracyPercent),
-      detail: formatReplayDetail(report.replayPassed, report.replayTotal),
       icon: "PlayIcon",
       tone: "text-chart-2",
     },
@@ -79,9 +69,6 @@ export function ReportsSummaryCards({
               </div>
               <p className="cn-font-heading text-2xl font-semibold tracking-tight tabular-nums break-words">
                 {card.value}
-              </p>
-              <p className="text-muted-foreground mt-auto text-xs text-pretty">
-                {card.detail}
               </p>
             </CardContent>
           </Card>

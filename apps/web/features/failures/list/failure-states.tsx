@@ -21,9 +21,6 @@ export function FailuresLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching failures for this workspace.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 6 }, (_, index) => (
@@ -53,8 +50,8 @@ export function FailuresEmptyState({
       title="No failures match these filters"
       description={
         hasActiveFilters
-          ? "Adjust or clear the status, instance, workflow, or date filters to see more failures. Nothing in the current queue matches this combination of filters."
-          : "New failures from connected instances appear here as soon as they are reported. The queue is quiet right now."
+          ? "Adjust or clear the active filters."
+          : "No failures recorded yet."
       }
     />
   );
@@ -71,11 +68,7 @@ export function FailuresErrorState({
   return (
     <EmptyState
       title="Could not load failures"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

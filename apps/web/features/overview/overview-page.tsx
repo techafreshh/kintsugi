@@ -79,7 +79,6 @@ export function OverviewPage(): React.ReactElement {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Overview"
-        description="Repair inbox for connected n8n instances. Failures awaiting a human appear first, with server-computed counters, top failing workflows, and the latest activity."
         actions={
           <InstanceSwitcher
             instances={instances}

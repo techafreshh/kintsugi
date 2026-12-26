@@ -55,7 +55,6 @@ export function BenchPage(): React.ReactElement {
       <div className="flex min-w-0 flex-col gap-5">
         <PageHeader
           title="WorkflowBench v0"
-          description="Public leaderboard for the Kintsugi repair pipeline over the versioned golden set: repair success, safety, model cost, and run latency. Reproducible from the repository with one command and no live model calls."
           badge={
             <Badge variant="outline" className="font-mono">
               Public benchmark

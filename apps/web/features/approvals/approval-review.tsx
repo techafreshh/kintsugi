@@ -27,7 +27,6 @@ export function ApprovalReview({
       <DiagnosisCard diagnosis={item.diagnosis} refusalReason={null} />
       <Panel
         title="Side-by-side diff"
-        description="Before and after values for each changed node, falling back to allowlisted operations."
         badge={
           <Badge variant="outline" className="font-mono">
             {approvalDiffCountLabel(diffCount)}

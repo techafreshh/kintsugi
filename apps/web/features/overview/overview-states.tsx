@@ -55,9 +55,6 @@ export function OverviewLoadingState(): React.ReactElement {
                   Loading…
                 </span>
               </div>
-              <p className="text-muted-foreground text-pretty text-sm">
-                Fetching the workspace overview.
-              </p>
             </CardHeader>
             <CardContent className="flex min-w-0 flex-col gap-2">
               {Array.from({ length: 3 }, (_, index) => (
@@ -83,7 +80,6 @@ export function OverviewEmptyState(): React.ReactElement {
   return (
     <EmptyState
       title="No failures recorded yet"
-      description="Connect an n8n instance to start receiving failures. New breaks land in the inbox with a diagnosis, verification result, and a recommended tier. Install the Error Workflow after onboarding to capture failures automatically."
       action={
         <ButtonLink href="/app/instances" variant="outline" size="sm">
           Connect an instance
@@ -104,11 +100,7 @@ export function OverviewErrorState({
   return (
     <EmptyState
       title="Could not load overview"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

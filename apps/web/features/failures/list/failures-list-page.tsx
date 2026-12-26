@@ -123,7 +123,6 @@ function FailuresListScreen(): React.ReactElement {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Failures"
-        description="Scan failures across connected n8n instances, filter the queue, and open a failure to review its diagnosis, patch, and verification."
         actions={
           <ButtonLink href={APPROVALS_PATH} variant="outline" size="sm">
             Approvals queue

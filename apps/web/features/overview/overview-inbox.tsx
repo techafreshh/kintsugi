@@ -30,7 +30,6 @@ export function OverviewInbox({
     <section aria-label="Failure inbox" className="min-w-0">
       <Panel
         title="Failure inbox"
-        description="Failures awaiting a human decision: approvals, patched fixes, diagnoses, and failed runs."
         badge={
           <Badge variant={failures.length === 0 ? "secondary" : "warning-light"}>
             {failures.length === 0 ? "Empty" : `${failures.length} waiting`}
@@ -45,8 +44,7 @@ export function OverviewInbox({
       >
         {failures.length === 0 ? (
           <p className="text-muted-foreground px-(--card-spacing) text-pretty text-sm">
-            No failures waiting. New breaks from your instances land here with a
-            diagnosis, verification result, and a recommended tier.
+            No failures waiting.
           </p>
         ) : (
           <ul className="divide-border flex min-w-0 flex-col divide-y">

@@ -49,7 +49,6 @@ export function ReplayCard({
   return (
     <Panel
       title="Replay report"
-      description="Mocked replay proof with outcome, assertions, external-call counts, and violations."
       badge={
         <Badge variant="outline" className="font-mono">
           {replayCountLabel(replays.length)}
@@ -64,8 +63,7 @@ export function ReplayCard({
         <div className="flex flex-col items-start gap-1.5">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No replay has been recorded yet. Queue a replay to verify assertions
-            and mock counts.
+            No replay has been recorded yet.
           </p>
         </div>
       ) : (
@@ -234,7 +232,7 @@ export function ReplayCard({
                     ) : null}
                     {replay.assertions.length === 0 ? (
                       <p className="text-muted-foreground rounded-lg border border-dashed px-3 py-3 text-pretty text-xs">
-                        No assertions were recorded for this replay.
+                        No assertions recorded.
                       </p>
                     ) : (
                       <DataTable

@@ -52,7 +52,6 @@ export function FailureFilterPanel({
   return (
     <Panel
       title="Filter failures"
-      description="Narrow the queue by status, instance, workflow, or UTC date range."
       contentClassName="flex min-w-0 flex-col gap-4"
     >
       <div
@@ -187,11 +186,6 @@ export function FailureFilterPanel({
         <Button variant="outline" size="sm" disabled={!active} onClick={onClear}>
           Clear filters
         </Button>
-        <span className="text-muted-foreground text-xs" aria-live="polite">
-          {active
-            ? "Filters update the URL so this view can be shared."
-            : "No filters applied."}
-        </span>
       </div>
     </Panel>
   );

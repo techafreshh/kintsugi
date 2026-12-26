@@ -12,8 +12,7 @@ interface RepairPolicyRule {
 const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   {
     name: "Replay gate",
-    summary:
-      "A patch must pass sandbox replay against the original failed payload before it can be reviewed for approval.",
+    summary: "Patch must pass sandbox replay.",
   },
   {
     name: "Human approval",
@@ -22,12 +21,12 @@ const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   {
     name: "Operator decision",
     summary:
-      "Every publish and rollback waits in the approvals queue for an owner to approve, send back, or dismiss; passing checks and model suggestions never bypass review.",
+      "Every publish and rollback waits in the approvals queue for an owner to approve, send back, or dismiss.",
   },
   {
     name: "Snapshot and rollback",
     summary:
-      "Publishing stores a pre-publish snapshot first, and rollback is a separate human-approved action.",
+      "Publishing saves a pre-publish snapshot; rollback is human-approved.",
   },
 ];
 
@@ -36,7 +35,6 @@ export function PolicyCard(): React.ReactElement {
   return (
     <Panel
       title="Repair policy"
-      description="Approval-only repair policy for this workspace. Unattended publishing and promotion are out of scope."
       badge={<Badge variant="outline">Approval-only</Badge>}
     >
       <ul className="flex min-w-0 flex-col gap-2">

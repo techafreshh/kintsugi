@@ -31,10 +31,7 @@ export function DemoDetailPreview({
     <>
       <Panel
         title="Failure preview"
-        description={
-          detail.errorMessage ??
-          "Selected sample failure from the public demo workspace."
-        }
+        description={detail.errorMessage ?? undefined}
         badge={
           <Badge
             variant={badgeVariant(failureStatusBadgeVariant(detail.status))}

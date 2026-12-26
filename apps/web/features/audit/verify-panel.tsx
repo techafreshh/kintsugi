@@ -26,7 +26,6 @@ export function VerifyPanel({
   return (
     <Panel
       title="Chain verification"
-      description="Verification recomputes every event hash and linkage on the server; hashing never runs in this browser."
       contentClassName="flex min-w-0 flex-col gap-3"
     >
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
@@ -41,9 +40,7 @@ export function VerifyPanel({
           Verify chain
         </Button>
         <p className="text-muted-foreground text-pretty text-xs">
-          {verifying
-            ? "Verifying chain…"
-            : "Checks the stored hash chain from the first event onward."}
+          {verifying ? "Verifying chain…" : ""}
         </p>
       </div>
       <div aria-live="polite" className="min-w-0">
@@ -54,15 +51,11 @@ export function VerifyPanel({
             variant="error"
             title={`First broken event: ${state.firstBrokenId}`}
           >
-            The audit hash chain failed verification at this event. Treat later
-            events in this tenant as unverified until investigated.
+            The hash chain failed verification at this event.
           </Callout>
         ) : state.status === "error" ? (
           <Callout variant="error" title="Could not verify chain">
             <p className="text-pretty">{state.message}</p>
-            <p className="text-xs">
-              Retry with Verify chain once the API is reachable.
-            </p>
           </Callout>
         ) : null}
       </div>

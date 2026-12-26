@@ -42,9 +42,6 @@ export function ReportsLoadingState(): React.ReactElement {
               Loading…
             </span>
           </div>
-          <p className="text-muted-foreground text-pretty text-sm">
-            Fetching the server-computed weekly aggregates.
-          </p>
         </CardHeader>
         <CardContent className="flex min-w-0 flex-col gap-3">
           {Array.from({ length: 3 }, (_, index) => (
@@ -66,10 +63,7 @@ export function ReportsLoadingState(): React.ReactElement {
 /** Empty state shown alongside zero-value KPI cards when nothing exists yet. */
 export function ReportsEmptyState(): React.ReactElement {
   return (
-    <EmptyState
-      title="No failures recorded yet"
-      description="Weekly summaries appear here once failures are captured, diagnosed, patched, or replayed. The CSV download always includes a current-week zero row. Connect an instance and send a test failure, or install the Error Workflow, to populate this report."
-    />
+    <EmptyState title="No failures recorded yet" />
   );
 }
 
@@ -84,11 +78,7 @@ export function ReportsErrorState({
   return (
     <EmptyState
       title="Could not load weekly report"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

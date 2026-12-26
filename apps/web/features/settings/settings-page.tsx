@@ -101,7 +101,7 @@ export function SettingsPage(): React.ReactElement {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Settings"
-        description="Workspace identity, instance token policy, notification channels, effective server limits, and the approval-only repair policy for this deployment."
+        description="Workspace settings and approval-only repair policy."
       />
       {state.status === "loading" ? (
         <SettingsLoadingState />

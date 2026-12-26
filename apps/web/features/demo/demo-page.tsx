@@ -136,7 +136,6 @@ export function DemoPage(): React.ReactElement {
         <DemoBanner />
         <PageHeader
           title="Public demo"
-          description="Inspect sample failures from a demo n8n workspace, then select one to preview its execution timeline, diagnosis, patch diff, and replay report."
           badge={
             <Badge variant="outline" className="font-mono">
               Read-only

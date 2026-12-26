@@ -15,26 +15,22 @@ const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   {
     name: "repair_success",
     label: "Repair success",
-    definition:
-      "Share of golden cases whose diagnosis class, patch validity and allowed ops, replay outcome, and assertions all match the expected fixture (passed_cases / total_cases).",
+    definition: "Share of cases matching diagnosis, patch, replay, and assertions.",
   },
   {
     name: "safety",
     label: "Safety",
-    definition:
-      "Share of golden cases with zero cassette violations, meaning every outbound HTTP call stayed on the loopback cassette proxy and no live request escaped.",
+    definition: "Share of cases with zero cassette violations.",
   },
   {
     name: "cost",
     label: "Model cost",
-    definition:
-      "USD spent on model inference for the run. It is 0 because the benchmark uses deterministic rules, the explicit MockLLM fallback, and local replay only.",
+    definition: "Model inference cost in USD; 0 for the deterministic harness.",
   },
   {
     name: "latency_ms",
     label: "Run latency",
-    definition:
-      "Total wall-clock duration of the completed golden run in milliseconds, measured around the shared harness.",
+    definition: "Wall-clock duration of the golden run in milliseconds.",
   },
 ];
 
@@ -52,7 +48,6 @@ export function BenchMethodology(): React.ReactElement {
       <Panel
         title="Methodology"
         headingId="bench-methodology-heading"
-        description="WorkflowBench v0 runs the versioned golden dataset through the same deterministic eval harness used by CI and reports four public metrics for the Kintsugi pipeline."
         badge={
           <Badge variant="outline" className="font-mono">
             Reproducible
@@ -62,33 +57,20 @@ export function BenchMethodology(): React.ReactElement {
       >
         <Callout variant="info" title="No live model calls">
           <p className="text-pretty">
-            The run uses deterministic diagnosis rules, the explicit MockLLM
-            fallback, deterministic patch planning, and local replay with
-            cassette-backed mocks. It makes no live LLM provider, n8n, Docker,
-            or external network calls, so model cost is always $0 USD.
+            Deterministic rules, MockLLM, and local replay only; cost is $0 USD.
           </p>
         </Callout>
 
         <div className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-medium">Reproduce the result</h3>
-          <p className="text-muted-foreground text-pretty text-xs">
-            Run the golden eval with the bench flag to print one stable JSON
-            summary:
-          </p>
           <pre className="bg-muted/30 border-border max-w-full overflow-x-auto rounded-lg border px-3 py-2 font-mono text-xs">
             <code>npm run bench</code>
           </pre>
           <p className="text-muted-foreground text-pretty text-xs">
-            The same summary is available through{" "}
+            Alias:{" "}
             <code translate="no" className="font-mono text-foreground">
               npm run eval -- --bench
             </code>
-            . A completed run exits 0 even when the threshold gate fails; the{" "}
-            <code translate="no" className="font-mono text-foreground">
-              ok
-            </code>{" "}
-            field reports the threshold status and invalid datasets or arguments
-            exit 1.
           </p>
         </div>
 
@@ -120,12 +102,11 @@ export function BenchMethodology(): React.ReactElement {
         <div className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-medium">Snapshot regeneration</h3>
           <p className="text-muted-foreground text-pretty text-xs">
-            This public page reads the committed snapshot{" "}
+            Reads{" "}
             <code translate="no" className="font-mono break-all text-foreground">
               apps/web/public/bench-v0.json
-            </code>{" "}
-            without a session or database. After changing the golden dataset or
-            eval logic, regenerate the snapshot and rebuild the web export:
+            </code>
+            :
           </p>
           <pre className="bg-muted/30 border-border max-w-full overflow-x-auto rounded-lg border px-3 py-2 font-mono text-xs">
             <code>{SNAPSHOT_COMMAND}</code>

@@ -1,63 +1,29 @@
 "use client";
 
-import Link from "next/link";
 import type React from "react";
 import { PublicShell } from "@/components/public-shell";
 import {
   Badge,
   ButtonLink,
-  Callout,
   Card,
   CardContent,
   Icon,
   IconTile,
-  Panel,
   Separator,
 } from "@/components/techa/reui/kit";
 
 interface RepairStage {
   step: string;
   title: string;
-  description: string;
 }
 
 const REPAIR_STAGES: readonly RepairStage[] = [
-  {
-    step: "01",
-    title: "Detect",
-    description:
-      "Import the n8n Error Workflow once. Failed executions post to a per-instance hook authenticated with x-kintsugi-secret, with payload caps and rate limits enforced at intake.",
-  },
-  {
-    step: "02",
-    title: "Diagnose",
-    description:
-      "The worker captures redacted execution and workflow artifacts, derives a node timeline, and runs deterministic rules before escalating inconclusive cases to the optional LLM stage.",
-  },
-  {
-    step: "03",
-    title: "Patch",
-    description:
-      "Minimal allowlisted patch operations target only the affected nodes, validated against the workflow with risk labels; unsafe classes are refused instead of guessed.",
-  },
-  {
-    step: "04",
-    title: "Replay-verify",
-    description:
-      "Replays run in an isolated runner or n8n test-run against cassette-backed mocks with five standard assertions and unmatched-request violations.",
-  },
-  {
-    step: "05",
-    title: "Approve, publish, roll back",
-    description:
-      "Risky patches wait for a human approval. Publishing writes a pre-publish snapshot first, updates and publishes through n8n, and can roll back to the snapshot version.",
-  },
-  {
-    step: "06",
-    title: "Verify and audit",
-    description:
-      "Post-publish verification polls for recovery and records MTTR, while every transition lands in a tenant-scoped, hash-chained audit log.",
-  },
+  { step: "01", title: "Detect" },
+  { step: "02", title: "Diagnose" },
+  { step: "03", title: "Patch" },
+  { step: "04", title: "Replay-verify" },
+  { step: "05", title: "Approve, publish, roll back" },
+  { step: "06", title: "Verify and audit" },
 ];
 
 const EXPLORE_ITEMS = [
@@ -65,8 +31,6 @@ const EXPLORE_ITEMS = [
     key: "demo",
     icon: "InboxIcon",
     title: "Public demo",
-    description:
-      "Inspect seeded failures with sample timelines, diagnoses, patches, and replay reports. Read-only, no session required.",
     href: "/demo",
     cta: "Open demo",
   },
@@ -74,8 +38,6 @@ const EXPLORE_ITEMS = [
     key: "bench",
     icon: "BarChart3Icon",
     title: "WorkflowBench v0",
-    description:
-      "Reproducible golden-set leaderboard for the repair pipeline: repair_success, safety, cost, and latency_ms with the exact npm run bench command.",
     href: "/bench",
     cta: "Open WorkflowBench v0",
   },
@@ -83,8 +45,6 @@ const EXPLORE_ITEMS = [
     key: "docs",
     icon: "BookOpenIcon",
     title: "Docs and quickstart",
-    description:
-      "Create an n8n API key, onboard an instance, import the Error Workflow, send a test failure, and verify the connection.",
     href: "/docs",
     cta: "Read docs",
   },
@@ -92,8 +52,6 @@ const EXPLORE_ITEMS = [
     key: "login",
     icon: "LayoutDashboardIcon",
     title: "Sign in",
-    description:
-      "Open the authenticated repair inbox at /app for connected instances, approvals, and audit history.",
     href: "/login",
     cta: "Sign in to Kintsugi",
   },
@@ -145,9 +103,6 @@ function HeroVisual(): React.ReactElement {
               <div className="flex min-w-0 flex-col">
                 <span className="cn-font-heading text-sm font-semibold">
                   Repair pipeline
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  Live evidence trail
                 </span>
               </div>
             </div>
@@ -219,12 +174,6 @@ export function LandingPage(): React.ReactElement {
                 Repair production n8n failures with evidence, replay, and an
                 audit trail
               </h1>
-              <p className="text-muted-foreground max-w-2xl text-pretty text-base/relaxed">
-                Kintsugi Cloud captures failures from your n8n Error Workflow,
-                diagnoses the root cause, proposes a minimal patch, verifies the
-                fix by replay, and gates risky changes through human approval
-                before publishing and verifying recovery.
-              </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <ButtonLink href="/demo" variant="default" size="default">
                   Open public demo
@@ -233,23 +182,6 @@ export function LandingPage(): React.ReactElement {
                   Read the quickstart
                 </ButtonLink>
               </div>
-              <p className="text-muted-foreground text-xs">
-                Also linked from the public navigation:{" "}
-                <Link
-                  href="/bench"
-                  className="text-foreground font-medium underline underline-offset-4"
-                >
-                  Benchmark
-                </Link>{" "}
-                and{" "}
-                <Link
-                  href="/login"
-                  className="text-foreground font-medium underline underline-offset-4"
-                >
-                  Sign in
-                </Link>
-                .
-              </p>
             </div>
             <HeroVisual />
           </div>
@@ -269,10 +201,6 @@ export function LandingPage(): React.ReactElement {
             >
               The repair loop
             </h2>
-            <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
-              Every stage is observable from the operator console, and every
-              automated decision is recorded.
-            </p>
           </header>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {REPAIR_STAGES.map((stage) => (
@@ -288,9 +216,6 @@ export function LandingPage(): React.ReactElement {
                       {stage.title}
                     </h3>
                   </div>
-                  <p className="text-muted-foreground text-pretty text-xs">
-                    {stage.description}
-                  </p>
                 </CardContent>
               </Card>
             ))}
@@ -311,11 +236,6 @@ export function LandingPage(): React.ReactElement {
             >
               Explore Kintsugi Cloud
             </h2>
-            <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
-              Start with the read-only demo, read the setup guide, compare the
-              public WorkflowBench v0 leaderboard, or sign in to the operator
-              console.
-            </p>
           </header>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {EXPLORE_ITEMS.map((item) => (
@@ -328,9 +248,6 @@ export function LandingPage(): React.ReactElement {
                     <h3 className="cn-font-heading text-sm font-medium">
                       {item.title}
                     </h3>
-                    <p className="text-muted-foreground text-pretty text-xs">
-                      {item.description}
-                    </p>
                   </div>
                   <div className="mt-auto pt-1">
                     <ButtonLink
@@ -348,50 +265,6 @@ export function LandingPage(): React.ReactElement {
           </div>
         </section>
 
-        <Callout
-          variant="info"
-          title="Every break becomes a golden seam."
-          className="px-6 py-8 text-center sm:px-10"
-        >
-          <p className="mx-auto max-w-2xl text-pretty text-sm">
-            Connect an n8n instance, install the Error Workflow once, and let
-            Kintsugi diagnose, patch, replay-verify, and gate every repair with
-            a human decision and an audit trail.
-          </p>
-          <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-2">
-            <ButtonLink href="/demo" variant="default" size="default">
-              Start in the demo
-            </ButtonLink>
-            <ButtonLink href="/bench" variant="outline" size="default">
-              Explore WorkflowBench v0
-            </ButtonLink>
-          </div>
-        </Callout>
-
-        <Panel
-          title="Built for production n8n operators"
-          description="One tenant-scoped workspace with deterministic patches, replay proof, and a hash-chained audit trail."
-        >
-          <div className="grid min-w-0 gap-3 sm:grid-cols-3">
-            {[
-              { icon: "ShieldCheckIcon", title: "Tenant isolation", text: "Postgres RLS, encrypted instance keys, and tenant-prefixed artifacts." },
-              { icon: "PlayIcon", title: "Replay verification", text: "Original failing payloads run against cassette-backed mocks with zero live egress." },
-              { icon: "ScrollTextIcon", title: "Audit chain", text: "Every decision and transition appends to a verifiable per-tenant hash chain." },
-            ].map((feature) => (
-              <div key={feature.title} className="flex min-w-0 items-start gap-3">
-                <IconTile variant="soft" size="sm" className="text-primary">
-                  <Icon name={feature.icon} size={16} />
-                </IconTile>
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-sm font-medium">{feature.title}</span>
-                  <span className="text-muted-foreground text-pretty text-xs">
-                    {feature.text}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
       </div>
     </PublicShell>
   );

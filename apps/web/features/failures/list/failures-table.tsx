@@ -118,7 +118,6 @@ export function FailuresTable({
   return (
     <Panel
       title="Failure queue"
-      description="Select a row to open its failure detail."
       badge={
         <Badge variant="outline" className="font-mono">
           {countLabel}

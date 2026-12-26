@@ -30,7 +30,7 @@ export function DocsPage(): React.ReactElement {
       <div className="flex min-w-0 flex-col gap-5">
         <PageHeader
           title="Kintsugi Cloud docs"
-          description="Connect an n8n instance to Kintsugi Cloud, route failed executions into the repair pipeline, and confirm the connection end to end. Steps 2 and 5 link to the matching surface in the operator console."
+          description="Steps 2 and 5 link to the matching surface."
           badge={
             <Badge variant="outline" className="font-mono">
               Quickstart
@@ -40,15 +40,14 @@ export function DocsPage(): React.ReactElement {
 
         <Callout variant="info" title="Self-serve quickstart">
           <p className="text-pretty">
-            You need an n8n instance and an API key, then access to the
-            authenticated console at{" "}
+            Need an n8n instance, an API key, and{" "}
             <Link
               href="/login"
               className="font-medium underline underline-offset-4"
             >
               /login
             </Link>
-            . The public demo stays available without a session.
+            .
           </p>
         </Callout>
 

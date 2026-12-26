@@ -21,9 +21,6 @@ export function ApprovalsLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching patches awaiting a human decision.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 3 }, (_, index) => (
@@ -54,10 +51,7 @@ export function ApprovalsLoadingState(): React.ReactElement {
 /** Empty state shown when no patch is awaiting a decision or published. */
 export function ApprovalsEmptyState(): React.ReactElement {
   return (
-    <EmptyState
-      title="No patches awaiting approval"
-      description="Patches appear here once a replay passes and the patch is ready for a human decision. Published patches stay visible so they can be rolled back. Nothing is waiting on your approval right now."
-    />
+    <EmptyState title="No patches awaiting approval" />
   );
 }
 
@@ -72,11 +66,7 @@ export function ApprovalsErrorState({
   return (
     <EmptyState
       title="Could not load approvals"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

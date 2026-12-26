@@ -67,9 +67,6 @@ export default function AuthLogin({
                   Kintsugi
                 </Badge>
               </div>
-              <p className="text-muted-foreground text-sm text-balance">
-                Access the repair inbox for your connected n8n instances.
-              </p>
             </div>
           </div>
 
@@ -173,14 +170,7 @@ export default function AuthLogin({
                   onTenantSlugChange(event.target.value)
                 }
                 disabled={submitting}
-                aria-describedby="login-tenant-slug-hint"
               />
-              <p
-                id="login-tenant-slug-hint"
-                className="text-muted-foreground text-pretty text-xs"
-              >
-                Leave blank unless your account belongs to multiple workspaces.
-              </p>
             </div>
 
             <Button
@@ -196,9 +186,7 @@ export default function AuthLogin({
               aria-live="polite"
               className="text-muted-foreground text-xs"
             >
-              {submitting
-                ? "Signing in…"
-                : "Credentials stay in an HttpOnly session cookie."}
+              {submitting ? "Signing in…" : ""}
             </p>
           </form>
         </div>
@@ -211,9 +199,6 @@ export default function AuthLogin({
           >
             Create a workspace
           </Link>
-        </p>
-        <p className="text-muted-foreground mt-2 text-center text-xs">
-          Every automated repair decision is recorded in the tenant audit trail.
         </p>
       </main>
     </div>

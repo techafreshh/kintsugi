@@ -23,10 +23,7 @@ export function DiagnosisCard({
   return (
     <Panel
       title="Diagnosis"
-      description={
-        diagnosis?.summary ??
-        "Root cause, rule hits, and exact evidence pointers for this failure."
-      }
+      description={diagnosis?.summary ?? undefined}
       badge={
         <>
           {diagnosis?.failureClass !== null &&
@@ -57,8 +54,7 @@ export function DiagnosisCard({
         <div className="flex flex-col items-start gap-1.5">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No diagnosis yet. Kintsugi records root cause, rule hits, and
-            evidence after diagnosis runs.
+            No diagnosis yet.
           </p>
         </div>
       ) : (
@@ -136,7 +132,7 @@ export function DiagnosisCard({
             </div>
             {evidence.length === 0 ? (
               <p className="text-muted-foreground rounded-lg border border-dashed px-3 py-3 text-pretty text-xs">
-                No evidence pointers recorded for this diagnosis.
+                No evidence recorded.
               </p>
             ) : (
               <ul className="flex min-w-0 flex-col gap-2">

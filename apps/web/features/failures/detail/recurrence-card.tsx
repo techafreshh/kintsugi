@@ -60,7 +60,6 @@ export function RecurrenceCard({
   return (
     <Panel
       title="Recurrence"
-      description="Earlier failures with the same deterministic fingerprint and any advisory rollback proposal for the prior repair."
       badge={
         <>
           {hasRecurrence ? (
@@ -78,7 +77,7 @@ export function RecurrenceCard({
         <div className="flex flex-col items-start gap-1.5">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No earlier failure with this fingerprint has been linked yet.
+            No earlier failure linked.
           </p>
         </div>
       ) : (
@@ -159,8 +158,7 @@ export function RecurrenceCard({
                 ) : null}
               </div>
               <p className="text-pretty text-sm break-words whitespace-pre-wrap">
-                {proposal.message ??
-                  "A recurring failure matched a prior repair; rolling back the prior patch requires human approval."}
+                {proposal.message ?? "Rollback requires human approval."}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {targetPatchId !== null ? (
@@ -173,8 +171,7 @@ export function RecurrenceCard({
                   </ButtonLink>
                 ) : (
                   <span className="text-muted-foreground text-pretty text-xs">
-                    No prior patch is available to roll back for this
-                    fingerprint.
+                    No prior patch is available to roll back.
                   </span>
                 )}
                 {proposal.rollbackEndpoint !== null ? (

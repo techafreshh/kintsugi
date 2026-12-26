@@ -25,7 +25,6 @@ export function TopWorkflowsTable({
   return (
     <Panel
       title="Top recurring workflows"
-      description="Workflows with the most recorded failures, capped at five and ranked across the tenant history."
       badge={
         <Badge variant="outline" className="font-mono">
           {formatCount(workflows.length)}
@@ -34,7 +33,7 @@ export function TopWorkflowsTable({
     >
       {workflows.length === 0 ? (
         <p className="text-muted-foreground text-pretty text-sm">
-          No workflow failures recorded yet. Recurring workflows will rank here.
+          No workflow failures recorded yet.
         </p>
       ) : (
         <DataTable
@@ -84,7 +83,6 @@ export function WeeklyBreakdownTable({
   return (
     <Panel
       title="Weekly breakdown"
-      description="ISO weeks (Monday start, UTC), newest first, with failures, fix rate, and mean time to repair."
       badge={
         <Badge variant="outline" className="font-mono">
           {formatCount(weeks.length)} {weeks.length === 1 ? "week" : "weeks"}
@@ -93,7 +91,7 @@ export function WeeklyBreakdownTable({
     >
       {weeks.length === 0 ? (
         <p className="text-muted-foreground text-pretty text-sm">
-          No failures have been bucketed into a week yet.
+          No weekly data yet.
         </p>
       ) : (
         <DataTable

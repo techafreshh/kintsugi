@@ -30,7 +30,6 @@ export function OverviewRecentFeed({
     <section aria-label="Recent feed" className="min-w-0">
       <Panel
         title="Recent feed"
-        description="The ten most recent failures across the selected instances, newest first."
         badge={
           <Badge variant="outline" className="font-mono">
             {formatCount(failures.length)}
@@ -40,8 +39,7 @@ export function OverviewRecentFeed({
       >
         {failures.length === 0 ? (
           <p className="text-muted-foreground px-(--card-spacing) text-pretty text-sm">
-            No failures recorded yet. New breaks from your instances appear here
-            with their status and workflow.
+            No failures recorded yet.
           </p>
         ) : (
           <ul className="divide-border flex min-w-0 flex-col divide-y">

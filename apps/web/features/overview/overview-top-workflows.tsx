@@ -46,7 +46,6 @@ export function OverviewTopWorkflows({
     <section aria-label="Top failing workflows" className="min-w-0">
       <Panel
         title="Top failing workflows"
-        description="Workflows with the most recorded failures across the tenant history, capped at five."
         badge={
           <Badge variant="outline" className="font-mono">
             {formatCount(workflows.length)}
@@ -56,8 +55,7 @@ export function OverviewTopWorkflows({
       >
         {rows.length === 0 ? (
           <p className="text-muted-foreground text-pretty text-sm">
-            No workflow failures recorded yet. Recurring workflows will rank
-            here.
+            No workflow failures recorded yet.
           </p>
         ) : (
           <DataTable

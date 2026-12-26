@@ -83,7 +83,6 @@ export function DemoFailuresTable({
   return (
     <Panel
       title="Demo failures"
-      description="Select a failure to preview its timeline, diagnosis, patch, and replay report."
       badge={
         <Badge variant="outline" className="font-mono">
           {countLabel}

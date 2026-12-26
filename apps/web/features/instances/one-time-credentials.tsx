@@ -56,11 +56,7 @@ export function OneTimeCredentials({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Callout variant="info" title="Save these credentials now">
-        <p className="text-pretty text-sm">
-          The hook URL and webhook secret are shown once. They are not
-          retrievable after this dialog closes or the page reloads, and the
-          secret is never stored in plaintext on the server.
-        </p>
+        <p className="text-pretty text-sm">Shown once.</p>
       </Callout>
 
       <section className="bg-muted/30 border-border flex min-w-0 flex-col gap-2 rounded-lg border p-3">

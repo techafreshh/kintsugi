@@ -26,9 +26,6 @@ function AuthLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Checking your session and loading tenant context.
-        </p>
         <div className="mt-2 flex min-w-0 flex-col gap-2">
           <Skeleton className="h-4 w-full" />
           <Skeleton className="h-4 w-5/6" />

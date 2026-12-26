@@ -21,9 +21,6 @@ export function InstancesLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching connected n8n instances and their health.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 2 }, (_, index) => (
@@ -52,10 +49,7 @@ export function InstancesLoadingState(): React.ReactElement {
 /** Empty state shown when the tenant has not connected an instance yet. */
 export function InstancesEmptyState(): React.ReactElement {
   return (
-    <EmptyState
-      title="No instances connected"
-      description="Connect an n8n instance with its base URL and API key, then install the Error Workflow it generates so failures reach Kintsugi. Use Add instance to onboard your first n8n instance. Its hook URL and secret are shown once after connecting."
-    />
+    <EmptyState title="No instances connected" />
   );
 }
 
@@ -70,11 +64,7 @@ export function InstancesErrorState({
   return (
     <EmptyState
       title="Could not load instances"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

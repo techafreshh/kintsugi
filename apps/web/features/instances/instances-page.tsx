@@ -163,8 +163,7 @@ export function InstancesPage(): React.ReactElement {
           instanceId: target.item.id,
           action: "rotate",
           kind: "success",
-          message:
-            "The API key was re-encrypted and a new webhook secret was issued. Share the secret once, then update the Error Workflow.",
+          message: "Key re-encrypted; share the new webhook secret once.",
           webhookSecret: result.webhookSecret,
         }),
       );
@@ -202,8 +201,7 @@ export function InstancesPage(): React.ReactElement {
         instanceId: target.item.id,
         action: "disconnect",
         kind: "success",
-        message:
-          "The instance was disconnected and its hook token is revoked. It stays listed with status disconnected.",
+        message: "Hook token revoked.",
         webhookSecret: null,
       }),
     );
@@ -229,7 +227,6 @@ export function InstancesPage(): React.ReactElement {
       <div className="flex min-w-0 flex-col gap-4">
         <PageHeader
           title="Instances"
-          description="Connect n8n instances, install the prebuilt Error Workflow, and keep webhook credentials and health status current."
           badge={
             countLabel !== null ? (
               <Badge variant="outline" className="font-mono">

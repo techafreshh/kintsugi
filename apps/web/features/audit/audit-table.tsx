@@ -87,7 +87,6 @@ export function AuditTable({
   return (
     <Panel
       title="Audit events"
-      description="Newest first. Every recorded decision keeps its actor, action, target, timestamp, and hash-chain fields."
       badge={
         <Badge variant="outline" className="font-mono">
           {countLabel}

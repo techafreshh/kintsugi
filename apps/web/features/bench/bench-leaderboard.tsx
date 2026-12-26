@@ -30,7 +30,7 @@ export function BenchLeaderboard({
   return (
     <Panel
       title="Leaderboard v0"
-      description={`Golden dataset ${datasetVersion === "" ? "v1" : datasetVersion} · threshold ${formatRatioPercent(threshold)} · ${formatCount(totalCases)} cases. Columns show the four public benchmark metrics.`}
+      description={`Dataset ${datasetVersion === "" ? "v1" : datasetVersion} · threshold ${formatRatioPercent(threshold)} · ${formatCount(totalCases)} cases`}
       badge={
         <Badge variant="outline" className="font-mono">
           WorkflowBench v0
@@ -40,8 +40,7 @@ export function BenchLeaderboard({
     >
       {entries.length === 0 ? (
         <p className="text-muted-foreground text-pretty text-sm">
-          No leaderboard entries in this snapshot yet. Run npm run bench to
-          produce the first result.
+          No leaderboard entries yet.
         </p>
       ) : (
         <DataTable

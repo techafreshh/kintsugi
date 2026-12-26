@@ -72,7 +72,6 @@ export function FailureNotFoundState(): React.ReactElement {
   return (
     <EmptyState
       title="Failure not found"
-      description="This failure id does not exist or belongs to another workspace. Check the id or return to the failure queue."
       action={
         <ButtonLink href={FAILURES_BACK_PATH} variant="outline" size="sm">
           Back to failures
@@ -97,11 +96,7 @@ export function FailureDetailErrorState({
       </h1>
       <EmptyState
         title="Could not load failure"
-        description={
-          <p className="text-pretty">
-            {message} Retry the request once the API is reachable.
-          </p>
-        }
+        description={<p className="text-pretty">{message}</p>}
         action={
           <Button variant="outline" size="sm" onClick={onRetry}>
             Retry

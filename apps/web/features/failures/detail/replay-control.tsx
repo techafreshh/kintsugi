@@ -62,7 +62,7 @@ export function ReplayQueueControl({
     setFeedback({
       variant: "success",
       title: "Replay queued",
-      message: `Queued a ${replayStrategyLabel(strategy)} replay (${result.replayId}). This report refreshes when the run finishes.`,
+      message: `Queued a ${replayStrategyLabel(strategy)} replay (${result.replayId}).`,
     });
     onQueued?.({ replayId: result.replayId, runnerType: result.runnerType });
   }

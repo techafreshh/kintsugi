@@ -18,7 +18,6 @@ export function NotificationsCard({
   return (
     <Panel
       title="Notification channels"
-      description="Where repair decisions and lifecycle transitions are recorded for this workspace."
       badge={<Badge variant="success-light">Audit log on</Badge>}
       contentClassName="flex min-w-0 flex-col gap-4"
     >
@@ -30,8 +29,7 @@ export function NotificationsCard({
           </Badge>
         </div>
         <p className="text-muted-foreground mt-1 text-pretty text-xs">
-          Every capture, diagnosis, patch, approval, publish, rollback, and
-          verification writes an append-only hash-chained audit event.
+          Append-only, hash-chained.
         </p>
         <ButtonLink
           href="/audit"
@@ -53,9 +51,7 @@ export function NotificationsCard({
         </div>
         {channels.length === 0 ? (
           <p className="text-muted-foreground mt-1 text-pretty text-xs">
-            This deployment has no outbound notification channels configured.
-            Operators review decisions on the Audit screen; no email, chat, or
-            webhook delivery is enabled.
+            No outbound channels configured.
           </p>
         ) : (
           <ul

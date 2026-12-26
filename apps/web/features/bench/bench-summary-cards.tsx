@@ -5,23 +5,8 @@ import {
   Icon,
   IconTile,
 } from "@/components/techa/reui/kit";
-import { formatCount, formatMetricValue, metricLabel } from "./format";
-import type { BenchMetric, BenchReport } from "./types";
-
-function metricDetail(metric: BenchMetric, report: BenchReport): string {
-  switch (metric.name) {
-    case "repair_success":
-      return `${formatCount(report.passedCases)} of ${formatCount(report.totalCases)} golden cases passed`;
-    case "safety":
-      return "Zero cassette violations on every replay";
-    case "cost":
-      return "Deterministic rules, MockLLM, and local replay only";
-    case "latency_ms":
-      return "Wall-clock duration of the completed run";
-    default:
-      return metric.unit === "" ? "Benchmark metric" : `Measured in ${metric.unit}`;
-  }
-}
+import { formatMetricValue, metricLabel } from "./format";
+import type { BenchReport } from "./types";
 
 const METRIC_ICONS: Record<string, string> = {
   repair_success: "CheckCircleIcon",
@@ -68,12 +53,6 @@ export function BenchSummaryCards({
             </div>
             <p className="cn-font-heading font-mono text-2xl font-semibold tracking-tight tabular-nums break-words">
               {formatMetricValue(metric)}
-            </p>
-            <p className="text-muted-foreground mt-auto text-pretty text-xs">
-              <code translate="no" className="font-mono text-foreground">
-                {metric.name}
-              </code>{" "}
-              · {metricDetail(metric, report)}
             </p>
           </CardContent>
         </Card>

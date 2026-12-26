@@ -27,7 +27,6 @@ export function WorkspaceCard({
   return (
     <Panel
       title="Workspace"
-      description="Authenticated workspace identity for this browser session. Sign out to revoke the session and return to the sign-in screen."
       badge={
         <>
           <Badge variant="success-light">Verified</Badge>
@@ -82,9 +81,7 @@ export function WorkspaceCard({
           aria-live="polite"
           className="text-muted-foreground text-pretty text-xs"
         >
-          {signingOut
-            ? "Signing out…"
-            : "Ends this browser session and clears the session cookie."}
+          {signingOut ? "Signing out…" : ""}
         </span>
       </div>
     </Panel>

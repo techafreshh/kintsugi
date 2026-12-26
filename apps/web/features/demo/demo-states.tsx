@@ -21,9 +21,6 @@ export function DemoLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching the seeded demo failures.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 3 }, (_, index) => (
@@ -57,9 +54,6 @@ export function DemoDetailLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching the selected failure detail.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-2.5">
         <Skeleton className="h-4 w-full" />
@@ -72,22 +66,12 @@ export function DemoDetailLoadingState(): React.ReactElement {
 
 /** Empty fallback card when the demo overview carries no failures. */
 export function DemoEmptyState(): React.ReactElement {
-  return (
-    <EmptyState
-      title="No demo failures yet"
-      description="Seeded demo failures appear here once the demo workspace has sample data to preview."
-    />
-  );
+  return <EmptyState title="No demo failures yet" />;
 }
 
 /** Not-found state when the public demo data has not been seeded. */
 export function DemoNotFoundState(): React.ReactElement {
-  return (
-    <EmptyState
-      title="Demo data unavailable"
-      description="The public demo workspace has not been seeded yet. Run the demo seeder and reload this page to preview sample failures."
-    />
-  );
+  return <EmptyState title="Demo data unavailable" />;
 }
 
 /** Load-error surface with a plain-language reason and retry action. */
@@ -103,11 +87,7 @@ export function DemoErrorState({
   return (
     <EmptyState
       title={title}
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

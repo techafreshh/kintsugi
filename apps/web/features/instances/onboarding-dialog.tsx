@@ -162,7 +162,7 @@ export function OnboardingDialog({
   const credentialsDescription =
     credentials === null
       ? ""
-      : `${credentials.label.trim() === "" ? "Your instance" : credentials.label} is connected and ready to report failures.`;
+      : `${credentials.label.trim() === "" ? "Your instance" : credentials.label} is connected.`;
 
   return (
     <Dialog
@@ -180,7 +180,7 @@ export function OnboardingDialog({
           <DialogDescription>
             {connected
               ? credentialsDescription
-              : "Enter the instance label, base URL, and an n8n API key. The server probes the instance and records its health; the key is encrypted before storage."}
+              : "Enter the instance label, base URL, and API key."}
           </DialogDescription>
         </DialogHeader>
 
@@ -290,7 +290,7 @@ export function OnboardingDialog({
                   aria-describedby={
                     fieldErrors.apiKey !== undefined
                       ? "instance-api-key-error"
-                      : "instance-api-key-hint"
+                      : undefined
                   }
                 />
                 {fieldErrors.apiKey !== undefined ? (
@@ -301,14 +301,7 @@ export function OnboardingDialog({
                   >
                     {fieldErrors.apiKey}
                   </p>
-                ) : (
-                  <p
-                    id="instance-api-key-hint"
-                    className="text-muted-foreground text-pretty text-xs"
-                  >
-                    Sent once to the server for probing and encrypted storage.
-                  </p>
-                )}
+                ) : null}
               </div>
             </form>
           </div>

@@ -156,28 +156,19 @@ export function ErrorWorkflowInstaller({
           <Icon name="FileJsonIcon" size={16} className="text-muted-foreground" />
           <h3 className="text-sm font-medium">Install the Error Workflow</h3>
         </div>
-        <p className="text-muted-foreground text-pretty text-xs">
-          Import this prebuilt Error Trigger workflow into n8n. It posts failed
-          executions to the hook URL with the
-          <span className="font-mono"> x-kintsugi-secret </span>
-          header.
-        </p>
         {usesLocalCredentials ? null : (
           <p className="text-muted-foreground text-pretty text-xs">
             {secret !== "" ? (
               <>
-                This workflow includes the new webhook secret from the latest
-                rotation. Replace the{" "}
+                Replace{" "}
                 <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
-                placeholder with your saved hook token before importing into
-                n8n.
+                with your saved hook token.
               </>
             ) : (
               <>
-                Because the saved hook URL and webhook secret are not
-                retrievable after onboarding, this workflow uses the{" "}
+                Replace{" "}
                 <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
@@ -185,8 +176,7 @@ export function ErrorWorkflowInstaller({
                 <code translate="no" className="font-mono">
                   {ERROR_WORKFLOW_SECRET_PLACEHOLDER}
                 </code>{" "}
-                placeholders. Replace them with the values you saved during
-                onboarding before importing into n8n.
+                with your saved credentials.
               </>
             )}
           </p>

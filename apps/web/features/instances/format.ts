@@ -144,7 +144,7 @@ export function scopeWarning(
       state,
       title: "No scopes recorded",
       description:
-        "This may be an older instance with no recorded scopes, or it uses a full-access API key. Record a scoped n8n API key so the instance permissions are visible.",
+        "No scopes recorded. This may be an older instance or a full-access API key; record a scoped n8n API key to show permissions.",
     };
   }
   if (state === "full_access") {
@@ -152,7 +152,7 @@ export function scopeWarning(
       state,
       title: "Full-access API key",
       description:
-        "This instance uses a full-access API key. Replace it with a least-privilege scoped n8n API key so it only has the permissions it needs.",
+        "Uses a full-access API key; replace it with a least-privilege scoped n8n API key.",
     };
   }
   return null;

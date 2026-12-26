@@ -52,8 +52,7 @@ export function FailureDismissControl({
     setFeedback({
       variant: "success",
       title: "Failure dismissed",
-      message:
-        "This failure is now dismissed. Nothing was written to the connected n8n instance.",
+      message: "This failure is now dismissed.",
     });
     onDismissed?.(result.detail);
   }

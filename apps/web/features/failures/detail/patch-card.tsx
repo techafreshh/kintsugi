@@ -38,7 +38,6 @@ export function PatchCard({
   return (
     <Panel
       title="Patch"
-      description="Minimal allowlisted change with its risk label and exact before/after diff."
       badge={
         <Badge variant="outline" className="font-mono">
           {patches.length} patches
@@ -50,8 +49,7 @@ export function PatchCard({
         <div className="flex flex-col items-start gap-1.5">
           <Badge variant="secondary">Empty</Badge>
           <p className="text-muted-foreground text-pretty text-sm">
-            No patch has been planned yet. A patch appears once diagnosis and
-            planning produce an allowlisted fix.
+            No patch has been planned yet.
           </p>
         </div>
       ) : (

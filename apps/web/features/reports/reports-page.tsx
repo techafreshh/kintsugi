@@ -110,13 +110,12 @@ export function ReportsPage(): React.ReactElement {
         ? "Report data unavailable."
         : downloading
           ? "Preparing CSV…"
-          : "Downloads the weekly buckets as a CSV file.";
+          : "";
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Reports"
-        description="Weekly reliability summary computed on the server: failure totals, fix rate, MTTR, top recurring workflows, and replay accuracy for this workspace."
         badge={
           state.status === "ready" && state.report.week !== "" ? (
             <Badge variant="outline" translate="no" className="font-mono">

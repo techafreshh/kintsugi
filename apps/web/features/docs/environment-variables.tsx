@@ -163,26 +163,13 @@ export function EnvironmentVariables(): React.ReactElement {
         >
           Environment variables
         </h2>
-        <p className="text-muted-foreground max-w-2xl text-pretty text-sm">
-          Configure Kintsugi Cloud through the deployment environment or a
-          local, gitignored env file. Unset optional variables disable their
-          feature instead of failing startup; POSTGRES_PASSWORD is required by
-          the compose database service.
-        </p>
       </header>
 
       <Callout variant="info" title="Names only, no values">
-        <p className="text-pretty">
-          This reference lists variable names and purposes only. Real values
-          belong in your environment or secret store and are never committed to
-          the repository or embedded in this static page.
-        </p>
+        <p className="text-pretty">Values are never included here.</p>
       </Callout>
 
-      <Panel
-        title="Reference"
-        description="Variable names and what each one controls."
-      >
+      <Panel title="Reference">
         <DataTable
           label="Environment variables"
           columns={[

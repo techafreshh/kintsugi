@@ -44,9 +44,6 @@ export function BenchLoadingState(): React.ReactElement {
               Loading…
             </span>
           </div>
-          <p className="text-muted-foreground text-pretty text-sm">
-            Reading the committed golden-set snapshot.
-          </p>
         </CardHeader>
         <CardContent className="flex min-w-0 flex-col gap-3">
           {Array.from({ length: 3 }, (_, index) => (
@@ -70,7 +67,7 @@ export function BenchEmptyState(): React.ReactElement {
   return (
     <EmptyState
       title="No WorkflowBench results yet"
-      description="Run npm run bench to produce the first result. The page reads the committed JSON snapshot at /bench-v0.json."
+      description="Run npm run bench to produce the first result."
     />
   );
 }
@@ -86,11 +83,7 @@ export function BenchErrorState({
   return (
     <EmptyState
       title="Could not load WorkflowBench data"
-      description={
-        <p className="text-pretty">
-          {message} Retry once the snapshot is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

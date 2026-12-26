@@ -21,9 +21,6 @@ export function AuditLoadingState(): React.ReactElement {
             Loading…
           </span>
         </div>
-        <p className="text-muted-foreground text-pretty text-sm">
-          Fetching the tenant audit log newest first.
-        </p>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {Array.from({ length: 3 }, (_, index) => (
@@ -48,10 +45,7 @@ export function AuditLoadingState(): React.ReactElement {
 /** Empty state shown when the tenant has no audit events yet. */
 export function AuditEmptyState(): React.ReactElement {
   return (
-    <EmptyState
-      title="No audit events yet"
-      description="Audit events appear here once a failure is captured, diagnosed, patched, approved, published, or verified. Every automated decision will be recorded append-only with its hash chain. Nothing has been recorded for this workspace yet."
-    />
+    <EmptyState title="No audit events yet" />
   );
 }
 
@@ -66,11 +60,7 @@ export function AuditErrorState({
   return (
     <EmptyState
       title="Could not load audit events"
-      description={
-        <p className="text-pretty">
-          {message} Retry the request once the API is reachable.
-        </p>
-      }
+      description={<p className="text-pretty">{message}</p>}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
           Retry

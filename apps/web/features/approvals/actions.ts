@@ -168,8 +168,7 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     rowVariant: "default",
     dialogVariant: "default",
     title: "Approve and publish this patch?",
-    description:
-      "Publishing writes the patched workflow to the connected n8n instance and makes it active. Review the diff and replay result before confirming.",
+    description: "Publishes the patched workflow to the connected n8n instance.",
   },
   rollback: {
     action: "rollback",
@@ -179,8 +178,7 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     rowVariant: "destructive-outline",
     dialogVariant: "destructive-outline",
     title: "Roll back the published patch?",
-    description:
-      "Rollback restores the workflow snapshot captured before this patch was published. The patch status becomes rolled_back.",
+    description: "Restores the pre-publish workflow snapshot.",
   },
   send_back: {
     action: "send_back",
@@ -190,8 +188,7 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     rowVariant: "outline",
     dialogVariant: "default",
     title: "Send this patch back for changes?",
-    description:
-      "The patch leaves the approvals queue and its failure returns for another diagnosis cycle. Nothing is written to n8n.",
+    description: "Returns the patch and its failure for another diagnosis cycle.",
   },
   dismiss: {
     action: "dismiss",
@@ -201,8 +198,7 @@ const ACTION_COPY: Record<ApprovalAction, ApprovalActionCopy> = {
     rowVariant: "destructive-outline",
     dialogVariant: "destructive-outline",
     title: "Dismiss this patch?",
-    description:
-      "Dismissing removes the patch from the approvals queue so it is never published. Nothing is written to n8n.",
+    description: "Removes the patch from the queue without publishing.",
   },
 };
 
