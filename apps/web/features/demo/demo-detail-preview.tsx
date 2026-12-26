@@ -1,12 +1,5 @@
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
+import { TBadge, TCard, toTBadgeVariant } from "@/components/techa/kit";
 import { DetailMetaItem } from "@/features/failures/detail/detail-meta";
 import { DiagnosisCard } from "@/features/failures/detail/diagnosis-card";
 import { formatDuration } from "@/features/failures/detail/format";
@@ -32,44 +25,45 @@ export function DemoDetailPreview({
 }): React.ReactElement {
   return (
     <>
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader className="gap-1.5 border-b border-border">
+      <TCard>
+        <div className="flex min-w-0 flex-col gap-1.5 border-b border-neutral-900/8 px-4 py-3.5 dark:border-neutral-100/8">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <CardTitle render={<h2 />} className="text-balance text-base">
+            <h2 className="text-balance text-[16px]/[20px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
               Failure preview
-            </CardTitle>
-            <Badge
-              variant={failureStatusBadgeVariant(detail.status)}
-              size="sm"
+            </h2>
+            <TBadge
+              variant={toTBadgeVariant(failureStatusBadgeVariant(detail.status))}
               className="font-mono"
             >
               {failureStatusLabel(detail.status)}
-            </Badge>
+            </TBadge>
           </div>
-          <CardDescription className="text-pretty break-words">
+          <p className="text-pretty text-[13px]/[18px] break-words text-neutral-900/66 dark:text-neutral-100/66">
             {detail.errorMessage ??
               "Selected sample failure from the public demo workspace."}
-          </CardDescription>
-        </CardHeader>
-        <CardPanel className="min-w-0 p-4 sm:p-6">
+          </p>
+        </div>
+        <div className="min-w-0 p-4 sm:p-6">
           <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <DetailMetaItem label="Failure">
-              <span className="break-all font-mono text-xs">{detail.id}</span>
+              <span className="font-mono text-[12px]/[16px] break-all">
+                {detail.id}
+              </span>
             </DetailMetaItem>
             <DetailMetaItem label="Workflow">
-              <span className="break-all font-mono text-xs">
+              <span className="font-mono text-[12px]/[16px] break-all">
                 {detail.workflowId ?? "—"}
               </span>
             </DetailMetaItem>
             <DetailMetaItem label="Execution">
-              <span className="break-all font-mono text-xs">
+              <span className="font-mono text-[12px]/[16px] break-all">
                 {detail.executionId ?? "—"}
               </span>
             </DetailMetaItem>
             <DetailMetaItem label="Created">
               <time
                 dateTime={detail.createdAt ?? undefined}
-                className="font-mono text-xs tabular-nums"
+                className="font-mono text-[12px]/[16px] tabular-nums"
               >
                 {formatTimestamp(detail.createdAt)}
               </time>
@@ -78,7 +72,7 @@ export function DemoDetailPreview({
               <DetailMetaItem label="Verified">
                 <time
                   dateTime={detail.verifiedAt}
-                  className="font-mono text-xs tabular-nums"
+                  className="font-mono text-[12px]/[16px] tabular-nums"
                 >
                   {formatTimestamp(detail.verifiedAt)}
                 </time>
@@ -86,14 +80,14 @@ export function DemoDetailPreview({
             ) : null}
             {detail.mttrMs !== null ? (
               <DetailMetaItem label="MTTR">
-                <span className="font-mono text-xs tabular-nums">
+                <span className="font-mono text-[12px]/[16px] tabular-nums">
                   {formatDuration(detail.mttrMs)}
                 </span>
               </DetailMetaItem>
             ) : null}
           </dl>
-        </CardPanel>
-      </Card>
+        </div>
+      </TCard>
       <TimelineCard nodes={detail.timeline} />
       <DiagnosisCard
         diagnosis={detail.diagnosis}

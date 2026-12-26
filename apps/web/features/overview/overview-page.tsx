@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Dashboard3 from "@/components/techa/app-ui/dashboard/Dashboard3";
 import { fetchOverview } from "./client";
 import { InstanceSwitcher } from "./instance-switcher";
 import { OverviewCounters } from "./overview-counters";
@@ -34,10 +35,10 @@ function isEmptyWorkspace(overview: OverviewData): boolean {
 }
 
 /**
- * `/app` overview screen: fetches the server-computed aggregate once per
- * selected instance (and on retry), keeps the last instance list while
- * refetching, and renders counters, failure inbox, top workflows, recent feed,
- * and loading/empty/error states.
+ * `/app` overview screen (Teacha `Dashboard3` layout): fetches the
+ * server-computed aggregate once per selected instance (and on retry), keeps
+ * the last instance list while refetching, and renders counters, failure
+ * inbox, top workflows, recent feed, and loading/empty/error states.
  */
 export function OverviewPage(): React.ReactElement {
   const [state, setState] = useState<OverviewLoadState>({ status: "loading" });
@@ -75,26 +76,18 @@ export function OverviewPage(): React.ReactElement {
   const loading = state.status === "loading";
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-            Overview
-          </h1>
-          <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-            Repair inbox for connected n8n instances. Failures awaiting a human
-            appear first, with server-computed counters, top failing workflows,
-            and the latest activity.
-          </p>
-        </div>
+    <Dashboard3
+      title="Overview"
+      description="Repair inbox for connected n8n instances. Failures awaiting a human appear first, with server-computed counters, top failing workflows, and the latest activity."
+      actions={
         <InstanceSwitcher
           instances={instances}
           value={selectedInstanceId}
           loading={loading}
           onValueChange={handleInstanceChange}
         />
-      </header>
-
+      }
+    >
       {state.status === "loading" ? (
         <OverviewLoadingState />
       ) : state.status === "error" ? (
@@ -111,6 +104,6 @@ export function OverviewPage(): React.ReactElement {
           />
         </>
       )}
-    </div>
+    </Dashboard3>
   );
 }

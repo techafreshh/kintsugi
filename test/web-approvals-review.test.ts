@@ -329,8 +329,10 @@ describe("approval review static contracts", () => {
     expect(review).not.toContain("riskBadgeVariant");
     const row = read(`${approvalsDir}/approval-row.tsx`);
     expect(row).toContain("<ApprovalReview");
+    expect(row).toContain("AgentApproval2");
     expect(row).toContain("selected?: boolean");
-    expect(row).toContain('data-state={selected ? "selected" : undefined}');
+    const rowVendor = read("apps/web/components/techa/app-ui/agent-approval/AgentApproval2.tsx");
+    expect(rowVendor).toContain('data-state={selected ? "selected" : undefined}');
     const parse = read(`${approvalsDir}/parse.ts`);
     expect(parse).toContain("parseDiagnosis");
     expect(parse).toContain("parseReplay");
@@ -371,7 +373,10 @@ describe("approval review static contracts", () => {
     expect(patchCard).not.toContain("<Table");
     const patchDiff = read(`${detailDir}/patch-diff.tsx`);
     expect(patchDiff).toContain("PatchDiffBody");
-    expect(patchDiff).toContain("<Table");
+    expect(patchDiff).toContain("ToolCalls3");
+    const patchDiffVendor = read("apps/web/components/techa/app-ui/tool-calls/ToolCalls3.tsx");
+    expect(patchDiffVendor).toContain("TTable");
+    expect(patchDiffVendor).toContain("Patch diff");
     const header = read(`${detailDir}/detail-header.tsx`);
     expect(header).toContain("approvalReviewLink");
     expect(header).toContain("reviewLink.available");

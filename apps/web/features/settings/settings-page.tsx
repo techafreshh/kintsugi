@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import SettingsForm1 from "@/components/techa/app-ui/settings-form/SettingsForm1";
 import { postLogout } from "@/features/auth";
 import { fetchInstances, type InstanceItem } from "@/features/instances";
 import { fetchSettings } from "./client";
@@ -26,7 +27,8 @@ type SettingsPageState =
 /**
  * `/settings` client screen: loads the read-only workspace settings snapshot
  * and the live instance list in parallel, exposes loading/error/empty states,
- * and signs out through the existing session transport.
+ * and signs out through the existing session transport (Teacha `SettingsForm1`
+ * canvas + card components).
  */
 export function SettingsPage(): React.ReactElement {
   const router = useRouter();
@@ -96,18 +98,7 @@ export function SettingsPage(): React.ReactElement {
   }, [router]);
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1.5">
-        <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-          Settings
-        </h1>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-          Workspace identity, instance token policy, notification channels,
-          effective server limits, and the approval-only repair policy for this
-          deployment.
-        </p>
-      </header>
-
+    <SettingsForm1 description="Workspace identity, instance token policy, notification channels, effective server limits, and the approval-only repair policy for this deployment.">
       {state.status === "loading" ? (
         <SettingsLoadingState />
       ) : state.status === "error" ? (
@@ -132,6 +123,6 @@ export function SettingsPage(): React.ReactElement {
           <PolicyCard />
         </div>
       )}
-    </div>
+    </SettingsForm1>
   );
 }

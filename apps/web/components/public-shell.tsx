@@ -1,11 +1,11 @@
-import Link from "next/link";
 import type React from "react";
-import { PublicNav } from "./public-nav";
+import Navigation12 from "@/components/techa/blocks/navigation/Navigation12";
+import Footer14 from "@/components/techa/blocks/footer/Footer14";
 
 /**
- * Shared public chrome (issue #110): skip link, brand header with the public
- * navigation, and a centered `main` landmark. Intentionally excludes the
- * authenticated app shell, auth providers, and tenant context.
+ * Public page chrome (adapted from Techa blocks `Navigation12` + `Footer14`):
+ * skip link, sticky public header with the single `Public` nav, a centered
+ * `main` landmark, and the public footer. No auth shell or tenant providers.
  */
 export function PublicShell({
   children,
@@ -13,35 +13,21 @@ export function PublicShell({
   children: React.ReactNode;
 }): React.ReactElement {
   return (
-    <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[1440px] flex-col">
+    <div className="flex min-h-dvh w-full min-w-0 flex-col bg-neutral-950 text-neutral-900 dark:text-neutral-100">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--rb-r-sm,6px)] focus:bg-neutral-100 focus:px-3 focus:py-2 focus:text-[14px]/[16px] focus:font-[450] focus:text-neutral-900 focus:outline-none"
       >
         Skip to main content
       </a>
-      <header className="min-w-0 border-b border-border bg-card px-4 py-3 md:px-8">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/"
-            translate="no"
-            className="inline-flex items-center gap-2 rounded-md text-sm font-semibold tracking-tight text-foreground underline-offset-4 outline-none transition-colors motion-safe:duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card"
-          >
-            <span
-              aria-hidden="true"
-              className="inline-block size-2.5 rounded-[2px] border border-border bg-secondary"
-            />
-            Kintsugi
-          </Link>
-          <PublicNav />
-        </div>
-      </header>
+      <Navigation12 />
       <main
         id="main-content"
-        className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-8"
+        className="mx-auto w-full min-w-0 max-w-[1400px] flex-1 px-4 py-6 sm:px-6 md:py-10 lg:px-8"
       >
         {children}
       </main>
+      <Footer14 />
     </div>
   );
 }

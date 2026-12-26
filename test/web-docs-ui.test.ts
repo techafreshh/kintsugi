@@ -98,18 +98,18 @@ describe("public docs route and feature contracts", () => {
     expect(quickstart).toContain("Send test failure");
     expect(quickstart).toContain("Each click creates a new synthetic failure.");
     expect(quickstart).not.toContain("idempotent and reuses");
-    expect(quickstart).toContain('from "@/components/ui/card"');
-    expect(quickstart).toContain('from "@/components/ui/button"');
-    expect(quickstart).toContain('from "@/components/ui/badge"');
-    expect(quickstart).toContain("font-serif");
-    expect(quickstart).toContain("min-w-0");
+    expect(quickstart).toContain('from "@/components/techa/blocks/how-it-works/HowItWorks6"');
+    expect(quickstart).toContain("HowItWorks6");
+    expect(quickstart).toContain("buttonClass");
+    expect(existsSync("apps/web/components/techa/blocks/how-it-works/HowItWorks6.tsx")).toBe(true);
   });
 
   it("composes the public shell, anchor nav, and serif reading article", () => {
     const page = read(`${FEATURE_DIR}/docs-page.tsx`);
     expect(page).toContain("PublicShell");
-    expect(page).toContain('from "@/components/ui/alert"');
+    expect(page).toContain('from "@/components/techa/kit"');
     expect(page).toContain('variant="info"');
+    expect(page).toContain("TAlert");
     expect(page).toContain("#quickstart");
     expect(page).toContain("#architecture");
     expect(page).toContain("#environment-variables");
@@ -126,15 +126,17 @@ describe("public docs route and feature contracts", () => {
   it("includes architecture overview, environment variables, and approved primitives", () => {
     const architecture = read(`${FEATURE_DIR}/architecture-overview.tsx`);
     expect(architecture).toContain("Architecture overview");
-    expect(architecture).toContain('from "@/components/ui/card"');
-    expect(architecture).toContain('from "@/components/ui/badge"');
+    expect(architecture).toContain('from "@/components/techa/blocks/bento/Bento16"');
+    expect(architecture).toContain("Bento16");
     expect(architecture).toContain("min-w-0");
     expect(architecture).not.toMatch(/process\.env/);
 
     const env = read(`${FEATURE_DIR}/environment-variables.tsx`);
     expect(env).toContain("Environment variables");
-    expect(env).toContain('from "@/components/ui/card"');
-    expect(env).toContain('from "@/components/ui/alert"');
+    expect(env).toContain('from "@/components/techa/blocks/faq/Faq1"');
+    expect(env).toContain('from "@/components/techa/kit"');
+    expect(env).toContain("Faq1");
+    expect(env).toContain("TAlert");
     for (const name of [
       "KINTSUGI_ENCRYPTION_KEY",
       "DATABASE_URL",

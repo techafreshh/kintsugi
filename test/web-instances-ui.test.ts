@@ -71,24 +71,19 @@ describe("instances route and UI contracts", () => {
     expect(page).toContain("suppressActions={onboardingOpen}");
   });
 
-  it("reuses approved coss primitives across rows, states, wizard, and dialogs", () => {
+  it("reuses Techa instance row, states, wizard, and dialog components", () => {
     const row = read(`${featureDir}/instance-row.tsx`);
-    expect(row).toContain('from "@/components/ui/card"');
-    expect(row).toContain('from "@/components/ui/badge"');
-    expect(row).toContain('from "@/components/ui/button"');
-    expect(row).toContain('from "@/components/ui/alert"');
-    expect(row).toContain("<Card");
-    expect(row).toContain("<Badge");
-    expect(row).toContain("<Button");
-    expect(row).toContain("<Alert");
-    expect(row).toContain("<AlertTitle>");
-    expect(row).toContain("<AlertDescription>");
+    expect(row).toContain('from "@/components/techa/app-ui/integrations/Integrations2"');
+    expect(row).toContain("Integrations2");
+    expect(row).toContain("TBadge");
+    expect(row).toContain("TAlert");
+    expect(row).toContain("TButton");
     expect(row).toContain("failureDetailPath");
     expect(row).toContain("<Link");
     expect(row).toContain("New webhook secret (shown once)");
     expect(row).toContain("Copy secret");
     expect(row).toContain("disabled={anyPending}");
-    expect(row).toContain("aria-live=\"polite\"");
+    expect(row).toContain('aria-live="polite"');
     expect(row).toContain("This instance is disconnected.");
     expect(row).toContain('label="Scopes"');
     expect(row).toContain("scopeWarning");
@@ -96,11 +91,13 @@ describe("instances route and UI contracts", () => {
     expect(row).toContain("data-scope-state");
     expect(row).toContain('variant="warning"');
     expect(row).toContain("Not recorded");
-    expect(row).toContain("flex-col gap-2 sm:flex-row");
     expect(row).toContain("w-full sm:w-auto");
     expect(row).toContain("min-w-0");
     expect(row).not.toContain("<table");
     expect(row).not.toContain("<Table");
+    const rowVendor = read("apps/web/components/techa/app-ui/integrations/Integrations2.tsx");
+    expect(rowVendor).toContain("flex-col gap-2 sm:flex-row");
+    expect(rowVendor).toContain("min-w-0");
 
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("formatTimestamp");
@@ -117,23 +114,18 @@ describe("instances route and UI contracts", () => {
     expect(row).toContain("const scopes = normalizeInstanceScopes(item.scopes)");
 
     const states = read(`${featureDir}/instances-states.tsx`);
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("<Badge");
-    expect(states).toContain('variant="secondary"');
-    expect(states).toContain("<Alert");
-    expect(states).toContain('variant="error"');
+    expect(states).toContain("EmptyState1");
+    expect(states).toContain("EmptyState4");
+    expect(states).toContain("TButton");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load instances");
   });
 
   it("shows one-time hook credentials only in the wizard success step and composes shared controls", () => {
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
-    expect(oneTime).toContain("Hook URL");
-    expect(oneTime).toContain("Webhook secret");
-    expect(oneTime).toContain("Copy hook URL");
-    expect(oneTime).toContain("Copy webhook secret");
-    expect(oneTime).toContain("Save these credentials now");
+    expect(oneTime).toContain("Integrations3");
     expect(oneTime).toContain("<ErrorWorkflowInstaller");
     expect(oneTime).toContain("<SendTestFailureControl");
     expect(oneTime).toContain("instanceId={credentials.instanceId}");
@@ -144,6 +136,16 @@ describe("instances route and UI contracts", () => {
     expect(oneTime).not.toContain("Blob");
     expect(oneTime).not.toContain("sendTestFailure");
     expect(oneTime).not.toContain("dangerouslySetInnerHTML");
+    const oneTimeVendor = read("apps/web/components/techa/app-ui/integrations/Integrations3.tsx");
+    for (const token of [
+      "Hook URL",
+      "Webhook secret",
+      "Copy hook URL",
+      "Copy webhook secret",
+      "Save these credentials now",
+    ]) {
+      expect(oneTimeVendor, token).toContain(token);
+    }
 
     const installer = read(`${featureDir}/error-workflow-installer.tsx`);
     expect(installer).toContain("Install the Error Workflow");
@@ -156,7 +158,7 @@ describe("instances route and UI contracts", () => {
     expect(installer).toContain("ERROR_WORKFLOW_TOKEN_PLACEHOLDER");
     expect(installer).toContain("ERROR_WORKFLOW_SECRET_PLACEHOLDER");
     expect(installer).toContain("navigator.clipboard");
-    expect(installer).toContain("aria-live=\"polite\"");
+    expect(installer).toContain('aria-live="polite"');
     expect(installer).toContain('role="status"');
     expect(installer).toContain('variant="outline"');
     expect(installer).not.toContain("dangerouslySetInnerHTML");
@@ -173,16 +175,18 @@ describe("instances route and UI contracts", () => {
     expect(testControl).toContain('variant="success"');
     expect(testControl).toContain('variant="error"');
     expect(testControl).toContain("Sending test failure…");
-    expect(testControl).toContain("aria-live=\"polite\"");
+    expect(testControl).toContain('aria-live="polite"');
     expect(testControl).toContain("loading={sending}");
     expect(testControl).toContain("disabled={sending || disabled}");
     expect(testControl).not.toContain("dangerouslySetInnerHTML");
 
     const onboarding = read(`${featureDir}/onboarding-dialog.tsx`);
     expect(onboarding).toContain("OneTimeCredentials");
-    expect(onboarding).toContain("Instance connected");
-    expect(onboarding).toContain("Connect an n8n instance");
+    expect(onboarding).toContain("AppDialog4");
     expect(onboarding).toContain("setCredentials(null)");
+    const dialogVendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx");
+    expect(dialogVendor).toContain("Instance connected");
+    expect(dialogVendor).toContain("Connect an n8n instance");
 
     // No browser persistence or server-side secret re-display.
     for (const file of [
@@ -235,30 +239,30 @@ describe("instances route and UI contracts", () => {
     expect(types).toContain("workflowJson");
   });
 
-  it("builds a validated onboarding wizard with coss Dialog and accessible fields", () => {
+  it("builds a validated onboarding wizard with Techa AppDialog4 and accessible fields", () => {
     const dialog = read(`${featureDir}/onboarding-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/ui/dialog"');
-    expect(dialog).toContain('from "@/components/ui/input"');
-    expect(dialog).toContain("<Dialog");
-    expect(dialog).toContain("<DialogContent");
-    expect(dialog).toContain("<DialogTitle");
-    expect(dialog).toContain("<DialogDescription");
-    expect(dialog).toContain("<DialogPanel");
-    expect(dialog).toContain("<DialogFooter");
-    expect(dialog).toContain("<Input");
-    expect(dialog).toContain("noValidate");
-    expect(dialog).toContain('name="label"');
-    expect(dialog).toContain('name="base_url"');
-    expect(dialog).toContain('name="api_key"');
-    expect(dialog).toContain('type="password"');
-    expect(dialog).toContain("aria-invalid");
-    expect(dialog).toContain("aria-describedby");
-    expect(dialog).toContain('role="alert"');
-    expect(dialog).toContain('variant="error"');
-    expect(dialog).toContain("details.cancel()");
-    expect(dialog).toContain("Connect instance");
-    expect(dialog).toContain("Connecting…");
-    expect(dialog).toContain("w-full sm:w-auto");
+    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog4"');
+    expect(dialog).toContain("AppDialog4");
+    expect(dialog).toContain("handleSubmit");
+    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx");
+    for (const token of [
+      "<TDialog",
+      "TInput",
+      "noValidate",
+      'name="label"',
+      'name="base_url"',
+      'name="api_key"',
+      'type="password"',
+      "aria-invalid",
+      "aria-describedby",
+      'role="alert"',
+      'variant="error"',
+      "Connect instance",
+      "Connecting…",
+      "w-full sm:w-auto",
+    ]) {
+      expect(vendor, token).toContain(token);
+    }
     expect(dialog).not.toContain("window.confirm");
     const actions = read(`${featureDir}/actions.ts`);
     expect(actions).toContain("validateOnboardingForm");
@@ -269,20 +273,19 @@ describe("instances route and UI contracts", () => {
     expect(actions).toContain("INSTANCES_PATH = \"/app/instances\"");
   });
 
-  it("uses the vendored coss Dialog for rotate/disconnect confirmation with pending guards", () => {
+  it("uses the Techa AppDialog2 / TDialog confirmation for rotate/disconnect with pending guards", () => {
     const dialog = read(`${featureDir}/confirm-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/ui/dialog"');
-    expect(dialog).toContain("<Dialog");
-    expect(dialog).toContain("<DialogContent");
-    expect(dialog).toContain("<DialogTitle");
-    expect(dialog).toContain("<DialogFooter");
+    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog2"');
+    expect(dialog).toContain("AppDialog2");
     expect(dialog).toContain("instanceActionCopy");
-    expect(dialog).toContain("details.cancel()");
-    expect(dialog).toContain("loading={pending}");
-    expect(dialog).toContain("disabled={pending}");
-    expect(dialog).toContain("Cancel");
-    expect(dialog).toContain("confirmLabel");
+    expect(dialog).toContain("pending={pending}");
     expect(dialog).not.toContain("window.confirm");
+    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx");
+    expect(vendor).toContain("<TDialog");
+    expect(vendor).toContain("loading={pending}");
+    expect(vendor).toContain("disabled={pending}");
+    expect(vendor).toContain("Cancel");
+    expect(vendor).toContain("confirmLabel");
   });
 
   it("wires the browser transport only through instance API routes", () => {
@@ -330,20 +333,30 @@ describe("instances route and UI contracts", () => {
   it("keeps responsive layout classes and the Instances nav active path", () => {
     const page = read(`${featureDir}/instances-page.tsx`);
     const row = read(`${featureDir}/instance-row.tsx`);
-    const dialog = read(`${featureDir}/onboarding-dialog.tsx`);
     const oneTime = read(`${featureDir}/one-time-credentials.tsx`);
     const installer = read(`${featureDir}/error-workflow-installer.tsx`);
     const testControl = read(`${featureDir}/send-test-failure-control.tsx`);
-    for (const source of [page, row, dialog, oneTime, installer, testControl]) {
+    for (const source of [page, row, installer, testControl]) {
       expect(source).toContain("min-w-0");
       expect(source).toContain("flex-col");
     }
-    expect(page).toContain("w-full sm:w-auto");
-    expect(oneTime).toContain("break-all");
-    expect(dialog).toContain("break-words");
+    for (const file of [
+      "apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx",
+      "apps/web/components/techa/app-ui/integrations/Integrations3.tsx",
+      "apps/web/components/techa/app-ui/integrations/Integrations2.tsx",
+      "apps/web/components/techa/app-ui/integrations/Integrations1.tsx",
+    ]) {
+      const source = read(file);
+      expect(source, file).toContain("min-w-0");
+      expect(source, file).toContain("flex-col");
+    }
+    expect(read("apps/web/components/techa/app-ui/integrations/Integrations1.tsx")).toContain("w-full sm:w-auto");
+    expect(read("apps/web/components/techa/app-ui/integrations/Integrations3.tsx")).toContain("break-all");
+    expect(read("apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx")).toContain("break-words");
     expect(installer).toContain("w-full sm:w-auto");
     expect(testControl).toContain("w-full sm:w-auto");
     expect(testControl).toContain("break-all");
+    expect(oneTime).toContain("Integrations3");
     expect(page).not.toContain("overflow-x-scroll");
     expect(navRoute).not.toContain("SectionPlaceholder");
     const nav = read("apps/web/features/shell/nav.ts");

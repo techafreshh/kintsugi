@@ -546,31 +546,27 @@ describe("overview UI static contracts", () => {
     expect(page).toContain("<OverviewLoadingState");
     expect(page).toContain("<OverviewEmptyState");
     expect(page).toContain("<OverviewErrorState");
-    expect(page).toContain("min-w-0");
+    expect(page).toContain("Dashboard3");
 
     const states = read(`${featureDir}/overview-states.tsx`);
-    expect(states).toContain('from "@/components/ui/card"');
-    expect(states).toContain('from "@/components/ui/skeleton"');
-    expect(states).toContain('from "@/components/ui/alert"');
-    expect(states).toContain('from "@/components/ui/badge"');
-    expect(states).toContain('from "@/components/ui/button"');
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain('from "@/components/techa/kit"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState1"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain('<Alert variant="error"');
     expect(states).toContain("Could not load overview");
+    expect(states).toContain("EmptyState4");
     expect(states).toContain("Retry");
-    expect(states).toContain('variant="secondary"');
-    expect(states).toContain("Empty");
+    expect(states).toContain("EmptyState1");
     expect(states).toContain("/app/instances");
     expect(states).toContain("COUNTER_LABELS");
     expect(states).toContain("min-w-0");
 
     const switcher = read(`${featureDir}/instance-switcher.tsx`);
-    expect(switcher).toContain('from "@/components/ui/badge"');
-    expect(switcher).toContain('from "@/components/ui/select"');
-    expect(switcher).toContain("<SelectTrigger");
-    expect(switcher).toContain("<SelectPopup>");
-    expect(switcher).toContain("<SelectItem");
+    expect(switcher).toContain('from "@/components/techa/kit"');
+    expect(switcher).toContain("TSelect");
+    expect(switcher).toContain("TBadge");
+    expect(switcher).toContain("<TSelect");
     expect(switcher).toContain("Instance switcher");
     expect(switcher).toContain("All instances");
     expect(switcher).toContain("disabled={loading}");
@@ -579,24 +575,26 @@ describe("overview UI static contracts", () => {
     expect(switcher).toContain("min-w-0");
   });
 
-  it("renders six counters, inbox, workflows, and recent feed with coss primitives", () => {
+  it("renders six counters, inbox, workflows, and recent feed with Techa components", () => {
     const counters = read(`${featureDir}/overview-counters.tsx`);
-    expect(counters).toContain('from "@/components/ui/card"');
+    expect(counters).toContain('from "@/components/techa/app-ui/dashboard/Dashboard3"');
+    expect(counters).toContain("StatTileGrid");
     for (const label of COUNTER_LABELS) {
       expect(counters, label).toContain(label);
     }
     expect(counters).toContain('aria-label="Overview counters"');
-    expect(counters).toContain("font-mono");
-    expect(counters).toContain("tabular-nums");
-    expect(counters).toContain("grid min-w-0");
-    expect(counters).toContain("sm:grid-cols-2");
-    expect(counters).toContain("lg:grid-cols-3");
-    expect(counters).toContain("xl:grid-cols-6");
     expect(counters).toContain("min-w-0");
+    const dashboard = read("apps/web/components/techa/app-ui/dashboard/Dashboard3.tsx");
+    expect(dashboard).toContain("font-mono");
+    expect(dashboard).toContain("tabular-nums");
+    expect(dashboard).toContain("sm:grid-cols-2");
+    expect(dashboard).toContain("lg:grid-cols-3");
+    expect(dashboard).toContain("xl:grid-cols-6");
 
     const inbox = read(`${featureDir}/overview-inbox.tsx`);
-    expect(inbox).toContain('from "@/components/ui/card"');
-    expect(inbox).toContain('from "@/components/ui/badge"');
+    expect(inbox).toContain('from "@/components/techa/app-ui/list/List8"');
+    expect(inbox).toContain("List8");
+    expect(inbox).toContain("TBadge");
     expect(inbox).toContain('aria-label="Failure inbox"');
     expect(inbox).toContain("Failure inbox");
     expect(inbox).toContain("No failures waiting");
@@ -608,21 +606,23 @@ describe("overview UI static contracts", () => {
     expect(inbox).toContain("min-w-0");
 
     const workflows = read(`${featureDir}/overview-top-workflows.tsx`);
-    expect(workflows).toContain('from "@/components/ui/card"');
-    expect(workflows).toContain('from "@/components/ui/table"');
+    expect(workflows).toContain('from "@/components/techa/app-ui/list/List11"');
+    expect(workflows).toContain("RankedTable");
     expect(workflows).toContain('aria-label="Top failing workflows"');
     expect(workflows).toContain("Top failing workflows");
-    expect(workflows).toContain("<TableHead");
     expect(workflows).toContain("Workflow");
     expect(workflows).toContain("Failures");
     expect(workflows).toContain("/app/failures?workflow=");
     expect(workflows).toContain("encodeURIComponent");
-    expect(workflows).toContain("overflow-hidden");
     expect(workflows).toContain("min-w-0");
+    const ranked = read("apps/web/components/techa/app-ui/list/List11.tsx");
+    expect(ranked).toContain("tabular-nums");
+    expect(ranked).toContain("<table");
 
     const recent = read(`${featureDir}/overview-recent-feed.tsx`);
-    expect(recent).toContain('from "@/components/ui/card"');
-    expect(recent).toContain('from "@/components/ui/badge"');
+    expect(recent).toContain('from "@/components/techa/app-ui/list/List3"');
+    expect(recent).toContain("ActivityFeed");
+    expect(recent).toContain("TBadge");
     expect(recent).toContain('aria-label="Recent feed"');
     expect(recent).toContain("Recent feed");
     expect(recent).toContain("formatTimestamp");

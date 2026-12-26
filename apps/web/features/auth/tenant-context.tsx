@@ -1,13 +1,13 @@
 "use client";
 
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TBadge, TSkeleton } from "@/components/techa/kit";
 import { useAuth } from "./auth-context";
 
 /**
- * Header slot showing the `/api/auth/me` tenant context: verified session
- * badge, role, and monospace tenant/user IDs. Hidden until authenticated.
+ * Header slot showing the `/api/auth/me` tenant context (Teacha header chrome):
+ * Verified/Preview badge, role, and monospace tenant/user IDs. Hidden until
+ * authenticated.
  */
 export function TenantContext(): React.ReactElement | null {
   const { status, auth } = useAuth();
@@ -16,15 +16,14 @@ export function TenantContext(): React.ReactElement | null {
     return (
       <div
         aria-label="Tenant context"
-        className="flex min-w-0 flex-col gap-1.5"
+        className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Skeleton className="h-4 w-16" />
-          <Skeleton className="h-4 w-12" />
-        </div>
-        <Skeleton className="h-3 w-full max-w-52" />
-        <Skeleton className="h-3 w-4/5 max-w-44" />
-        <span className="text-xs text-muted-foreground">Loading…</span>
+        <TSkeleton className="h-5 w-16" />
+        <TSkeleton className="h-5 w-12" />
+        <TSkeleton className="h-3 w-40 max-w-full" />
+        <span className="text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+          Loading…
+        </span>
       </div>
     );
   }
@@ -34,32 +33,30 @@ export function TenantContext(): React.ReactElement | null {
   return (
     <div
       aria-label="Tenant context"
-      className="flex min-w-0 flex-col gap-1 text-xs"
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]/[16px]"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {auth.preview === true ? (
-          <Badge variant="outline" size="sm">
-            Preview
-          </Badge>
-        ) : (
-          <Badge variant="success" size="sm">
-            Verified
-          </Badge>
-        )}
-        <Badge variant="outline" size="sm" className="font-mono">
-          {auth.role}
-        </Badge>
-      </div>
-      <dl className="flex min-w-0 flex-col gap-0.5">
+      {auth.preview === true ? (
+        <TBadge variant="outline">Preview</TBadge>
+      ) : (
+        <TBadge variant="success">Verified</TBadge>
+      )}
+      <TBadge variant="outline" className="font-mono">
+        {auth.role}
+      </TBadge>
+      <dl className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <div className="flex min-w-0 items-baseline gap-1.5">
-          <dt className="shrink-0 text-muted-foreground">Tenant</dt>
-          <dd className="min-w-0 break-all font-mono text-foreground">
+          <dt className="shrink-0 text-neutral-900/66 dark:text-neutral-100/66">
+            Tenant
+          </dt>
+          <dd className="min-w-0 break-all font-mono text-neutral-900 dark:text-neutral-100">
             {auth.tenant_id}
           </dd>
         </div>
         <div className="flex min-w-0 items-baseline gap-1.5">
-          <dt className="shrink-0 text-muted-foreground">User</dt>
-          <dd className="min-w-0 break-all font-mono text-foreground">
+          <dt className="shrink-0 text-neutral-900/66 dark:text-neutral-100/66">
+            User
+          </dt>
+          <dd className="min-w-0 break-all font-mono text-neutral-900 dark:text-neutral-100">
             {auth.user_id}
           </dd>
         </div>

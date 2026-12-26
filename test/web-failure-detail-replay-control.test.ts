@@ -330,24 +330,15 @@ describe("failure detail replay control contracts", () => {
     expect(client).toContain("replayQueueErrorMessage");
   });
 
-  it("renders the queue control with approved coss select, button, and alert primitives", () => {
+  it("renders the queue control with Techa AgentActivity2 view and Techa kit primitives", () => {
     const control = read(`${featureDir}/replay-control.tsx`);
     expect(control).toContain('"use client"');
-    expect(control).toContain('from "@/components/ui/select"');
-    expect(control).toContain('from "@/components/ui/button"');
-    expect(control).toContain('from "@/components/ui/alert"');
+    expect(control).toContain("AgentActivity2");
     for (const token of [
-      "<Select",
-      "<SelectTrigger",
-      "<SelectPopup",
-      "<SelectItem",
-      "<SelectValue",
-      "<Button",
-      "loading={pending}",
-      "<Alert",
-      "variant={feedback.variant}",
-      "Replay strategy",
-      "Queue replay",
+      "<AgentActivity2",
+      "pending={pending}",
+      "queueable={queueable}",
+      "feedback=",
       "REPLAY_STRATEGY_CHOICES",
       "queueReplay",
       "onQueued",
@@ -355,15 +346,29 @@ describe("failure detail replay control contracts", () => {
     ]) {
       expect(control, token).toContain(token);
     }
-    expect(control).toContain("disabled={!queueable || pending}");
+    const vendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity2.tsx");
+    for (const token of [
+      "<TSelect",
+      "<TButton",
+      "<TAlert",
+      "loading={pending}",
+      "Replay strategy",
+      "Queue replay",
+      "disabled={!queueable || pending}",
+    ]) {
+      expect(vendor, token).toContain(token);
+    }
   });
 
   it("composes the control in ReplayCard and polls the detail after queueing", () => {
     const card = read(`${featureDir}/replay-card.tsx`);
     expect(card).toContain("action?: React.ReactNode");
-    expect(card).toContain("{action}");
-    expect(card).toContain("Replay report");
-    expect(card).toContain("No replay has been recorded");
+    expect(card).toContain("AgentActivity7");
+    expect(card).toContain("action={action}");
+    const vendor = read("apps/web/components/techa/app-ui/agent-activity/AgentActivity7.tsx");
+    expect(vendor).toContain("Replay report");
+    expect(vendor).toContain("No replay has been recorded");
+    expect(vendor).toContain("action");
 
     const page = read(`${featureDir}/failure-detail-page.tsx`);
     for (const token of [

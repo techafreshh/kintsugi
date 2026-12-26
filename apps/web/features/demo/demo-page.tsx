@@ -3,7 +3,7 @@
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PublicShell } from "@/components/public-shell";
-import { Badge } from "@/components/ui/badge";
+import { TBadge } from "@/components/techa/kit";
 import { DemoBanner } from "./demo-banner";
 import { DemoDetailPreview } from "./demo-detail-preview";
 import { DemoFailuresTable } from "./demo-failures-table";
@@ -136,14 +136,14 @@ export function DemoPage(): React.ReactElement {
         <DemoBanner />
         <header className="flex min-w-0 flex-col gap-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
               Public demo
             </h1>
-            <Badge variant="outline" size="sm" className="font-mono">
+            <TBadge variant="outline" className="font-mono">
               Read-only
-            </Badge>
+            </TBadge>
           </div>
-          <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+          <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
             Inspect sample failures from a demo n8n workspace, then select one
             to preview its execution timeline, diagnosis, patch diff, and
             replay report.

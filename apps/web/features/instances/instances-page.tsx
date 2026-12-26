@@ -7,8 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import Integrations1 from "@/components/techa/app-ui/integrations/Integrations1";
 import {
   disconnectInstance,
   fetchInstances,
@@ -44,9 +43,9 @@ type InstancesLoadState =
   | { status: "error"; message: string };
 
 /**
- * `/app/instances` (and `/instances`) client screen: loads instances plus
- * best-effort last failures, composes the onboarding wizard and confirm
- * dialogs, and applies rotate/disconnect results in place.
+ * `/app/instances` (and `/instances`) client screen (Teacha `Integrations1`):
+ * loads instances plus best-effort last failures, composes the onboarding
+ * wizard and confirm dialogs, and applies rotate/disconnect results in place.
  */
 export function InstancesPage(): React.ReactElement {
   const [state, setState] = useState<InstancesLoadState>({ status: "loading" });
@@ -218,63 +217,43 @@ export function InstancesPage(): React.ReactElement {
   }, []);
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              Instances
-            </h1>
-            {state.status === "ready" ? (
-              <Badge
-                variant="outline"
-                size="sm"
-                className="font-mono tabular-nums"
-              >
-                {instanceCountLabel(state.items.length)}
-              </Badge>
-            ) : null}
-          </div>
-          <Button
-            className="w-full sm:w-auto"
-            onClick={() => setOnboardingOpen(true)}
+    <>
+      <Integrations1
+        countLabel={
+          state.status === "ready" ? instanceCountLabel(state.items.length) : null
+        }
+        description="Connect n8n instances, install the prebuilt Error Workflow, and keep webhook credentials and health status current."
+        addLabel="Add instance"
+        onAdd={() => setOnboardingOpen(true)}
+      >
+        {state.status === "loading" ? (
+          <InstancesLoadingState />
+        ) : state.status === "error" ? (
+          <InstancesErrorState message={state.message} onRetry={handleRetry} />
+        ) : state.items.length === 0 ? (
+          <InstancesEmptyState />
+        ) : (
+          <section
+            aria-label="Connected instances"
+            className="flex min-w-0 flex-col gap-3"
           >
-            Add instance
-          </Button>
-        </div>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-          Connect n8n instances, install the prebuilt Error Workflow, and keep
-          webhook credentials and health status current.
-        </p>
-      </header>
-
-      {state.status === "loading" ? (
-        <InstancesLoadingState />
-      ) : state.status === "error" ? (
-        <InstancesErrorState message={state.message} onRetry={handleRetry} />
-      ) : state.items.length === 0 ? (
-        <InstancesEmptyState />
-      ) : (
-        <section
-          aria-label="Connected instances"
-          className="flex min-w-0 flex-col gap-3"
-        >
-          {state.items.map((item) => (
-            <InstanceRow
-              key={item.id}
-              item={item}
-              lastEvent={lastEvents[item.id] ?? null}
-              feedback={feedback[item.id] ?? null}
-              pendingAction={
-                pending?.instanceId === item.id ? pending.action : null
-              }
-              anyPending={pending !== null}
-              suppressActions={onboardingOpen}
-              onRequestAction={handleRequestAction}
-            />
-          ))}
-        </section>
-      )}
+            {state.items.map((item) => (
+              <InstanceRow
+                key={item.id}
+                item={item}
+                lastEvent={lastEvents[item.id] ?? null}
+                feedback={feedback[item.id] ?? null}
+                pendingAction={
+                  pending?.instanceId === item.id ? pending.action : null
+                }
+                anyPending={pending !== null}
+                suppressActions={onboardingOpen}
+                onRequestAction={handleRequestAction}
+              />
+            ))}
+          </section>
+        )}
+      </Integrations1>
 
       <OnboardingDialog
         open={onboardingOpen}
@@ -289,6 +268,6 @@ export function InstancesPage(): React.ReactElement {
           void handleConfirm();
         }}
       />
-    </div>
+    </>
   );
 }

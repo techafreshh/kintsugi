@@ -3,8 +3,7 @@
 import Link from "next/link";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { TAlert, TButton } from "@/components/techa/kit";
 import { failureDetailPath } from "@/features/failures/list/paths";
 import { sendTestFailure } from "./client";
 
@@ -62,19 +61,19 @@ export function SendTestFailureControl({
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3">
+    <section className="flex min-w-0 flex-col gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/2 p-3 dark:border-neutral-100/8 dark:bg-neutral-100/2">
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-xs font-medium text-foreground">
+        <h3 className="text-[13px]/[18px] font-[450] text-neutral-900 dark:text-neutral-100">
           Send a test failure
         </h3>
-        <p className="text-pretty text-xs text-muted-foreground">
+        <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
           Creates one synthetic failure for this instance through the
           authenticated API so you can confirm the intake path end to end.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <Button
-          variant="secondary"
+        <TButton
+          variant="outline"
           size="sm"
           className="w-full sm:w-auto"
           loading={sending}
@@ -84,43 +83,40 @@ export function SendTestFailureControl({
           }}
         >
           Send test failure
-        </Button>
-        <span aria-live="polite" className="text-xs text-muted-foreground">
+        </TButton>
+        <span
+          aria-live="polite"
+          className="text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+        >
           {sending ? "Sending test failure…" : ""}
         </span>
       </div>
       {testState.status === "success" ? (
-        <Alert variant="success" className="min-w-0">
-          <AlertTitle>Test failure sent</AlertTitle>
-          <AlertDescription>
-            <p className="break-words text-pretty">
-              The API returned failure id{" "}
-              <code
-                translate="no"
-                className="break-all font-mono text-xs text-foreground"
-              >
-                {testState.failureId}
-              </code>
-              {testState.created
-                ? "."
-                : " (an existing test failure was reused)."}
-            </p>
-            <Link
-              href={failureDetailPath(testState.failureId)}
-              className="w-fit rounded-sm text-xs text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card"
+        <TAlert variant="success" title="Test failure sent">
+          <p className="text-pretty break-words">
+            The API returned failure id{" "}
+            <code
+              translate="no"
+              className="font-mono text-[12px]/[16px] break-all text-neutral-900 dark:text-neutral-100"
             >
-              View failure
-            </Link>
-          </AlertDescription>
-        </Alert>
+              {testState.failureId}
+            </code>
+            {testState.created
+              ? "."
+              : " (an existing test failure was reused)."}
+          </p>
+          <Link
+            href={failureDetailPath(testState.failureId)}
+            className="w-fit rounded-[var(--rb-r-sm,6px)] text-[12px]/[16px] font-[450] text-neutral-900 underline decoration-1 underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100"
+          >
+            View failure
+          </Link>
+        </TAlert>
       ) : null}
       {testState.status === "error" ? (
-        <Alert variant="error" className="min-w-0">
-          <AlertTitle>Test failure failed</AlertTitle>
-          <AlertDescription>
-            <p className="break-words text-pretty">{testState.message}</p>
-          </AlertDescription>
-        </Alert>
+        <TAlert variant="error" title="Test failure failed">
+          <p className="text-pretty break-words">{testState.message}</p>
+        </TAlert>
       ) : null}
     </section>
   );

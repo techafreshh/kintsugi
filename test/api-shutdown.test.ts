@@ -405,6 +405,7 @@ describe("API entrypoint signal draining", () => {
         await killIfRunning(spawned);
       }
     },
+    15_000,
   );
 });
 

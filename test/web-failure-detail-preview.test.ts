@@ -159,9 +159,10 @@ describe("fetchFailureDetailForViewer preview fallback", () => {
 });
 
 describe("preview badge and detail wiring contracts", () => {
-  it("labels preview sessions truthfully with the existing coss Badge", () => {
+  it("labels preview sessions truthfully with the Techa Badge", () => {
     const tenant = read("apps/web/features/auth/tenant-context.tsx");
-    expect(tenant).toContain('from "@/components/ui/badge"');
+    expect(tenant).toContain('from "@/components/techa/kit"');
+    expect(tenant).toContain("TBadge");
     expect(tenant).toContain("auth.preview === true");
     expect(tenant).toContain("Preview");
     expect(tenant).toContain("Verified");

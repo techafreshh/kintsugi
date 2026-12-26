@@ -42,6 +42,20 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
 
+  /* Techa components' neutral scale mapped onto DESIGN.md surfaces so
+     `bg-neutral-900 dark:bg-neutral-950` etc. render the project palette. */
+  --color-neutral-50: #f6f7f8;
+  --color-neutral-100: #e7e9ec;
+  --color-neutral-200: #cfd4db;
+  --color-neutral-300: #aab2bd;
+  --color-neutral-400: #9aa3b2;
+  --color-neutral-500: #8f98a6;
+  --color-neutral-600: #5e6775;
+  --color-neutral-700: #3a414c;
+  --color-neutral-800: #1a1e25;
+  --color-neutral-900: #111419;
+  --color-neutral-950: #0a0c0f;
+
   --animate-skeleton: skeleton 2s -1s infinite linear;
 
   @keyframes skeleton {
@@ -87,6 +101,13 @@
   --warning-foreground: #f0bd6a;
   --info: #5b9dff;
   --info-foreground: #8fb8ff;
+
+  /* Techa design-token bridge: neutral emphasis only, no brand hue. */
+  --rb-accent: var(--primary);
+  --rb-accent-fg: var(--primary-foreground);
+  --rb-r-xs: calc(var(--radius) - 4px);
+  --rb-r-sm: calc(var(--radius) - 2px);
+  --rb-r-lg: var(--radius);
 }
 
 @layer base {

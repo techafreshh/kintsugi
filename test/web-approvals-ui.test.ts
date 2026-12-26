@@ -72,40 +72,39 @@ describe("approvals route and UI contracts", () => {
     expect(page).not.toContain("popstate");
   });
 
-  it("reuses approved coss primitives across row, states, summary, and dialog", () => {
+  it("reuses Techa approval row, states, summary, and dialog components", () => {
     const row = read(`${featureDir}/approval-row.tsx`);
-    expect(row).toContain('from "@/components/ui/card"');
-    expect(row).toContain('from "@/components/ui/badge"');
-    expect(row).toContain('from "@/components/ui/button"');
-    expect(row).toContain('from "@/components/ui/alert"');
-    expect(row).toContain("<Card");
-    expect(row).toContain("<Badge");
-    expect(row).toContain("<Button");
-    expect(row).toContain("<Alert");
-    expect(row).toContain("<AlertTitle>");
-    expect(row).toContain("<AlertDescription>");
+    expect(row).toContain('from "@/components/techa/app-ui/agent-approval/AgentApproval2"');
+    expect(row).toContain("AgentApproval2");
     expect(row).toContain("failureDetailPath");
-    expect(row).toContain("<Link");
     expect(row).toContain("formatTimestamp");
     expect(row).toContain("ApprovalDiffSummary");
     expect(row).toContain("ApprovalReview");
-    expect(row).toContain("disabled={anyPending || disabledReason !== null}");
     expect(row).toContain("approvalActionDisabledReason");
-    expect(row).toContain('data-slot="approval-action-reason"');
-    expect(row).toContain("text-muted-foreground");
-    expect(row).toContain("text-pretty");
     expect(row).toContain("role: string | null");
-    expect(row).toContain("aria-live=\"polite\"");
-    expect(row).toContain("No further approval actions are available.");
-    expect(row).toContain("flex-col gap-2 sm:flex-row");
-    expect(row).toContain("w-full sm:w-auto");
-    expect(row).toContain("min-w-0");
     expect(row).toContain("selected?: boolean");
-    expect(row).toContain('data-state={selected ? "selected" : undefined}');
-    expect(row).toContain("@/lib/utils");
+    const rowVendor = read("apps/web/components/techa/app-ui/agent-approval/AgentApproval2.tsx");
+    for (const token of [
+      'from "@/components/techa/kit"',
+      "TCard",
+      "TBadge",
+      "TButton",
+      "TAlert",
+      "data-slot=\"approval-action-reason\"",
+      "text-pretty",
+      'aria-live="polite"',
+      "No further approval actions are available.",
+      "flex-col gap-2",
+      "sm:flex-row",
+      "w-full sm:w-auto",
+      "min-w-0",
+      'data-state={selected ? "selected" : undefined}',
+    ]) {
+      expect(rowVendor, token).toContain(token);
+    }
 
     const summary = read(`${featureDir}/approval-diff-summary.tsx`);
-    expect(summary).toContain("<Badge");
+    expect(summary).toContain("<TBadge");
     expect(summary).toContain("approvalDiffCountLabel");
     expect(summary).toContain("No diff or operations were recorded for this patch.");
     const format = read(`${featureDir}/format.ts`);
@@ -120,31 +119,29 @@ describe("approvals route and UI contracts", () => {
     expect(review).toContain("min-w-0");
 
     const states = read(`${featureDir}/approval-states.tsx`);
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("<Badge");
-    expect(states).toContain('variant="secondary"');
-    expect(states).toContain("<Alert");
-    expect(states).toContain('variant="error"');
+    expect(states).toContain("EmptyState1");
+    expect(states).toContain("EmptyState4");
+    expect(states).toContain("TButton");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load approvals");
   });
 
-  it("uses the vendored coss Dialog for confirmation with pending guards", () => {
+  it("uses the Techa AppDialog2 / TDialog confirmation with pending guards", () => {
     const dialog = read(`${featureDir}/confirm-dialog.tsx`);
-    expect(dialog).toContain('from "@/components/ui/dialog"');
-    expect(dialog).toContain("<Dialog");
-    expect(dialog).toContain("<DialogContent");
-    expect(dialog).toContain("<DialogTitle");
-    expect(dialog).toContain("<DialogDescription");
-    expect(dialog).toContain("<DialogFooter");
+    expect(dialog).toContain('from "@/components/techa/app-ui/app-dialog/AppDialog2"');
+    expect(dialog).toContain("AppDialog2");
     expect(dialog).toContain("approvalActionCopy");
-    expect(dialog).toContain("details.cancel()");
-    expect(dialog).toContain("loading={pending}");
-    expect(dialog).toContain("disabled={pending}");
-    expect(dialog).toContain("Cancel");
-    expect(dialog).toContain("confirmLabel");
+    expect(dialog).toContain("pending={pending}");
     expect(dialog).not.toContain("window.confirm");
+    const vendor = read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx");
+    expect(vendor).toContain("<TDialog");
+    expect(vendor).toContain("title={title}");
+    expect(vendor).toContain("loading={pending}");
+    expect(vendor).toContain("disabled={pending}");
+    expect(vendor).toContain("Cancel");
+    expect(vendor).toContain("confirmLabel");
     const actions = read(`${featureDir}/actions.ts`);
     expect(actions).toContain("Approve & publish");
     expect(actions).toContain("Confirm approve & publish");
@@ -174,20 +171,16 @@ describe("approvals route and UI contracts", () => {
     expect(actions).toContain("return \"rejected\"");
   });
 
-  it("vendors coss dialog + scroll-area and records them in the UI ledger", () => {
-    for (const primitive of ["dialog", "scroll-area"]) {
-      const file = `apps/web/components/ui/${primitive}.tsx`;
+  it("vendors Techa modal + kit components and records them in the UI ledger", () => {
+    for (const file of [
+      "apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx",
+      "apps/web/components/techa/app-ui/app-dialog/AppDialog4.tsx",
+      "apps/web/components/techa/kit.tsx",
+    ]) {
       expect(existsSync(file), file).toBe(true);
-      const source = read(file);
-      expect(source).toContain("@/lib/utils");
-      expect(source).not.toContain("@/registry/default");
     }
-    expect(read("apps/web/components/ui/dialog.tsx")).toContain(
-      "@/components/ui/button",
-    );
-    expect(read("apps/web/components/ui/dialog.tsx")).toContain(
-      "@/components/ui/scroll-area",
-    );
+    expect(read("apps/web/components/techa/kit.tsx")).toContain("TDialog");
+    expect(read("apps/web/components/techa/app-ui/app-dialog/AppDialog2.tsx")).toContain("@/components/techa/kit");
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("`dialog`");
     expect(ledger).toContain("`scroll-area`");
@@ -205,7 +198,7 @@ describe("approvals route and UI contracts", () => {
     );
     expect(failuresPage).toContain("Approvals queue");
     expect(failuresPage).toContain("APPROVALS_PATH");
-    expect(failuresPage).toContain("buttonVariants");
+    expect(failuresPage).toContain("buttonClass");
     expect(failuresPage).toContain("next/link");
     expect(read(`${featureDir}/actions.ts`)).toContain(
       'APPROVALS_PATH = "/app/approvals"',

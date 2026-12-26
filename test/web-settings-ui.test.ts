@@ -85,9 +85,10 @@ describe("settings route and UI contracts", () => {
     expect(page).toContain("<LimitsCard");
     expect(page).toContain("<PolicyCard");
     expect(page).toContain('router.replace("/login")');
+    expect(page).toContain("SettingsForm1");
     expect(page).toContain("min-w-0");
-    expect(page).toContain("flex-col");
     expect(page).toContain("lg:grid-cols-2");
+    expect(read("apps/web/components/techa/app-ui/settings-form/SettingsForm1.tsx")).toContain("flex-col");
 
     const index = read(`${featureDir}/index.ts`);
     for (const name of [
@@ -106,82 +107,106 @@ describe("settings route and UI contracts", () => {
     }
   });
 
-  it("reuses approved coss primitives for cards and states", () => {
+  it("reuses Techa settings cards, kit primitives, and states", () => {
     const states = read(`${featureDir}/settings-states.tsx`);
-    expect(states).toContain('from "@/components/ui/card"');
-    expect(states).toContain('from "@/components/ui/skeleton"');
-    expect(states).toContain('from "@/components/ui/alert"');
-    expect(states).toContain('from "@/components/ui/button"');
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain('from "@/components/techa/kit"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain('variant="error"');
     expect(states).toContain("Could not load workspace settings");
     expect(states).toContain("Retry");
     expect(states).toContain("min-w-0");
 
     const workspace = read(`${featureDir}/workspace-card.tsx`);
-    expect(workspace).toContain('from "@/components/ui/card"');
-    expect(workspace).toContain('from "@/components/ui/badge"');
-    expect(workspace).toContain('from "@/components/ui/button"');
-    expect(workspace).toContain('from "@/components/ui/alert"');
-    expect(workspace).toContain("Workspace");
-    expect(workspace).toContain("Sign out");
-    expect(workspace).toContain("disabled={signingOut}");
-    expect(workspace).toContain("loading={signingOut}");
-    expect(workspace).toContain('aria-live="polite"');
-    expect(workspace).toContain("Signing out…");
-    expect(workspace).toContain("break-all");
-    expect(workspace).toContain("min-w-0");
+    expect(workspace).toContain('from "@/components/techa/app-ui/settings-form/SettingsForm2"');
+    expect(workspace).toContain("SettingsForm2");
+    expect(workspace).toContain("roleLabel");
+    expect(workspace).toContain("roleTone");
+    const workspaceVendor = read("apps/web/components/techa/app-ui/settings-form/SettingsForm2.tsx");
+    for (const token of [
+      "from \"@/components/techa/kit\"",
+      "Workspace",
+      "Sign out",
+      "disabled={signingOut}",
+      "loading={signingOut}",
+      'aria-live="polite"',
+      "Signing out…",
+      "break-all",
+      "min-w-0",
+      "TAlert",
+    ]) {
+      expect(workspaceVendor, token).toContain(token);
+    }
 
     const instances = read(`${featureDir}/instances-card.tsx`);
-    expect(instances).toContain('from "@/components/ui/card"');
-    expect(instances).toContain('from "@/components/ui/badge"');
-    expect(instances).toContain("buttonVariants");
+    expect(instances).toContain('from "@/components/techa/app-ui/settings-form/SettingsForm5"');
+    expect(instances).toContain("SettingsForm5");
     expect(instances).toContain('from "@/features/instances"');
-    expect(instances).toContain("Instances and tokens");
-    expect(instances).toContain("No instances");
-    expect(instances).toContain('variant="secondary"');
-    expect(instances).toContain("No n8n instances are connected yet");
-    expect(instances).toContain("Credential policy");
-    expect(instances).toContain('href="/instances"');
-    expect(instances).toContain("break-all");
-    expect(instances).toContain("min-w-0");
+    const instancesVendor = read("apps/web/components/techa/app-ui/settings-form/SettingsForm5.tsx");
+    for (const token of [
+      "Instances and tokens",
+      "No instances",
+      "No n8n instances are connected yet",
+      "Credential policy",
+      'href="/instances"',
+      "break-all",
+      "min-w-0",
+      "TBadge",
+      "buttonClass",
+    ]) {
+      expect(instancesVendor, token).toContain(token);
+    }
 
     const notifications = read(`${featureDir}/notifications-card.tsx`);
-    expect(notifications).toContain('from "@/components/ui/card"');
-    expect(notifications).toContain('from "@/components/ui/badge"');
-    expect(notifications).toContain("Notification channels");
-    expect(notifications).toContain("Always on");
-    expect(notifications).toContain("No outbound channels");
-    expect(notifications).toContain('variant="secondary"');
-    expect(notifications).toContain('href="/audit"');
-    expect(notifications).toContain("min-w-0");
+    expect(notifications).toContain('from "@/components/techa/app-ui/notifications/Notifications3"');
+    expect(notifications).toContain("Notifications3");
+    const notificationsVendor = read("apps/web/components/techa/app-ui/notifications/Notifications3.tsx");
+    for (const token of [
+      "Notification channels",
+      "Always on",
+      "No outbound channels",
+      'variant="secondary"',
+      'href="/audit"',
+      "min-w-0",
+      "TBadge",
+    ]) {
+      expect(notificationsVendor, token).toContain(token);
+    }
 
     const limits = read(`${featureDir}/limits-card.tsx`);
-    expect(limits).toContain('from "@/components/ui/card"');
-    expect(limits).toContain('from "@/components/ui/badge"');
-    expect(limits).toContain("Server limits");
-    expect(limits).toContain("Read-only");
+    expect(limits).toContain('from "@/components/techa/app-ui/settings-form/SettingsForm3"');
+    expect(limits).toContain("SettingsForm3");
     expect(limits).toContain("formatBytes");
     expect(limits).toContain("formatRateLimit");
     expect(limits).toContain("formatRetentionDays");
     expect(limits).toContain("formatPollMs");
-    expect(limits).toContain("font-mono");
-    expect(limits).toContain("tabular-nums");
-    expect(limits).toContain("sm:grid-cols-2");
-    expect(limits).toContain("min-w-0");
+    const limitsVendor = read("apps/web/components/techa/app-ui/settings-form/SettingsForm3.tsx");
+    for (const token of [
+      "Server limits",
+      "Read-only",
+      "font-mono",
+      "tabular-nums",
+      "sm:grid-cols-2",
+      "min-w-0",
+    ]) {
+      expect(limitsVendor, token).toContain(token);
+    }
 
     const policy = read(`${featureDir}/policy-card.tsx`);
-    expect(policy).toContain('from "@/components/ui/card"');
-    expect(policy).toContain('from "@/components/ui/badge"');
-    expect(policy).toContain("Repair policy");
-    expect(policy).toContain("min-w-0");
+    expect(policy).toContain('from "@/components/techa/app-ui/settings-form/SettingsForm6"');
+    expect(policy).toContain("SettingsForm6");
+    const policyVendor = read("apps/web/components/techa/app-ui/settings-form/SettingsForm6.tsx");
+    expect(policyVendor).toContain("Repair policy");
+    expect(policyVendor).toContain("Approval-only");
+    expect(policyVendor).toContain("min-w-0");
+    expect(policyVendor).toContain("TBadge");
   });
 
   it("states the approval-only repair policy and removes v1 tier copy", () => {
     const policy = read(`${featureDir}/policy-card.tsx`);
-    expect(policy).toContain("Repair policy");
-    expect(policy).toContain("Approval-only");
+    const policyVendor = read("apps/web/components/techa/app-ui/settings-form/SettingsForm6.tsx");
+    expect(policyVendor).toContain("Repair policy");
+    expect(policyVendor).toContain("Approval-only");
     expect(policy).toContain("Human approval is the only write gate.");
     expect(policy).toContain("sandbox replay");
     expect(policy).toContain("approvals queue");

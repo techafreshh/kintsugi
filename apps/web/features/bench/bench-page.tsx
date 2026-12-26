@@ -3,7 +3,7 @@
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PublicShell } from "@/components/public-shell";
-import { Badge } from "@/components/ui/badge";
+import { TBadge } from "@/components/techa/kit";
 import { BenchCasesTable } from "./bench-cases";
 import { BenchLeaderboard } from "./bench-leaderboard";
 import { BenchMethodology } from "./bench-methodology";
@@ -55,14 +55,14 @@ export function BenchPage(): React.ReactElement {
       <div className="flex min-w-0 flex-col gap-5">
         <header className="flex min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
               WorkflowBench v0
             </h1>
-            <Badge variant="outline" size="sm" className="font-mono">
+            <TBadge variant="outline" className="font-mono">
               Public benchmark
-            </Badge>
+            </TBadge>
           </div>
-          <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+          <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
             Public leaderboard for the Kintsugi repair pipeline over the
             versioned golden set: repair success, safety, model cost, and run
             latency. Reproducible from the repository with one command and no
@@ -77,10 +77,7 @@ export function BenchPage(): React.ReactElement {
           {state.status === "loading" ? (
             <BenchLoadingState />
           ) : state.status === "error" ? (
-            <BenchErrorState
-              message={state.message}
-              onRetry={handleRetry}
-            />
+            <BenchErrorState message={state.message} onRetry={handleRetry} />
           ) : isEmptyBenchReport(state.report) ? (
             <BenchEmptyState />
           ) : (

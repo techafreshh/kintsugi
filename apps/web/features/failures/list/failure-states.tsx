@@ -1,47 +1,39 @@
 import type React from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import EmptyState1 from "@/components/techa/app-ui/empty-state/EmptyState1";
+import EmptyState4 from "@/components/techa/app-ui/empty-state/EmptyState4";
+import { TButton, TCard, TSkeleton } from "@/components/techa/kit";
 
 /** Loading skeleton sized like the table density, with a visible label. */
 export function FailuresLoadingState(): React.ReactElement {
   return (
-    <Card className="min-w-0" aria-busy="true">
-      <CardHeader>
+    <TCard aria-busy="true">
+      <div className="flex min-w-0 flex-col gap-1.5 border-b border-neutral-900/8 px-4 py-3.5 dark:border-neutral-100/8">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-base">
+          <h2 className="text-[16px]/[20px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100">
             Loading failures
-          </CardTitle>
-          <span className="font-mono text-xs text-muted-foreground">
+          </h2>
+          <span className="font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
             Loading…
           </span>
         </div>
-        <CardDescription className="text-pretty">
+        <p className="text-[13px]/[18px] text-pretty text-neutral-900/66 dark:text-neutral-100/66">
           Fetching failures for this workspace.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="flex min-w-0 flex-col gap-3 pt-0">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-3 px-4 py-3.5">
         {Array.from({ length: 6 }, (_, index) => (
           <div
             key={index}
-            className="flex min-w-0 items-center gap-3 border-b border-border/60 pb-3 last:border-b-0 last:pb-0"
+            className="flex min-w-0 items-center gap-3 border-b border-neutral-900/8 pb-3 last:border-b-0 last:pb-0 dark:border-neutral-100/8"
           >
-            <Skeleton className="h-4 w-32 sm:w-64" />
-            <Skeleton className="h-5 w-20 shrink-0 rounded-sm" />
-            <Skeleton className="hidden h-4 w-32 sm:block" />
-            <Skeleton className="ml-auto hidden h-4 w-28 md:block" />
+            <TSkeleton className="h-4 w-32 sm:w-64" />
+            <TSkeleton className="h-5 w-20 shrink-0" />
+            <TSkeleton className="hidden h-4 w-32 sm:block" />
+            <TSkeleton className="ml-auto hidden h-4 w-28 md:block" />
           </div>
         ))}
-      </CardPanel>
-    </Card>
+      </div>
+    </TCard>
   );
 }
 
@@ -52,34 +44,18 @@ export function FailuresEmptyState({
   hasActiveFilters: boolean;
 }): React.ReactElement {
   return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-base">
-            No failures match these filters
-          </CardTitle>
-          <Badge variant="secondary" size="sm">
-            Empty
-          </Badge>
-        </div>
-        <CardDescription className="text-pretty">
-          {hasActiveFilters
-            ? "Adjust or clear the status, instance, workflow, or date filters to see more failures."
-            : "New failures from connected instances appear here as soon as they are reported."}
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="pt-0">
-        <p className="rounded-md border border-dashed border-border bg-muted/40 px-3 py-4 text-xs text-pretty text-muted-foreground">
-          {hasActiveFilters
-            ? "Nothing in the current queue matches this combination of filters."
-            : "The queue is quiet right now."}
-        </p>
-      </CardPanel>
-    </Card>
+    <EmptyState1
+      title="No failures match these filters"
+      description={
+        hasActiveFilters
+          ? "Adjust or clear the status, instance, workflow, or date filters to see more failures. Nothing in the current queue matches this combination of filters."
+          : "New failures from connected instances appear here as soon as they are reported. The queue is quiet right now."
+      }
+    />
   );
 }
 
-/** Error alert with the exact contract title and a retry action. */
+/** Error surface with the exact contract title and a retry action. */
 export function FailuresErrorState({
   message,
   onRetry,
@@ -88,19 +64,18 @@ export function FailuresErrorState({
   onRetry: () => void;
 }): React.ReactElement {
   return (
-    <Alert variant="error" className="min-w-0">
-      <AlertTitle>Could not load failures</AlertTitle>
-      <AlertDescription>
-        <p className="text-pretty">{message}</p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            Retry the request once the API is reachable.
-          </span>
-        </div>
-      </AlertDescription>
-    </Alert>
+    <EmptyState4
+      title="Could not load failures"
+      description={
+        <p className="text-pretty">
+          {message} Retry the request once the API is reachable.
+        </p>
+      }
+      action={
+        <TButton variant="outline" size="sm" onClick={onRetry}>
+          Retry
+        </TButton>
+      }
+    />
   );
 }

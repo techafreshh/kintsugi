@@ -11,8 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import AgentApproval3 from "@/components/techa/app-ui/agent-approval/AgentApproval3";
+import { TBadge, buttonClass } from "@/components/techa/kit";
 import { useAuth } from "@/features/auth";
 import { FAILURES_LIST_PATH } from "@/features/failures/list/paths";
 import {
@@ -51,10 +51,10 @@ type ApprovalsLoadState =
   | { status: "error"; message: string };
 
 /**
- * `/app/approvals` client screen: fetches the approvals list once, derives the
- * visible queue and `?patch=` selection from the URL, confirms row actions in
- * a Dialog, updates rows in place from mutation responses, and shows
- * row-level conflict/error alerts.
+ * `/app/approvals` client screen (Teacha `AgentApproval3`): fetches the
+ * approvals list once, derives the visible queue and `?patch=` selection from
+ * the URL, confirms row actions in a dialog, updates rows in place from
+ * mutation responses, and shows row-level conflict/error alerts.
  */
 function ApprovalsScreen(): React.ReactElement {
   const { auth } = useAuth();
@@ -198,105 +198,85 @@ function ApprovalsScreen(): React.ReactElement {
     );
   }, [dialogTarget]);
 
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Link
-            href={FAILURES_LIST_PATH}
-            className={buttonVariants({ variant: "ghost", size: "xs" })}
-          >
-            Back to failures
-          </Link>
-          <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-            Approvals
-          </h1>
-          {state.status === "ready" ? (
-            <Badge
-              variant="outline"
-              size="sm"
-              className="font-mono tabular-nums"
-            >
-              {visibleItems.length} patches
-            </Badge>
-          ) : null}
-        </div>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-          Review the diagnosis, evidence, side-by-side diff, and replay report
-          for each patch before approving, rolling back, or sending it back for
-          changes.
-        </p>
-      </header>
+  const notices =
+    state.status === "ready" &&
+    visibleItems.length > 0 &&
+    (hasSelectedPatch && selectedPatchId !== null ? (
+      <p
+        role="status"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/3 px-3 py-2 text-[12px]/[16px] text-neutral-900/66 dark:border-neutral-100/8 dark:bg-neutral-100/3 dark:text-neutral-100/66"
+      >
+        <span className="min-w-0 break-all">
+          Showing patch{" "}
+          <span className="font-mono text-neutral-900 dark:text-neutral-100">
+            {selectedPatchId}
+          </span>
+        </span>
+        <Link
+          href={APPROVALS_PATH}
+          className={buttonClass("outline", "sm")}
+        >
+          Show all patches
+        </Link>
+      </p>
+    ) : showMissingSelectedPatch ? (
+      <p
+        role="status"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/3 px-3 py-2 text-[12px]/[16px] text-neutral-900/66 dark:border-neutral-100/8 dark:bg-neutral-100/3 dark:text-neutral-100/66"
+      >
+        <span className="min-w-0 break-all">
+          Requested patch{" "}
+          <span className="font-mono text-neutral-900 dark:text-neutral-100">
+            {selectedPatchId}
+          </span>{" "}
+          is not in the current queue. Showing all visible patches.
+        </span>
+        <Link
+          href={APPROVALS_PATH}
+          className={buttonClass("outline", "sm")}
+        >
+          Show all patches
+        </Link>
+      </p>
+    ) : null);
 
-      {state.status === "loading" ? (
-        <ApprovalsLoadingState />
-      ) : state.status === "error" ? (
-        <ApprovalsErrorState message={state.message} onRetry={handleRetry} />
-      ) : visibleItems.length === 0 ? (
-        <ApprovalsEmptyState />
-      ) : (
-        <>
-          {hasSelectedPatch && selectedPatchId !== null ? (
-            <p
-              role="status"
-              className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
-            >
-              <span className="min-w-0 break-all">
-                Showing patch{" "}
-                <span className="font-mono text-foreground">
-                  {selectedPatchId}
-                </span>
-              </span>
-              <Link
-                href={APPROVALS_PATH}
-                className={buttonVariants({ variant: "outline", size: "xs" })}
-              >
-                Show all patches
-              </Link>
-            </p>
-          ) : showMissingSelectedPatch ? (
-            <p
-              role="status"
-              className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
-            >
-              <span className="min-w-0 break-all">
-                Requested patch{" "}
-                <span className="font-mono text-foreground">
-                  {selectedPatchId}
-                </span>{" "}
-                is not in the current queue. Showing all visible patches.
-              </span>
-              <Link
-                href={APPROVALS_PATH}
-                className={buttonVariants({ variant: "outline", size: "xs" })}
-              >
-                Show all patches
-              </Link>
-            </p>
-          ) : null}
-          <section
-            aria-label="Approvals queue"
-            className="flex min-w-0 flex-col gap-3"
-          >
-            {visibleItems.map((item) => (
-              <ApprovalRow
-                key={item.id}
-                item={item}
-                pendingAction={
-                  pending?.patchId === item.id ? pending.action : null
-                }
-                anyPending={pending !== null}
-                role={role}
-                feedback={feedback[item.id] ?? null}
-                selected={
-                  hasSelectedPatch && item.id === selectedPatchId
-                }
-                onRequestAction={handleRequestAction}
-              />
-            ))}
-          </section>
-        </>
-      )}
+  return (
+    <>
+      <AgentApproval3
+        backHref={FAILURES_LIST_PATH}
+        backLabel="Back to failures"
+        countLabel={
+          state.status === "ready" ? `${visibleItems.length} patches` : null
+        }
+        description="Review the diagnosis, evidence, side-by-side diff, and replay report for each patch before approving, rolling back, or sending it back for changes."
+        notices={notices}
+        queueLabel={
+          state.status === "ready" && visibleItems.length > 0
+            ? "Approvals queue"
+            : undefined
+        }
+      >
+        {state.status === "loading" ? (
+          <ApprovalsLoadingState />
+        ) : state.status === "error" ? (
+          <ApprovalsErrorState message={state.message} onRetry={handleRetry} />
+        ) : visibleItems.length === 0 ? (
+          <ApprovalsEmptyState />
+        ) : (
+          visibleItems.map((item) => (
+            <ApprovalRow
+              key={item.id}
+              item={item}
+              pendingAction={pending?.patchId === item.id ? pending.action : null}
+              anyPending={pending !== null}
+              role={role}
+              feedback={feedback[item.id] ?? null}
+              selected={hasSelectedPatch && item.id === selectedPatchId}
+              onRequestAction={handleRequestAction}
+            />
+          ))
+        )}
+      </AgentApproval3>
 
       <ConfirmApprovalDialog
         target={dialogTarget}
@@ -306,7 +286,7 @@ function ApprovalsScreen(): React.ReactElement {
           void handleConfirm();
         }}
       />
-    </div>
+    </>
   );
 }
 

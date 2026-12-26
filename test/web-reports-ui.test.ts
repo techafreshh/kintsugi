@@ -66,51 +66,45 @@ describe("reports route and UI contracts", () => {
     expect(page).toContain("min-w-0");
   });
 
-  it("reuses approved coss primitives for KPI cards, tables, and states", () => {
+  it("reuses Techa Analytics1, List1, and state components for KPI cards and tables", () => {
     const states = read(`${featureDir}/reports-states.tsx`);
-    expect(states).toContain('from "@/components/ui/card"');
-    expect(states).toContain('from "@/components/ui/skeleton"');
-    expect(states).toContain('from "@/components/ui/alert"');
-    expect(states).toContain('from "@/components/ui/badge"');
-    expect(states).toContain('from "@/components/ui/button"');
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain('from "@/components/techa/kit"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState1"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain('variant="secondary"');
-    expect(states).toContain("Empty");
-    expect(states).toContain('variant="error"');
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load weekly report");
     expect(states).toContain("min-w-0");
 
     const cards = read(`${featureDir}/reports-summary-cards.tsx`);
-    expect(cards).toContain('from "@/components/ui/card"');
-    expect(cards).toContain("<Card");
+    expect(cards).toContain('from "@/components/techa/app-ui/analytics/Analytics1"');
+    expect(cards).toContain("Analytics1");
     for (const label of ["Failures", "Fix rate", "MTTR", "Replay accuracy"]) {
       expect(cards, label).toContain(label);
     }
-    expect(cards).toContain("font-mono");
-    expect(cards).toContain("tabular-nums");
-    expect(cards).toContain("grid min-w-0");
-    expect(cards).toContain("sm:grid-cols-2");
-    expect(cards).toContain("lg:grid-cols-4");
+    const analytics = read("apps/web/components/techa/app-ui/analytics/Analytics1.tsx");
+    expect(analytics).toContain("font-mono");
+    expect(analytics).toContain("tabular-nums");
+    expect(analytics).toContain("grid min-w-0");
+    expect(analytics).toContain("sm:grid-cols-2");
+    expect(analytics).toContain("lg:grid-cols-4");
+    expect(analytics).toContain('aria-label="Weekly report summary"');
 
     const tables = read(`${featureDir}/reports-tables.tsx`);
-    expect(tables).toContain('from "@/components/ui/card"');
-    expect(tables).toContain('from "@/components/ui/table"');
-    expect(tables).toContain('from "@/components/ui/badge"');
-    expect(tables).toContain("<Table");
-    expect(tables).toContain("<TableHead");
-    expect(tables).toContain("<TableRow");
-    expect(tables).toContain("<TableCell");
+    expect(tables).toContain('from "@/components/techa/app-ui/list/List1"');
+    expect(tables).toContain("List1");
     expect(tables).toContain("Top recurring workflows");
     expect(tables).toContain("Weekly breakdown");
     for (const column of ["Week", "Failures", "Fix rate", "MTTR"]) {
-      expect(tables, column).toContain(`>${column}</TableHead>`);
+      expect(tables, column).toContain(`"${column}"`);
     }
     expect(tables).toContain("formatRatePercent");
     expect(tables).toContain("formatMinutes");
-    expect(tables).toContain("min-w-0");
-    expect(tables).toContain("overflow-hidden");
+    const list1 = read("apps/web/components/techa/app-ui/list/List1.tsx");
+    expect(list1).toContain("TTable");
+    expect(list1).toContain("min-w-0");
+    expect(read("apps/web/components/techa/kit.tsx")).toContain("overflow-hidden");
 
     const format = read(`${featureDir}/format.ts`);
     expect(format).toContain("formatCount");

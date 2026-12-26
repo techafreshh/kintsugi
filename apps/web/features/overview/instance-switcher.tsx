@@ -1,14 +1,7 @@
 "use client";
 
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { TBadge, TSelect } from "@/components/techa/kit";
 import { instanceLabel } from "./format";
 import type { OverviewInstance } from "./types";
 
@@ -21,7 +14,7 @@ export interface InstanceSwitcherProps {
   onValueChange: (instanceId: string) => void;
 }
 
-/** Labeled instance picker; disabled with a visible reason while loading. */
+/** Labeled instance picker (Teacha select styling); disabled with a visible reason while loading. */
 export function InstanceSwitcher({
   instances,
   value,
@@ -37,7 +30,9 @@ export function InstanceSwitcher({
   ];
   const selectedValue = value === "" ? ALL_INSTANCES : value;
   const selectedLabel =
-    value === "" ? "All instances" : items.find((item) => item.value === value)?.label ?? value;
+    value === ""
+      ? "All instances"
+      : items.find((item) => item.value === value)?.label ?? value;
   const hint = loading
     ? "Loading…"
     : value === ""
@@ -51,47 +46,34 @@ export function InstanceSwitcher({
       <div className="flex min-w-0 items-center justify-between gap-2">
         <label
           htmlFor="overview-instance-switcher"
-          className="text-xs font-medium text-foreground"
+          className="text-[12px]/[16px] font-[450] text-neutral-900 dark:text-neutral-100"
         >
           Instance switcher
         </label>
-        <Badge
-          variant="outline"
-          size="sm"
-          className="font-mono tabular-nums"
-        >
+        <TBadge variant="outline" className="font-mono">
           {countLabel}
-        </Badge>
+        </TBadge>
       </div>
-      <Select
+      <TSelect
+        id="overview-instance-switcher"
         value={selectedValue}
-        items={items}
         disabled={loading}
-        onValueChange={(next: string | null) => {
-          onValueChange(
-            next === null || next === ALL_INSTANCES ? "" : next,
-          );
+        aria-describedby="overview-instance-switcher-hint"
+        onChange={(event) => {
+          const next = event.target.value;
+          onValueChange(next === ALL_INSTANCES ? "" : next);
         }}
       >
-        <SelectTrigger
-          id="overview-instance-switcher"
-          className="min-w-0 w-full"
-          aria-describedby="overview-instance-switcher-hint"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectPopup>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+        {items.map((item) => (
+          <option key={item.value} value={item.value}>
+            {item.label}
+          </option>
+        ))}
+      </TSelect>
       <span
         id="overview-instance-switcher-hint"
         aria-live="polite"
-        className="text-xs text-pretty text-muted-foreground"
+        className="text-[12px]/[16px] text-pretty text-neutral-900/66 dark:text-neutral-100/66"
       >
         {hint}
       </span>

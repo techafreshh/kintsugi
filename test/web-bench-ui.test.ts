@@ -171,51 +171,45 @@ describe("bench route and feature contracts", () => {
     );
 
     const states = read(`${FEATURE_DIR}/bench-states.tsx`);
-    expect(states).toContain('from "@/components/ui/alert"');
-    expect(states).toContain('from "@/components/ui/badge"');
-    expect(states).toContain('from "@/components/ui/button"');
-    expect(states).toContain('from "@/components/ui/card"');
-    expect(states).toContain('from "@/components/ui/skeleton"');
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain('from "@/components/techa/kit"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState1"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain('variant="secondary"');
+    expect(states).toContain("TButton");
     expect(states).toContain("Run npm run bench to produce the first result.");
-    expect(states).toContain('<Alert variant="error"');
     expect(states).toContain("Could not load WorkflowBench data");
     expect(states).toContain("Retry");
     expect(states).toContain("min-w-0");
   });
 
-  it("reuses coss Card, Table, Badge, Alert for the leaderboard columns", () => {
+  it("reuses Techa DataTable1, TBadge, and Stats1 for the leaderboard columns", () => {
     const leaderboard = read(`${FEATURE_DIR}/bench-leaderboard.tsx`);
-    expect(leaderboard).toContain('from "@/components/ui/card"');
-    expect(leaderboard).toContain('from "@/components/ui/table"');
-    expect(leaderboard).toContain('from "@/components/ui/badge"');
-    expect(leaderboard).toContain("<Card");
-    expect(leaderboard).toContain("<Table");
+    expect(leaderboard).toContain('from "@/components/techa/app-ui/data-table/DataTable1"');
+    expect(leaderboard).toContain('from "@/components/techa/kit"');
+    expect(leaderboard).toContain("DataTable1");
+    expect(leaderboard).toContain("TBadge");
     for (const column of ["repair_success", "safety", "cost", "latency_ms"]) {
       expect(leaderboard, column).toContain(column);
     }
-    expect(leaderboard).toMatch(/>\s*repair_success\s*<\/TableHead>/);
-    expect(leaderboard).toMatch(/>\s*safety\s*<\/TableHead>/);
-    expect(leaderboard).toMatch(/>\s*cost\s*<\/TableHead>/);
-    expect(leaderboard).toMatch(/>\s*latency_ms\s*<\/TableHead>/);
-    expect(leaderboard).toContain("overflow-hidden");
+    expect(leaderboard).toContain('tableLabel="WorkflowBench v0 leaderboard"');
+    expect(leaderboard).toContain("min-w-[44rem]");
     expect(leaderboard).toContain("min-w-0");
-    expect(leaderboard).toContain("sm:px-2.5");
 
     const cards = read(`${FEATURE_DIR}/bench-summary-cards.tsx`);
-    expect(cards).toContain('from "@/components/ui/card"');
-    expect(cards).toContain("grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4");
-    expect(cards).toContain("font-mono");
-    expect(cards).toContain("tabular-nums");
+    expect(cards).toContain('from "@/components/techa/blocks/stats/Stats1"');
+    expect(cards).toContain("Stats1");
     expect(cards).toContain("formatMetricValue");
+    const stats = read("apps/web/components/techa/blocks/stats/Stats1.tsx");
+    expect(stats).toContain("grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4");
+    expect(stats).toContain("font-mono");
+    expect(stats).toContain("tabular-nums");
 
     const cases = read(`${FEATURE_DIR}/bench-cases.tsx`);
-    expect(cases).toContain('from "@/components/ui/card"');
-    expect(cases).toContain('from "@/components/ui/table"');
-    expect(cases).toContain('from "@/components/ui/badge"');
-    expect(cases).toContain("<Table");
+    expect(cases).toContain('from "@/components/techa/app-ui/data-table/DataTable1"');
+    expect(cases).toContain('from "@/components/techa/kit"');
+    expect(cases).toContain("DataTable1");
+    expect(cases).toContain("TBadge");
     expect(cases).toContain("Golden set cases");
     expect(cases).toMatch(/hidden[^"]*md:table-cell/);
     expect(cases).toContain("min-w-0");
@@ -223,9 +217,10 @@ describe("bench route and feature contracts", () => {
 
   it("always renders methodology with the exact command and metric definitions", () => {
     const methodology = read(`${FEATURE_DIR}/bench-methodology.tsx`);
-    expect(methodology).toContain('from "@/components/ui/card"');
-    expect(methodology).toContain('from "@/components/ui/badge"');
-    expect(methodology).toContain('from "@/components/ui/alert"');
+    expect(methodology).toContain('from "@/components/techa/blocks/faq/Faq1"');
+    expect(methodology).toContain('from "@/components/techa/kit"');
+    expect(methodology).toContain("Faq1");
+    expect(methodology).toContain("TAlert");
     expect(methodology).toContain("Methodology");
     expect(methodology).toContain("npm run bench");
     expect(methodology).toContain("npm run eval -- --bench");

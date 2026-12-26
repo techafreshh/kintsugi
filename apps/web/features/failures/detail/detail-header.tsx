@@ -1,14 +1,11 @@
 import Link from "next/link";
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import Monitoring3 from "@/components/techa/app-ui/monitoring/Monitoring3";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
+  TBadge,
+  buttonClass,
+  toTBadgeVariant,
+} from "@/components/techa/kit";
 import { emptyValue, formatTimestamp } from "@/features/failures/format";
 import {
   failureStatusBadgeVariant,
@@ -20,7 +17,7 @@ import { FAILURES_BACK_PATH } from "./paths";
 import { approvalReviewLink } from "./review-actions";
 import type { FailureDetail } from "./types";
 
-/** Failure header: identity, status, metadata grid, and approvals action. */
+/** Failure header (Teacha `Monitoring3` incident header): identity, status, metadata grid, and approvals action. */
 export function FailureDetailHeader({
   detail,
 }: {
@@ -28,115 +25,96 @@ export function FailureDetailHeader({
 }): React.ReactElement {
   const reviewLink = approvalReviewLink(detail);
 
-  return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Link
-            href={FAILURES_BACK_PATH}
-            className={buttonVariants({ variant: "ghost", size: "xs" })}
+  const meta = (
+    <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <DetailMetaItem label="Instance">
+        <span className="font-mono text-[12px]/[16px] break-all">
+          {emptyValue(detail.instanceId)}
+        </span>
+      </DetailMetaItem>
+      <DetailMetaItem label="Workflow">
+        <span className="font-mono text-[12px]/[16px] break-all">
+          {emptyValue(detail.workflowId)}
+        </span>
+      </DetailMetaItem>
+      <DetailMetaItem label="Execution">
+        <span className="font-mono text-[12px]/[16px] break-all">
+          {emptyValue(detail.executionId)}
+        </span>
+      </DetailMetaItem>
+      <DetailMetaItem label="Created">
+        <time
+          dateTime={detail.createdAt ?? undefined}
+          className="font-mono text-[12px]/[16px] tabular-nums"
+        >
+          {formatTimestamp(detail.createdAt)}
+        </time>
+      </DetailMetaItem>
+      <DetailMetaItem label="Updated">
+        <time
+          dateTime={detail.updatedAt ?? undefined}
+          className="font-mono text-[12px]/[16px] tabular-nums"
+        >
+          {formatTimestamp(detail.updatedAt)}
+        </time>
+      </DetailMetaItem>
+      <DetailMetaItem label="MTTR">
+        <span className="font-mono text-[12px]/[16px] tabular-nums">
+          {formatDuration(detail.mttrMs)}
+        </span>
+      </DetailMetaItem>
+      <DetailMetaItem label="Verified">
+        {detail.verifiedAt !== null ? (
+          <time
+            dateTime={detail.verifiedAt}
+            className="block font-mono text-[12px]/[16px] tabular-nums"
           >
-            Back to failures
-          </Link>
-          <CardTitle render={<h1 />} className="text-balance text-xl">
-            Failure detail
-          </CardTitle>
-          <Badge variant={failureStatusBadgeVariant(detail.status)} size="sm">
-            {failureStatusLabel(detail.status)}
-          </Badge>
-        </div>
-        <CardDescription className="break-all font-mono text-xs">
-          {detail.id}
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="flex min-w-0 flex-col gap-4 pt-0">
-        {detail.errorMessage !== null ? (
-          <div className="min-w-0 rounded-lg border border-destructive/32 bg-destructive/4 px-3 py-2.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              Error message
-            </p>
-            <p className="mt-1 whitespace-pre-wrap break-words text-pretty text-sm text-destructive-foreground">
-              {detail.errorMessage}
-            </p>
-          </div>
+            {formatTimestamp(detail.verifiedAt)}
+          </time>
+        ) : (
+          <span className="font-mono text-[12px]/[16px]">—</span>
+        )}
+        {detail.verifiedExecutionId !== null ? (
+          <span className="mt-1 block font-mono text-[12px]/[16px] break-all text-neutral-900/66 dark:text-neutral-100/66">
+            {detail.verifiedExecutionId}
+          </span>
         ) : null}
+      </DetailMetaItem>
+    </dl>
+  );
 
-        <dl className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <DetailMetaItem label="Instance">
-            <span className="break-all font-mono text-xs">
-              {emptyValue(detail.instanceId)}
-            </span>
-          </DetailMetaItem>
-          <DetailMetaItem label="Workflow">
-            <span className="break-all font-mono text-xs">
-              {emptyValue(detail.workflowId)}
-            </span>
-          </DetailMetaItem>
-          <DetailMetaItem label="Execution">
-            <span className="break-all font-mono text-xs">
-              {emptyValue(detail.executionId)}
-            </span>
-          </DetailMetaItem>
-          <DetailMetaItem label="Created">
-            <time
-              dateTime={detail.createdAt ?? undefined}
-              className="font-mono text-xs tabular-nums"
-            >
-              {formatTimestamp(detail.createdAt)}
-            </time>
-          </DetailMetaItem>
-          <DetailMetaItem label="Updated">
-            <time
-              dateTime={detail.updatedAt ?? undefined}
-              className="font-mono text-xs tabular-nums"
-            >
-              {formatTimestamp(detail.updatedAt)}
-            </time>
-          </DetailMetaItem>
-          <DetailMetaItem label="MTTR">
-            <span className="font-mono text-xs tabular-nums">
-              {formatDuration(detail.mttrMs)}
-            </span>
-          </DetailMetaItem>
-          <DetailMetaItem label="Verified">
-            {detail.verifiedAt !== null ? (
-              <time
-                dateTime={detail.verifiedAt}
-                className="block font-mono text-xs tabular-nums"
-              >
-                {formatTimestamp(detail.verifiedAt)}
-              </time>
-            ) : (
-              <span className="font-mono text-xs">—</span>
-            )}
-            {detail.verifiedExecutionId !== null ? (
-              <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">
-                {detail.verifiedExecutionId}
-              </span>
-            ) : null}
-          </DetailMetaItem>
-        </dl>
+  const actions = reviewLink.available ? (
+    <Link
+      href={reviewLink.href}
+      className={buttonClass("primary", "sm")}
+    >
+      Review in approvals
+    </Link>
+  ) : (
+    <>
+      <button type="button" disabled className={buttonClass("primary", "sm")}>
+        Review in approvals
+      </button>
+      <span className="text-[12px]/[16px] text-pretty text-neutral-900/66 dark:text-neutral-100/66">
+        {reviewLink.reason}
+      </span>
+    </>
+  );
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border pt-4">
-          {reviewLink.available ? (
-            <Link
-              href={reviewLink.href}
-              className={buttonVariants({ variant: "default", size: "sm" })}
-            >
-              Review in approvals
-            </Link>
-          ) : (
-            <>
-              <Button size="sm" disabled>
-                Review in approvals
-              </Button>
-              <span className="text-xs text-pretty text-muted-foreground">
-                {reviewLink.reason}
-              </span>
-            </>
-          )}
-        </div>
-      </CardPanel>
-    </Card>
+  return (
+    <Monitoring3
+      title="Failure detail"
+      status={
+        <TBadge variant={toTBadgeVariant(failureStatusBadgeVariant(detail.status))}>
+          {failureStatusLabel(detail.status)}
+        </TBadge>
+      }
+      id={detail.id}
+      backHref={FAILURES_BACK_PATH}
+      backLabel="Back to failures"
+      errorMessage={detail.errorMessage}
+      meta={meta}
+      actions={actions}
+    />
   );
 }

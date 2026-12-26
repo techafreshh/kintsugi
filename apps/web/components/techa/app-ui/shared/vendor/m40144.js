@@ -1,0 +1,9 @@
+// vendored module 40144 (d3 family) — extracted from pro.reactbits.dev docs bundle
+import * as o from "./m82302.js";
+import * as n from "./m35661.js";
+import * as i from "./m81860.js";
+import * as s from "./m46667.js";
+import * as u from "./m6798.js";
+import * as d from "./m8153.js";
+function h(t,e,r){var h=null,l=(0,n.A)(!0),a=null,c=i.A,k=null,C=(0,u.i)(p);function p(n){var i,s,u,d,p,y=(n=(0,o.A)(n)).length,f=!1,_=Array(y),L=Array(y);for(null==a&&(k=c(p=C())),i=0;i<=y;++i){if(!(i<y&&l(d=n[i],i,n))===f)if(f=!f)s=i,k.areaStart(),k.lineStart();else{for(k.lineEnd(),k.lineStart(),u=i-1;u>=s;--u)k.point(_[u],L[u]);k.lineEnd(),k.areaEnd()}f&&(_[i]=+t(d,i,n),L[i]=+e(d,i,n),k.point(h?+h(d,i,n):_[i],r?+r(d,i,n):L[i]))}if(p)return k=null,p+""||null}function y(){return(0,s.A)().defined(l).curve(c).context(a)}return t="function"==typeof t?t:void 0===t?d.x:(0,n.A)(+t),e="function"==typeof e?e:void 0===e?(0,n.A)(0):(0,n.A)(+e),r="function"==typeof r?r:void 0===r?d.y:(0,n.A)(+r),p.x=function(e){return arguments.length?(t="function"==typeof e?e:(0,n.A)(+e),h=null,p):t},p.x0=function(e){return arguments.length?(t="function"==typeof e?e:(0,n.A)(+e),p):t},p.x1=function(t){return arguments.length?(h=null==t?null:"function"==typeof t?t:(0,n.A)(+t),p):h},p.y=function(t){return arguments.length?(e="function"==typeof t?t:(0,n.A)(+t),r=null,p):e},p.y0=function(t){return arguments.length?(e="function"==typeof t?t:(0,n.A)(+t),p):e},p.y1=function(t){return arguments.length?(r=null==t?null:"function"==typeof t?t:(0,n.A)(+t),p):r},p.lineX0=p.lineY0=function(){return y().x(t).y(e)},p.lineY1=function(){return y().x(t).y(r)},p.lineX1=function(){return y().x(h).y(e)},p.defined=function(t){return arguments.length?(l="function"==typeof t?t:(0,n.A)(!!t),p):l},p.curve=function(t){return arguments.length?(c=t,null!=a&&(k=c(a)),p):c},p.context=function(t){return arguments.length?(null==t?a=k=null:k=c(a=t),p):a},p}
+export { h as A };

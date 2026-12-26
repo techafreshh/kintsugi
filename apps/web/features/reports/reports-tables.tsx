@@ -1,20 +1,5 @@
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import List1 from "@/components/techa/app-ui/list/List1";
 import {
   formatCount,
   formatMinutes,
@@ -25,8 +10,7 @@ import {
 import type { WeeklyBucket, WeeklyTopWorkflow } from "./types";
 
 /**
- * Top recurring workflows table. Wide content scrolls inside the coss Table
- * wrapper so the page itself never overflows on narrow viewports.
+ * Top recurring workflows table (Teacha `List1`).
  */
 export function TopWorkflowsTable({
   workflows,
@@ -34,69 +18,47 @@ export function TopWorkflowsTable({
   workflows: readonly WeeklyTopWorkflow[];
 }): React.ReactElement {
   return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="gap-1.5 border-b border-border">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-balance text-base">
-            Top recurring workflows
-          </CardTitle>
-          <Badge variant="outline" size="sm" className="font-mono tabular-nums">
-            {formatCount(workflows.length)}
-          </Badge>
-        </div>
-        <CardDescription className="text-pretty">
-          Workflows with the most recorded failures, capped at five and ranked
-          across the tenant history.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="min-w-0 p-0">
-        {workflows.length === 0 ? (
-          <p className="px-4 py-5 text-xs text-pretty text-muted-foreground">
-            No workflow failures recorded yet. Recurring workflows will rank
-            here.
-          </p>
-        ) : (
-          <Table aria-label="Top recurring workflows">
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Workflow</TableHead>
-                <TableHead scope="col" className="text-right">Failures</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {workflows.map((workflow) => (
-                <TableRow key={workflow.workflowId}>
-                  <TableCell className="whitespace-normal">
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="break-words text-sm text-foreground">
-                        {workflow.name}
-                      </span>
-                      {workflow.name !== workflow.workflowId ? (
-                        <span
-                          translate="no"
-                          className="break-all font-mono text-xs text-muted-foreground"
-                        >
-                          {workflow.workflowId}
-                        </span>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums text-foreground">
-                    {formatCount(workflow.failures)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardPanel>
-    </Card>
+    <List1
+      title="Top recurring workflows"
+      description="Workflows with the most recorded failures, capped at five and ranked across the tenant history."
+      badge={formatCount(workflows.length)}
+      tableLabel="Top recurring workflows"
+      columns={[
+        { key: "workflow", label: "Workflow" },
+        { key: "failures", label: "Failures", className: "text-right" },
+      ]}
+      rows={workflows.map((workflow) => ({
+        key: workflow.workflowId,
+        cells: [
+          <div key="workflow" className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[13px]/[18px] break-words text-neutral-900 dark:text-neutral-100">
+              {workflow.name}
+            </span>
+            {workflow.name !== workflow.workflowId ? (
+              <span
+                translate="no"
+                className="font-mono text-[12px]/[16px] break-all text-neutral-900/66 dark:text-neutral-100/66"
+              >
+                {workflow.workflowId}
+              </span>
+            ) : null}
+          </div>,
+          <span
+            key="failures"
+            className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100"
+          >
+            {formatCount(workflow.failures)}
+          </span>,
+        ],
+      }))}
+      emptyText="No workflow failures recorded yet. Recurring workflows will rank here."
+    />
   );
 }
 
 /**
  * Weekly breakdown table built from the server `weeks[]` buckets (newest
- * first) with week, failures, fix rate, and MTTR.
+ * first) with week, failures, fix rate, and MTTR (Teacha `List1`).
  */
 export function WeeklyBreakdownTable({
   weeks,
@@ -104,68 +66,52 @@ export function WeeklyBreakdownTable({
   weeks: readonly WeeklyBucket[];
 }): React.ReactElement {
   return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="gap-1.5 border-b border-border">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-balance text-base">
-            Weekly breakdown
-          </CardTitle>
-          <Badge variant="outline" size="sm" className="font-mono tabular-nums">
-            {formatCount(weeks.length)}{" "}
-            {weeks.length === 1 ? "week" : "weeks"}
-          </Badge>
-        </div>
-        <CardDescription className="text-pretty">
-          ISO weeks (Monday start, UTC), newest first, with failures, fix rate,
-          and mean time to repair.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="min-w-0 p-0">
-        {weeks.length === 0 ? (
-          <p className="px-4 py-5 text-xs text-pretty text-muted-foreground">
-            No failures have been bucketed into a week yet.
-          </p>
-        ) : (
-          <Table aria-label="Weekly breakdown">
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">Week</TableHead>
-                <TableHead scope="col" className="text-right">Failures</TableHead>
-                <TableHead scope="col" className="text-right">Fix rate</TableHead>
-                <TableHead scope="col" className="text-right">MTTR</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {weeks.map((bucket) => (
-                <TableRow key={bucket.week}>
-                  <TableCell>
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span
-                        translate="no"
-                        className="font-mono text-xs tabular-nums text-foreground"
-                      >
-                        {formatWeekLabel(bucket.week)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatWeekStart(bucket.weekStart)}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums text-foreground">
-                    {formatCount(bucket.failures)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums text-foreground">
-                    {formatRatePercent(bucket.fixRatePercent)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums text-foreground">
-                    {formatMinutes(bucket.mttrMinutes)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardPanel>
-    </Card>
+    <List1
+      title="Weekly breakdown"
+      description="ISO weeks (Monday start, UTC), newest first, with failures, fix rate, and mean time to repair."
+      badge={`${formatCount(weeks.length)} ${weeks.length === 1 ? "week" : "weeks"}`}
+      tableLabel="Weekly breakdown"
+      columns={[
+        { key: "week", label: "Week" },
+        { key: "failures", label: "Failures", className: "text-right" },
+        { key: "fix-rate", label: "Fix rate", className: "text-right" },
+        { key: "mttr", label: "MTTR", className: "text-right" },
+      ]}
+      rows={weeks.map((bucket) => ({
+        key: bucket.week,
+        cells: [
+          <div key="week" className="flex min-w-0 flex-col gap-0.5">
+            <span
+              translate="no"
+              className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100"
+            >
+              {formatWeekLabel(bucket.week)}
+            </span>
+            <span className="text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
+              {formatWeekStart(bucket.weekStart)}
+            </span>
+          </div>,
+          <span
+            key="failures"
+            className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100"
+          >
+            {formatCount(bucket.failures)}
+          </span>,
+          <span
+            key="fix-rate"
+            className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100"
+          >
+            {formatRatePercent(bucket.fixRatePercent)}
+          </span>,
+          <span
+            key="mttr"
+            className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900 dark:text-neutral-100"
+          >
+            {formatMinutes(bucket.mttrMinutes)}
+          </span>,
+        ],
+      }))}
+      emptyText="No failures have been bucketed into a week yet."
+    />
   );
 }

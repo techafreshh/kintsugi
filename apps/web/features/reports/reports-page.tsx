@@ -2,9 +2,7 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { TBadge, TButton, TAlert } from "@/components/techa/kit";
 import {
   fetchWeeklyCsv,
   fetchWeeklyReport,
@@ -109,23 +107,22 @@ export function ReportsPage(): React.ReactElement {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <header className="flex min-w-0 flex-col gap-1.5">
+      <header className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-balance text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          <h1 className="text-balance text-[24px]/[30px] font-[450] tracking-[-0.02em] text-neutral-900 dark:text-neutral-100 sm:text-[28px]/[34px]">
             Reports
           </h1>
           {state.status === "ready" && state.report.week !== "" ? (
-            <Badge
+            <TBadge
               variant="outline"
-              size="sm"
               translate="no"
-              className="font-mono tabular-nums"
+              className="font-mono"
             >
               {state.report.week}
-            </Badge>
+            </TBadge>
           ) : null}
         </div>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+        <p className="max-w-2xl text-pretty text-[14px]/[20px] text-neutral-900/66 dark:text-neutral-100/66">
           Weekly reliability summary computed on the server: failure totals, fix
           rate, MTTR, top recurring workflows, and replay accuracy for this
           workspace.
@@ -133,7 +130,7 @@ export function ReportsPage(): React.ReactElement {
       </header>
 
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <Button
+        <TButton
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
@@ -144,22 +141,19 @@ export function ReportsPage(): React.ReactElement {
           }}
         >
           Download CSV
-        </Button>
+        </TButton>
         <span
           aria-live="polite"
-          className="text-xs text-pretty text-muted-foreground"
+          className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
         >
           {downloadHint}
         </span>
       </div>
 
       {downloadError !== null ? (
-        <Alert variant="error" className="min-w-0">
-          <AlertTitle>Could not download CSV</AlertTitle>
-          <AlertDescription>
-            <p className="break-words text-pretty">{downloadError}</p>
-          </AlertDescription>
-        </Alert>
+        <TAlert variant="error" title="Could not download CSV">
+          <p className="text-pretty break-words">{downloadError}</p>
+        </TAlert>
       ) : null}
 
       {state.status === "loading" ? (

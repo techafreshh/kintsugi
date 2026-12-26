@@ -189,35 +189,44 @@ describe("design foundation docs and UI config", () => {
     expect(webComponents.aliases?.utils).toBe("@/lib/utils");
   });
 
-  it("docs/UI_LIBRARY.md records the installed coss primitives and Tailwind v4", () => {
+  it("docs/UI_LIBRARY.md records the Techa UI migration and Tailwind v4", () => {
     expect(ledger).toContain("Tailwind CSS v4");
-    expect(ledger).toContain("@coss");
-    for (const component of ["button", "card", "badge", "skeleton", "alert", "input"]) {
-      expect(ledger).toContain(`\`${component}\``);
+    expect(ledger).toContain("@techa");
+    expect(ledger).toContain("components/techa");
+    expect(ledger).toContain("kit.tsx");
+    for (const component of ["TButton", "TCard", "TBadge", "TSkeleton", "TAlert", "TInput"]) {
+      expect(ledger).toContain(component);
     }
     expect(ledger).toContain("@ui-sdk");
   });
 
-  it("vendors the approved coss primitives and wires DESIGN tokens in globals.css", () => {
-    for (const primitive of ["button", "card", "badge", "skeleton", "alert", "input"]) {
-      expect(existsSync(`apps/web/components/ui/${primitive}.tsx`), primitive).toBe(true);
+  it("vendors Techa components + kit and wires DESIGN tokens in globals.css", () => {
+    for (const file of [
+      "apps/web/components/techa/kit.tsx",
+      "apps/web/components/techa/app-ui/app-shell/AppShell1.tsx",
+      "apps/web/components/techa/app-ui/app-sidebar/AppSidebar1.tsx",
+      "apps/web/components/techa/blocks/navigation/Navigation12.tsx",
+      "apps/web/components/techa/blocks/footer/Footer14.tsx",
+    ]) {
+      expect(existsSync(file), file).toBe(true);
     }
+    expect(existsSync("apps/web/components/ui")).toBe(false);
     expect(globalsCss).toContain('@import "tailwindcss"');
     expect(globalsCss).toContain("@custom-variant dark");
     expect(globalsCss).toContain("--background: #0a0c0f");
     expect(globalsCss).toContain("--font-serif");
+    expect(globalsCss).toContain("--rb-accent");
+    expect(globalsCss).toContain("--color-neutral-950: #0a0c0f");
     expect(globalsCss).toContain("prefers-reduced-motion");
     expect(globalsCss).not.toMatch(/transition:\s*all/);
   });
 
-  it("pins the Button base label to text-sm at mobile widths and records the override (issue #121)", () => {
-    const button = read("apps/web/components/ui/button.tsx");
-    const match = /cva\(\s*"([^"]+)"/.exec(button);
-    expect(match, "buttonVariants base class string").not.toBeNull();
-    const base = match?.[1] ?? "";
-    expect(base).toContain("font-medium text-sm");
-    expect(base).not.toContain("text-base");
-    expect(base).not.toContain("sm:text-sm");
+  it("pins 14px labels in the Techa kit and auth views and records the legacy override (issue #121)", () => {
+    const kit = read("apps/web/components/techa/kit.tsx");
+    expect(kit).toContain("text-[14px]/[16px]");
+    expect(kit).not.toContain("text-base sm:text-sm");
+    const auth = read("apps/web/components/techa/app-ui/authentication/Authentication1.tsx");
+    expect(auth).toContain("text-[14px]/[16px]");
     expect(ledger).toContain("issue #121");
     expect(ledger).toContain("`text-sm`");
   });
@@ -229,7 +238,7 @@ describe("design foundation docs and UI config", () => {
     };
     expect(webPkg.dependencies?.["next"]).toBeDefined();
     expect(webPkg.dependencies?.["react"]).toBeDefined();
-    expect(webPkg.dependencies?.["@base-ui/react"]).toBeDefined();
+    expect(webPkg.dependencies?.["framer-motion"]).toBeDefined();
     expect(webPkg.devDependencies?.["tailwindcss"]).toBeDefined();
     expect(webPkg.devDependencies?.["@tailwindcss/postcss"]).toBeDefined();
   });
@@ -268,12 +277,17 @@ describe("web shell, navigation, and states", () => {
   });
 
   it("app shell renders header, nav, main with min-w-0, and a skip link", () => {
-    const shell = read("apps/web/components/app-shell.tsx");
+    const shell = read("apps/web/components/techa/app-ui/app-shell/AppShell1.tsx");
     expect(shell).toContain("<header");
     expect(shell).toContain("<main");
     expect(shell).toContain("min-w-0");
     expect(shell).toContain("Skip to main content");
-    expect(shell).toContain("14rem");
+    expect(shell).toContain("w-64");
+    const wrapper = read("apps/web/components/app-shell.tsx");
+    expect(wrapper).toContain("Kintsugi");
+    expect(wrapper).toContain("AppShell1");
+    const nav = read("apps/web/features/shell/shell-nav.tsx");
+    expect(nav).toContain('aria-label="Primary"');
   });
 
   it("overview page shows loading, empty, error, and disabled states", () => {
@@ -284,12 +298,13 @@ describe("web shell, navigation, and states", () => {
     expect(overview).toContain("OverviewEmptyState");
     expect(overview).toContain("OverviewErrorState");
     expect(overview).toContain("InstanceSwitcher");
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("<Alert");
-    expect(states).toContain('variant="error"');
-    expect(states).toContain("<Button");
-    expect(states).toContain("Badge");
+    expect(states).toContain("EmptyState4");
+    expect(states).toContain("EmptyState1");
+    expect(states).toContain("TButton");
+    expect(states).toContain("Retry");
+    expect(states).toContain("Connect an instance");
     expect(switcher).toContain("disabled={loading}");
     expect(switcher).toContain("Instance switcher");
   });

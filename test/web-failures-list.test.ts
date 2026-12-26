@@ -533,22 +533,24 @@ describe("failures list route and UI contracts", () => {
     expect(featureSource).toContain("router.replace");
   });
 
-  it("renders required copy and reuses the approved coss primitives", () => {
+  it("renders required copy and reuses Techa table/filter/states components", () => {
     const states = read(`${featureDir}/failure-states.tsx`);
     const filtersSource = read(`${featureDir}/failure-filters.tsx`);
+    const filtersVendor = read("apps/web/components/techa/app-ui/filtering/Filtering2.tsx");
     const table = read(`${featureDir}/failures-table.tsx`);
     expect(states).toContain("No failures match these filters");
     expect(states).toContain("Could not load failures");
     expect(states).toContain("Loading…");
-    expect(states).toContain("<Skeleton");
-    expect(states).toContain('<Alert variant="error"');
-    expect(filtersSource).toContain("<Badge");
-    expect(filtersSource).toContain("<Select");
-    expect(filtersSource).toContain("<Input");
-    expect(filtersSource).toContain("aria-pressed");
-    expect(filtersSource).toContain("Clear filters");
-    expect(table).toContain("<Table");
-    expect(table).toContain("<Badge");
+    expect(states).toContain("TSkeleton");
+    expect(states).toContain("EmptyState4");
+    expect(filtersSource).toContain("Filtering2");
+    expect(filtersVendor).toContain("<TBadge");
+    expect(filtersVendor).toContain("<TSelect");
+    expect(filtersVendor).toContain("<TInput");
+    expect(filtersVendor).toContain("aria-pressed");
+    expect(filtersVendor).toContain("Clear filters");
+    expect(table).toContain("DataTable1");
+    expect(table).toContain("TBadge");
     expect(table).toContain("failureDetailPath");
     expect(table).toContain("<Link");
     expect(table).toContain("failureStatusLabel");
@@ -570,13 +572,13 @@ describe("failures list route and UI contracts", () => {
     expect(isActiveNavPath("/failures", "/instances")).toBe(false);
   });
 
-  it("vendors coss select and table primitives and records them in the ledger", () => {
-    for (const primitive of ["select", "table"]) {
-      const file = `apps/web/components/ui/${primitive}.tsx`;
+  it("vendors Techa table/filter components and records them in the ledger", () => {
+    for (const file of [
+      "apps/web/components/techa/app-ui/data-table/DataTable1.tsx",
+      "apps/web/components/techa/app-ui/filtering/Filtering2.tsx",
+    ]) {
       expect(existsSync(file), file).toBe(true);
-      const source = read(file);
-      expect(source).toContain("@/lib/utils");
-      expect(source).not.toContain("@/registry/default/lib/utils");
+      expect(read(file)).toContain("@/components/techa/kit");
     }
     const ledger = read("docs/UI_LIBRARY.md");
     expect(ledger).toContain("`select`");

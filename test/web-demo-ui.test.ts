@@ -196,8 +196,8 @@ describe("demo route and feature contracts", () => {
     expect(page).toContain("fetchDemoDetail");
     expect(page).toContain("<PublicShell>");
     expect(page).toContain("</PublicShell>");
-    expect(page).toContain('from "@/components/ui/badge"');
-    expect(page).toContain("<Badge");
+    expect(page).toContain('from "@/components/techa/kit"');
+    expect(page).toContain("<TBadge");
     expect(page).toContain("Read-only");
     expect(page).toContain("Public demo");
     expect(page).toContain("<DemoBanner />");
@@ -215,11 +215,10 @@ describe("demo route and feature contracts", () => {
     expect(stateBranchIndex).toBeGreaterThan(bannerIndex);
 
     const banner = read(`${FEATURE_DIR}/demo-banner.tsx`);
-    expect(banner).toContain('from "@/components/ui/alert"');
-    expect(banner).toContain("<Alert");
-    expect(banner).toContain('variant="info"');
-    expect(banner).toContain("<AlertTitle>Demo data</AlertTitle>");
-    expect(banner).toContain("<AlertDescription>");
+    expect(banner).toContain('from "@/components/techa/blocks/banner/Banner1"');
+    expect(banner).toContain("<Banner1");
+    expect(banner).toContain('title="Demo data"');
+    expect(banner).toContain("read-only");
   });
 
   it("uses the shared public shell with public navigation, not the authenticated app shell", () => {
@@ -236,45 +235,40 @@ describe("demo route and feature contracts", () => {
 
   it("ships loading, empty, not-found, error, and responsive table states", () => {
     const states = read(`${FEATURE_DIR}/demo-states.tsx`);
-    expect(states).toContain('from "@/components/ui/alert"');
-    expect(states).toContain('from "@/components/ui/badge"');
-    expect(states).toContain('from "@/components/ui/button"');
-    expect(states).toContain('from "@/components/ui/card"');
-    expect(states).toContain('from "@/components/ui/skeleton"');
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain('from "@/components/techa/kit"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState1"');
+    expect(states).toContain('from "@/components/techa/app-ui/empty-state/EmptyState4"');
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
     expect(states).toContain("DemoEmptyState");
-    expect(states).toContain('variant="secondary"');
     expect(states).toContain("No demo failures yet");
     expect(states).toContain("DemoNotFoundState");
     expect(states).toContain("Demo data unavailable");
     expect(states).toContain("DemoErrorState");
-    expect(states).toContain('<Alert variant="error"');
-    expect(states).toContain("<Button");
+    expect(states).toContain("EmptyState4");
+    expect(states).toContain("TButton");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load demo data");
     expect(states).toContain("min-w-0");
 
     const table = read(`${FEATURE_DIR}/demo-failures-table.tsx`);
-    expect(table).toContain('from "@/components/ui/card"');
-    expect(table).toContain('from "@/components/ui/table"');
-    expect(table).toContain('from "@/components/ui/badge"');
-    expect(table).toContain("<Card");
-    expect(table).toContain("<Table");
-    expect(table).toContain('aria-label="Demo failures"');
-    expect(table).toContain("<button");
-    expect(table).toContain('type="button"');
-    expect(table).toContain("aria-pressed");
-    expect(table).toContain('aria-controls="demo-detail-preview"');
+    expect(table).toContain('from "@/components/techa/app-ui/data-table/DataTable6"');
+    expect(table).toContain("DataTable6");
+    expect(table).toContain('detailId="demo-detail-preview"');
     expect(table).toContain("failureStatusBadgeVariant");
     expect(table).toContain("failureStatusLabel");
     expect(table).toContain("formatTimestamp");
-    expect(table).toContain("hidden md:table-cell");
-    expect(table).toContain("hidden lg:table-cell");
-    expect(table).toContain("break-words");
-    expect(table).toContain("break-all");
-    expect(table).toContain("overflow-hidden");
-    expect(table).toContain("min-w-0");
+    const tableVendor = read("apps/web/components/techa/app-ui/data-table/DataTable6.tsx");
+    expect(tableVendor).toContain('aria-label="Demo failures"');
+    expect(tableVendor).toContain("<button");
+    expect(tableVendor).toContain('type="button"');
+    expect(tableVendor).toContain("aria-pressed");
+    expect(tableVendor).toContain("aria-controls={detailId}");
+    expect(tableVendor).toContain("hidden md:table-cell");
+    expect(tableVendor).toContain("hidden lg:table-cell");
+    expect(tableVendor).toContain("break-words");
+    expect(tableVendor).toContain("break-all");
+    expect(tableVendor).toContain("min-w-0");
 
     const preview = read(`${FEATURE_DIR}/demo-detail-preview.tsx`);
     expect(preview).toContain("TimelineCard");

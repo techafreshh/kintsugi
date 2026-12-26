@@ -1,12 +1,5 @@
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
+import SettingsForm6 from "@/components/techa/app-ui/settings-form/SettingsForm6";
 
 interface RepairPolicyRule {
   name: string;
@@ -35,43 +28,7 @@ const REPAIR_POLICY_RULES: readonly RepairPolicyRule[] = [
   },
 ];
 
-/** Fixed approval-only repair policy reference shown on the settings screen. */
+/** Fixed approval-only repair policy reference shown on the settings screen (Teacha `SettingsForm6`). */
 export function PolicyCard(): React.ReactElement {
-  return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-balance text-base">
-            Repair policy
-          </CardTitle>
-          <Badge variant="outline" size="sm">
-            Approval-only
-          </Badge>
-        </div>
-        <CardDescription className="text-pretty">
-          Approval-only repair policy for this workspace. Unattended publishing
-          and promotion are out of scope.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="pt-0">
-        <ul className="flex min-w-0 flex-col gap-2">
-          {REPAIR_POLICY_RULES.map((rule) => (
-            <li
-              key={rule.name}
-              className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3"
-            >
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Badge variant="outline" size="sm">
-                  {rule.name}
-                </Badge>
-              </div>
-              <p className="text-xs text-pretty text-muted-foreground">
-                {rule.summary}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </CardPanel>
-    </Card>
-  );
+  return <SettingsForm6 rules={REPAIR_POLICY_RULES} />;
 }

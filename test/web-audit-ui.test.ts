@@ -55,61 +55,54 @@ describe("audit route and UI contracts", () => {
     expect(page).toContain("min-w-0");
   });
 
-  it("reuses approved coss primitives for table, verify panel, and states", () => {
+  it("reuses Techa DataTable4, Monitoring4, and state components", () => {
     const table = read(`${featureDir}/audit-table.tsx`);
-    expect(table).toContain('from "@/components/ui/card"');
-    expect(table).toContain('from "@/components/ui/table"');
-    expect(table).toContain('from "@/components/ui/badge"');
-    expect(table).toContain("<Card");
-    expect(table).toContain("<Table");
-    expect(table).toContain("<TableHead");
-    expect(table).toContain("<TableRow");
-    expect(table).toContain("<TableCell");
+    expect(table).toContain('from "@/components/techa/app-ui/data-table/DataTable4"');
+    expect(table).toContain("DataTable4");
     expect(table).toContain("formatTimestamp");
     expect(table).toContain("emptyValue");
-    for (const column of ["Action", "Target", "Actor", "Timestamp", "Hashes"]) {
-      expect(table, column).toContain(`>${column}</TableHead>`);
-    }
     expect(table).toContain("event.action");
     expect(table).toContain("emptyValue(event.target)");
     expect(table).toContain("event.hash");
     expect(table).toContain("event.prevHash");
     expect(table).toContain("event.beforeHash");
     expect(table).toContain("event.afterHash");
-    expect(table).toContain("min-w-[44rem]");
-    expect(table).toContain("min-w-0");
-    expect(table).not.toMatch(/hidden\s+(sm|md|lg|xl):table-cell/);
+    const tableVendor = read("apps/web/components/techa/app-ui/data-table/DataTable4.tsx");
+    for (const column of ["Action", "Target", "Actor", "Timestamp", "Hashes"]) {
+      expect(tableVendor, column).toContain(`>${column}</TTh>`);
+    }
+    expect(tableVendor).toContain("min-w-[44rem]");
+    expect(tableVendor).toContain("min-w-0");
+    expect(tableVendor).not.toMatch(/hidden\s+(sm|md|lg|xl):table-cell/);
 
     const panel = read(`${featureDir}/verify-panel.tsx`);
-    expect(panel).toContain('from "@/components/ui/card"');
-    expect(panel).toContain('from "@/components/ui/button"');
-    expect(panel).toContain('from "@/components/ui/badge"');
-    expect(panel).toContain('from "@/components/ui/alert"');
-    expect(panel).toContain("<Card");
-    expect(panel).toContain("<Button");
-    expect(panel).toContain("<Badge");
-    expect(panel).toContain("<Alert");
-    expect(panel).toContain("<AlertTitle>");
-    expect(panel).toContain("<AlertDescription>");
-    expect(panel).toContain("Verify chain");
-    expect(panel).toContain("Chain valid");
-    expect(panel).toContain("variant=\"success\"");
-    expect(panel).toContain("First broken event:");
-    expect(panel).toContain('variant="error"');
-    expect(panel).toContain("Verifying chain…");
-    expect(panel).toContain("disabled={verifying}");
-    expect(panel).toContain("loading={verifying}");
-    expect(panel).toContain('aria-live="polite"');
-    expect(panel).toContain("break-all");
+    expect(panel).toContain("Monitoring4");
+    const panelVendor = read("apps/web/components/techa/app-ui/monitoring/Monitoring4.tsx");
+    for (const token of [
+      'from "@/components/techa/kit"',
+      "TCard",
+      "TButton",
+      "TBadge",
+      "TAlert",
+      "Verify chain",
+      "Chain valid",
+      'variant="success"',
+      "First broken event:",
+      'variant="error"',
+      "Verifying chain…",
+      "disabled={verifying}",
+      "loading={verifying}",
+      'aria-live="polite"',
+    ]) {
+      expect(panelVendor, token).toContain(token);
+    }
 
     const states = read(`${featureDir}/audit-states.tsx`);
-    expect(states).toContain("<Skeleton");
+    expect(states).toContain("TSkeleton");
     expect(states).toContain("Loading…");
-    expect(states).toContain("<Badge");
-    expect(states).toContain('variant="secondary"');
+    expect(states).toContain("EmptyState1");
     expect(states).toContain("No audit events yet");
-    expect(states).toContain("<Alert");
-    expect(states).toContain('variant="error"');
+    expect(states).toContain("EmptyState4");
     expect(states).toContain("Retry");
     expect(states).toContain("Could not load audit events");
   });

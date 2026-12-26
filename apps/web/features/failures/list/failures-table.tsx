@@ -3,30 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type React from "react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import DataTable1 from "@/components/techa/app-ui/data-table/DataTable1";
+import { TBadge, toTBadgeVariant } from "@/components/techa/kit";
 import { emptyValue, formatTimestamp } from "../format";
 import { failureDetailPath } from "./paths";
 import { failureStatusBadgeVariant, failureStatusLabel } from "./status";
 import type { FailureListItem } from "./types";
 
 /**
- * Failure queue table. The coss Table wrapper owns horizontal scrolling so
- * wide rows never overflow the page; secondary columns hide on narrow screens.
+ * Failure queue table (Teacha `DataTable1`). Rows navigate to their failure
+ * detail; the shared table wrapper owns horizontal scrolling on narrow screens.
  */
 export function FailuresTable({
   failures,
@@ -66,107 +52,79 @@ export function FailuresTable({
       ? `${failures.length} shown`
       : `${failures.length} of ${totalCount}`;
 
+  const rows = failures.map((failure) => {
+    const href = failureDetailPath(failure.id);
+    return {
+      key: failure.id,
+      className: "cursor-pointer",
+      onClick: (event: React.MouseEvent<HTMLTableRowElement>) =>
+        handleRowClick(event, href),
+      cells: [
+        <Link
+          key="id"
+          href={href}
+          title={failure.id}
+          className="block max-w-[8.5rem] truncate rounded-[var(--rb-r-sm,6px)] font-mono text-[12px]/[16px] text-neutral-900 underline-offset-4 outline-none transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100 sm:max-w-[16rem]"
+        >
+          {failure.id}
+        </Link>,
+        <div key="status" className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <TBadge variant={toTBadgeVariant(failureStatusBadgeVariant(failure.status))}>
+            {failureStatusLabel(failure.status)}
+          </TBadge>
+          {failure.priorFailureId !== null &&
+          failure.priorFailureId !== undefined ? (
+            <TBadge variant="secondary">Recurrence</TBadge>
+          ) : null}
+          {failure.rollbackProposed === true ? (
+            <TBadge variant="warning">Rollback proposed</TBadge>
+          ) : null}
+        </div>,
+        <span
+          key="workflow"
+          className="block max-w-[10rem] truncate font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+          title={emptyValue(failure.workflowId)}
+        >
+          {emptyValue(failure.workflowId)}
+        </span>,
+        <span
+          key="instance"
+          className="block max-w-[10rem] truncate font-mono text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66"
+          title={emptyValue(failure.instanceId)}
+        >
+          {emptyValue(failure.instanceId)}
+        </span>,
+        <time
+          key="created"
+          dateTime={failure.createdAt ?? undefined}
+          className="font-mono text-[12px]/[16px] tabular-nums text-neutral-900/66 dark:text-neutral-100/66"
+        >
+          {formatTimestamp(failure.createdAt)}
+        </time>,
+      ],
+    };
+  });
+
   return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader className="gap-1.5 border-b border-border">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <CardTitle render={<h2 />} className="text-base">
-            Failure queue
-          </CardTitle>
-          <Badge variant="outline" size="sm" className="font-mono tabular-nums">
-            {countLabel}
-          </Badge>
-        </div>
-        <CardDescription className="text-pretty">
-          Select a row to open its failure detail.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel className="min-w-0 p-0">
-        <Table aria-label="Failures">
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Failure</TableHead>
-              <TableHead scope="col">Status</TableHead>
-              <TableHead scope="col" className="hidden md:table-cell">
-                Workflow
-              </TableHead>
-              <TableHead scope="col" className="hidden xl:table-cell">
-                Instance
-              </TableHead>
-              <TableHead scope="col" className="hidden xl:table-cell">
-                Created
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {failures.map((failure) => {
-              const href = failureDetailPath(failure.id);
-              return (
-                <TableRow
-                  key={failure.id}
-                  className="cursor-pointer"
-                  onClick={(event) => handleRowClick(event, href)}
-                >
-                  <TableCell>
-                    <Link
-                      href={href}
-                      title={failure.id}
-                      className="block max-w-[8.5rem] truncate rounded-sm font-mono text-xs text-foreground outline-none underline-offset-4 transition-colors motion-safe:duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card sm:max-w-[16rem]"
-                    >
-                      {failure.id}
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={failureStatusBadgeVariant(failure.status)}
-                        size="sm"
-                      >
-                        {failureStatusLabel(failure.status)}
-                      </Badge>
-                      {failure.priorFailureId !== null &&
-                      failure.priorFailureId !== undefined ? (
-                        <Badge variant="secondary" size="sm">
-                          Recurrence
-                        </Badge>
-                      ) : null}
-                      {failure.rollbackProposed === true ? (
-                        <Badge variant="warning" size="sm">
-                          Rollback proposed
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <span
-                      className="block max-w-[10rem] truncate font-mono text-xs text-muted-foreground"
-                      title={emptyValue(failure.workflowId)}
-                    >
-                      {emptyValue(failure.workflowId)}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden xl:table-cell">
-                    <span
-                      className="block max-w-[10rem] truncate font-mono text-xs text-muted-foreground"
-                      title={emptyValue(failure.instanceId)}
-                    >
-                      {emptyValue(failure.instanceId)}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden xl:table-cell">
-                    <time
-                      dateTime={failure.createdAt ?? undefined}
-                      className="font-mono text-xs tabular-nums text-muted-foreground"
-                    >
-                      {formatTimestamp(failure.createdAt)}
-                    </time>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </CardPanel>
-    </Card>
+    <DataTable1
+      title="Failure queue"
+      description="Select a row to open its failure detail."
+      badge={
+        <TBadge variant="outline" className="font-mono">
+          {countLabel}
+        </TBadge>
+      }
+      tableLabel="Failures"
+      tableClassName="min-w-[44rem]"
+      columns={[
+        { key: "id", label: "Failure" },
+        { key: "status", label: "Status" },
+        { key: "workflow", label: "Workflow", className: "hidden md:table-cell" },
+        { key: "instance", label: "Instance", className: "hidden xl:table-cell" },
+        { key: "created", label: "Created", className: "hidden xl:table-cell" },
+      ]}
+      rows={rows}
+      emptyText="No failures recorded yet."
+    />
   );
 }

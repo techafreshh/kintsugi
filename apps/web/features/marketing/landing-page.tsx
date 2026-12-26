@@ -2,17 +2,11 @@
 
 import Link from "next/link";
 import type React from "react";
+import HeroSection43 from "@/components/techa/blocks/hero-section/HeroSection43";
+import HowItWorks6 from "@/components/techa/blocks/how-it-works/HowItWorks6";
+import Features9 from "@/components/techa/blocks/features/Features9";
+import Cta6 from "@/components/techa/blocks/cta/Cta6";
 import { PublicShell } from "@/components/public-shell";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
 
 interface RepairStage {
   step: string;
@@ -59,212 +53,101 @@ const REPAIR_STAGES: readonly RepairStage[] = [
   },
 ];
 
-/** Public `/` landing page: Kintsugi Cloud positioning and public entry links. */
+const EXPLORE_ITEMS = [
+  {
+    key: "demo",
+    title: "Public demo",
+    description:
+      "Inspect seeded failures with sample timelines, diagnoses, patches, and replay reports. Read-only, no session required.",
+    href: "/demo",
+    cta: "Open demo",
+  },
+  {
+    key: "bench",
+    title: "WorkflowBench v0",
+    description:
+      "Reproducible golden-set leaderboard for the repair pipeline: repair_success, safety, cost, and latency_ms with the exact npm run bench command.",
+    href: "/bench",
+    cta: "Open WorkflowBench v0",
+  },
+  {
+    key: "docs",
+    title: "Docs and quickstart",
+    description:
+      "Create an n8n API key, onboard an instance, import the Error Workflow, send a test failure, and verify the connection.",
+    href: "/docs",
+    cta: "Read docs",
+  },
+  {
+    key: "login",
+    title: "Sign in",
+    description:
+      "Open the authenticated repair inbox at /app for connected instances, approvals, and audit history.",
+    href: "/login",
+    cta: "Sign in to Kintsugi",
+  },
+] as const;
+
+/** Public `/` landing page (Teccha blocks): Kintsugi Cloud positioning and public entry links. */
 export function LandingPage(): React.ReactElement {
   return (
     <PublicShell>
-      <div className="flex min-w-0 flex-col gap-6">
-        <Alert variant="info" className="min-w-0">
-          <AlertTitle>Public preview</AlertTitle>
-          <AlertDescription>
-            <p className="text-pretty">
-              Kintsugi Cloud is the hosted control plane for self-repairing n8n
-              workflows. The landing page, public demo, and docs are open
-              without a session; sign in to connect an instance and open the
-              repair inbox.
-            </p>
-          </AlertDescription>
-        </Alert>
+      <div className="flex min-w-0 flex-col gap-8">
+        <HeroSection43
+          badge="Kintsugi Cloud"
+          title="Repair production n8n failures with evidence, replay, and an audit trail"
+          description="Kintsugi Cloud captures failures from your n8n Error Workflow, diagnoses the root cause, proposes a minimal patch, verifies the fix by replay, and gates risky changes through human approval before publishing and verifying recovery."
+          primaryHref="/demo"
+          primaryLabel="Open public demo"
+          secondaryHref="/docs"
+          secondaryLabel="Read the quickstart"
+        />
 
-        <section
-          aria-labelledby="landing-heading"
-          className="flex min-w-0 flex-col gap-4 py-2 md:py-6"
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge variant="outline" size="sm" className="font-mono">
-              Kintsugi Cloud
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              Self-repairing agent for n8n
-            </span>
-          </div>
-          <h1
-            id="landing-heading"
-            className="max-w-3xl text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
+        <p className="text-pretty text-[12px]/[18px] text-neutral-900/66 dark:text-neutral-100/66">
+          Also linked from the public navigation:{" "}
+          <Link
+            href="/bench"
+            className="rounded-[var(--rb-r-sm,6px)] font-[450] text-neutral-900 underline decoration-1 underline-offset-4 outline-none hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100"
           >
-            Repair production n8n failures with evidence, replay, and an audit
-            trail
-          </h1>
-          <p className="max-w-2xl text-pretty text-sm text-muted-foreground sm:text-base">
-            Kintsugi Cloud captures failures from your n8n Error Workflow,
-            diagnoses the root cause, proposes a minimal patch, verifies the fix
-            by replay, and gates risky changes through human approval before
-            publishing and verifying recovery.
-          </p>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Link href="/demo" className={buttonVariants({ size: "lg" })}>
-              Open public demo
-            </Link>
-            <Link
-              href="/docs"
-              className={buttonVariants({ variant: "outline", size: "lg" })}
-            >
-              Read the quickstart
-            </Link>
-          </div>
-          <p className="text-pretty text-xs text-muted-foreground">
-            Also linked from the public navigation:{" "}
-            <Link
-              href="/bench"
-              className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-4 outline-none transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Benchmark
-            </Link>{" "}
-            and{" "}
-            <Link
-              href="/login"
-              className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-4 outline-none transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Sign in
-            </Link>
-            .
-          </p>
-        </section>
+            Benchmark
+          </Link>{" "}
+          and{" "}
+          <Link
+            href="/login"
+            className="rounded-[var(--rb-r-sm,6px)] font-[450] text-neutral-900 underline decoration-1 underline-offset-4 outline-none hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rb-accent,var(--primary))] dark:text-neutral-100"
+          >
+            Sign in
+          </Link>
+          .
+        </p>
 
-        <section
-          aria-labelledby="repair-loop-heading"
-          className="flex min-w-0 flex-col gap-3"
-        >
-          <header className="flex min-w-0 flex-col gap-1">
-            <h2
-              id="repair-loop-heading"
-              className="text-balance text-lg font-semibold tracking-tight text-foreground"
-            >
-              The repair loop
-            </h2>
-            <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-              Every stage is observable from the operator console, and every
-              automated decision is recorded.
-            </p>
-          </header>
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {REPAIR_STAGES.map((stage) => (
-              <Card key={stage.step} className="min-w-0">
-                <CardHeader>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {stage.step}
-                    </span>
-                    <CardTitle render={<h3 />} className="text-base">
-                      {stage.title}
-                    </CardTitle>
-                  </div>
-                  <CardDescription className="text-pretty">
-                    {stage.description}
-                  </CardDescription>
-                </CardHeader>
-              </Card>
-            ))}
-          </div>
-        </section>
+        <HowItWorks6
+          headingId="repair-loop-heading"
+          heading="The repair loop"
+          description="Every stage is observable from the operator console, and every automated decision is recorded."
+          steps={REPAIR_STAGES.map((stage) => ({
+            key: stage.step,
+            label: stage.step,
+            title: stage.title,
+            description: stage.description,
+          }))}
+        />
 
-        <section
-          aria-labelledby="explore-heading"
-          className="flex min-w-0 flex-col gap-3"
-        >
-          <header className="flex min-w-0 flex-col gap-1">
-            <h2
-              id="explore-heading"
-              className="text-balance text-lg font-semibold tracking-tight text-foreground"
-            >
-              Explore Kintsugi Cloud
-            </h2>
-            <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
-              Start with the read-only demo, read the setup guide, compare
-              the public WorkflowBench v0 leaderboard, or sign in to the
-              operator console.
-            </p>
-          </header>
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle render={<h3 />} className="text-base">
-                  Public demo
-                </CardTitle>
-                <CardDescription className="text-pretty">
-                  Inspect seeded failures with sample timelines, diagnoses,
-                  patches, and replay reports. Read-only, no session required.
-                </CardDescription>
-              </CardHeader>
-              <CardPanel className="pt-0">
-                <Link
-                  href="/demo"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  Open demo
-                </Link>
-              </CardPanel>
-            </Card>
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle render={<h3 />} className="text-base">
-                  WorkflowBench v0
-                </CardTitle>
-                <CardDescription className="text-pretty">
-                  Reproducible golden-set leaderboard for the repair pipeline:
-                  repair_success, safety, cost, and latency_ms with the exact
-                  npm run bench command.
-                </CardDescription>
-              </CardHeader>
-              <CardPanel className="pt-0">
-                <Link
-                  href="/bench"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  Open WorkflowBench v0
-                </Link>
-              </CardPanel>
-            </Card>
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle render={<h3 />} className="text-base">
-                  Docs and quickstart
-                </CardTitle>
-                <CardDescription className="text-pretty">
-                  Create an n8n API key, onboard an instance, import the Error
-                  Workflow, send a test failure, and verify the connection.
-                </CardDescription>
-              </CardHeader>
-              <CardPanel className="pt-0">
-                <Link
-                  href="/docs"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  Read docs
-                </Link>
-              </CardPanel>
-            </Card>
-            <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle render={<h3 />} className="text-base">
-                  Sign in
-                </CardTitle>
-                <CardDescription className="text-pretty">
-                  Open the authenticated repair inbox at /app for connected
-                  instances, approvals, and audit history.
-                </CardDescription>
-              </CardHeader>
-              <CardPanel className="pt-0">
-                <Link
-                  href="/login"
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  Sign in to Kintsugi
-                </Link>
-              </CardPanel>
-            </Card>
-          </div>
-        </section>
+        <Features9
+          headingId="explore-heading"
+          heading="Explore Kintsugi Cloud"
+          description="Start with the read-only demo, read the setup guide, compare the public WorkflowBench v0 leaderboard, or sign in to the operator console."
+          items={[...EXPLORE_ITEMS]}
+        />
+
+        <Cta6
+          title="Every break becomes a golden seam."
+          description="Connect an n8n instance, install the Error Workflow once, and let Kintsugi diagnose, patch, replay-verify, and gate every repair with a human decision and an audit trail."
+          primaryHref="/demo"
+          primaryLabel="Start in the demo"
+          secondaryHref="/bench"
+          secondaryLabel="Explore WorkflowBench v0"
+        />
       </div>
     </PublicShell>
   );

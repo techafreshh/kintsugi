@@ -2,8 +2,7 @@
 
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { TAlert, TButton } from "@/components/techa/kit";
 import { fetchErrorWorkflow } from "./client";
 import {
   ERROR_WORKFLOW_SECRET_PLACEHOLDER,
@@ -146,24 +145,24 @@ export function ErrorWorkflowInstaller({
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3">
+    <section className="flex min-w-0 flex-col gap-2 rounded-[var(--rb-r-sm,6px)] border border-neutral-900/8 bg-neutral-900/2 p-3 dark:border-neutral-100/8 dark:bg-neutral-100/2">
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-xs font-medium text-foreground">
+        <h3 className="text-[13px]/[18px] font-[450] text-neutral-900 dark:text-neutral-100">
           Install the Error Workflow
         </h3>
-        <p className="text-pretty text-xs text-muted-foreground">
+        <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
           Import this prebuilt Error Trigger workflow into n8n. It posts failed
           executions to the hook URL with the
           <span className="font-mono"> x-kintsugi-secret </span>
           header.
         </p>
         {usesLocalCredentials ? null : (
-          <p className="text-pretty text-xs text-muted-foreground">
+          <p className="text-pretty text-[12px]/[16px] text-neutral-900/66 dark:text-neutral-100/66">
             {secret !== "" ? (
               <>
                 This workflow includes the new webhook secret from the latest
                 rotation. Replace the{" "}
-                <code translate="no" className="font-mono text-foreground">
+                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
                 placeholder with your saved hook token before importing into
@@ -173,11 +172,11 @@ export function ErrorWorkflowInstaller({
               <>
                 Because the saved hook URL and webhook secret are not
                 retrievable after onboarding, this workflow uses the{" "}
-                <code translate="no" className="font-mono text-foreground">
+                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
                   {ERROR_WORKFLOW_TOKEN_PLACEHOLDER}
                 </code>{" "}
                 and{" "}
-                <code translate="no" className="font-mono text-foreground">
+                <code translate="no" className="font-mono text-neutral-900 dark:text-neutral-100">
                   {ERROR_WORKFLOW_SECRET_PLACEHOLDER}
                 </code>{" "}
                 placeholders. Replace them with the values you saved during
@@ -188,7 +187,7 @@ export function ErrorWorkflowInstaller({
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button
+        <TButton
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
@@ -199,8 +198,8 @@ export function ErrorWorkflowInstaller({
           }}
         >
           Download Error Workflow JSON
-        </Button>
-        <Button
+        </TButton>
+        <TButton
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
@@ -211,12 +210,12 @@ export function ErrorWorkflowInstaller({
           }}
         >
           Copy Error Workflow JSON
-        </Button>
+        </TButton>
       </div>
       <p
         aria-live="polite"
         role="status"
-        className="min-h-4 break-words text-pretty text-xs text-muted-foreground"
+        className="min-h-4 text-pretty text-[12px]/[16px] break-words text-neutral-900/66 dark:text-neutral-100/66"
       >
         {busy === "download"
           ? "Preparing Error Workflow download…"
@@ -225,12 +224,9 @@ export function ErrorWorkflowInstaller({
             : success ?? ""}
       </p>
       {error !== null ? (
-        <Alert variant="error" className="min-w-0">
-          <AlertTitle>Error Workflow failed</AlertTitle>
-          <AlertDescription>
-            <p className="break-words text-pretty">{error}</p>
-          </AlertDescription>
-        </Alert>
+        <TAlert variant="error" title="Error Workflow failed">
+          <p className="text-pretty break-words">{error}</p>
+        </TAlert>
       ) : null}
     </section>
   );

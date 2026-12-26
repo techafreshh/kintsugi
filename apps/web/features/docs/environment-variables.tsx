@@ -1,11 +1,6 @@
 import type React from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Card,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@/components/ui/card";
+import Faq1 from "@/components/techa/blocks/faq/Faq1";
+import { TAlert } from "@/components/techa/kit";
 
 interface EnvironmentVariable {
   name: string;
@@ -128,8 +123,9 @@ const ENVIRONMENT_VARIABLES: readonly EnvironmentVariable[] = [
 ];
 
 /**
- * Docs environment reference (issue #110): variable names and purposes only.
- * Values are never rendered or interpolated into the static export.
+ * Docs environment reference (issue #110, Techa blocks `Faq1`): variable
+ * names and purposes only. Values are never rendered or interpolated into the
+ * static export.
  */
 export function EnvironmentVariables(): React.ReactElement {
   return (
@@ -141,11 +137,11 @@ export function EnvironmentVariables(): React.ReactElement {
       <header className="flex min-w-0 flex-col gap-1.5">
         <h2
           id="environment-variables-heading"
-          className="text-balance font-serif text-xl font-semibold tracking-tight text-foreground"
+          className="text-balance font-serif text-[20px]/[26px] font-[450] tracking-[-0.015em] text-neutral-900 dark:text-neutral-100"
         >
           Environment variables
         </h2>
-        <p className="max-w-2xl text-pretty text-sm text-muted-foreground">
+        <p className="max-w-2xl text-pretty font-serif text-[14px]/[22px] text-neutral-900/66 dark:text-neutral-100/66">
           Configure Kintsugi Cloud through the deployment environment or a
           local, gitignored env file. Unset optional variables disable their
           feature instead of failing startup; POSTGRES_PASSWORD is required by
@@ -153,46 +149,28 @@ export function EnvironmentVariables(): React.ReactElement {
         </p>
       </header>
 
-      <Alert variant="info" className="min-w-0 font-sans">
-        <AlertTitle>Names only, no values</AlertTitle>
-        <AlertDescription>
+      <div className="font-sans">
+        <TAlert variant="info" title="Names only, no values">
           <p className="text-pretty">
             This reference lists variable names and purposes only. Real values
             belong in your environment or secret store and are never committed
             to the repository or embedded in this static page.
           </p>
-        </AlertDescription>
-      </Alert>
+        </TAlert>
+      </div>
 
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader className="p-4">
-          <CardTitle render={<h3 />} className="font-serif text-base">
-            Reference
-          </CardTitle>
-        </CardHeader>
-        <CardPanel className="p-0">
-          <dl className="flex min-w-0 flex-col divide-y divide-border">
-            {ENVIRONMENT_VARIABLES.map((variable) => (
-              <div
-                key={variable.name}
-                className="flex min-w-0 flex-col gap-1 px-4 py-3 sm:flex-row sm:gap-4"
-              >
-                <dt className="min-w-0 sm:w-64 sm:shrink-0">
-                  <code
-                    translate="no"
-                    className="block min-w-0 break-all whitespace-pre-wrap font-mono text-xs text-foreground"
-                  >
-                    {variable.name}
-                  </code>
-                </dt>
-                <dd className="min-w-0 text-pretty text-sm text-muted-foreground">
-                  {variable.purpose}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </CardPanel>
-      </Card>
+      <div className="font-sans">
+        <Faq1
+          title="Reference"
+          headingLevel="h3"
+          items={ENVIRONMENT_VARIABLES.map((variable) => ({
+            key: variable.name,
+            question: variable.name,
+            monoQuestion: true,
+            answer: variable.purpose,
+          }))}
+        />
+      </div>
     </section>
   );
 }

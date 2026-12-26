@@ -228,14 +228,14 @@ describe("app shell route architecture", () => {
     expect(login).toContain("postLogin");
     expect(login).toContain("setSessionHint");
     expect(login).toContain('router.replace("/app")');
-    expect(login).toContain("<Input");
-    expect(login).toContain("Signing in…");
+    expect(login).toContain("Authentication1");
+    expect(read("apps/web/components/techa/app-ui/authentication/Authentication1.tsx")).toContain("Signing in…");
 
     const gate = read("apps/web/features/auth/auth-gate.tsx");
     expect(gate).toContain("Session expired");
-    expect(gate).toContain("<Skeleton");
+    expect(gate).toContain("TSkeleton");
     expect(gate).toContain("Loading…");
-    expect(gate).toContain("<Alert variant=\"error\">");
+    expect(gate).toContain("TAlert");
     expect(gate).toContain("Retry");
 
     const tenant = read("apps/web/features/auth/tenant-context.tsx");
@@ -268,9 +268,10 @@ describe("app shell route architecture", () => {
     expect(isActiveNavPath("/audit", "/audit")).toBe(true);
   });
 
-  it("vendors the coss input primitive and records it in the ledger", () => {
-    expect(existsSync("apps/web/components/ui/input.tsx")).toBe(true);
-    expect(read("apps/web/components/ui/input.tsx")).toContain("@/lib/utils");
+  it("vendors the Techa input primitive and records it in the ledger", () => {
+    const kit = read("apps/web/components/techa/kit.tsx");
+    expect(kit).toContain("TInput");
+    expect(kit).toContain("@/lib/utils");
     expect(read("docs/UI_LIBRARY.md")).toContain("`input`");
   });
 });

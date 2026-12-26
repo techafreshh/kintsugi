@@ -2,15 +2,7 @@
 
 import type React from "react";
 import { useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import AgentActivity2 from "@/components/techa/app-ui/agent-activity/AgentActivity2";
 import { queueReplay } from "./client";
 import {
   REPLAY_STRATEGY_CHOICES,
@@ -32,7 +24,7 @@ interface QueueFeedback {
   message: string;
 }
 
-/** Queues one runner/test-run replay for the latest patch and reports errors. */
+/** Queues one runner/test-run replay for the latest patch and reports errors (Teacha `AgentActivity2`). */
 export function ReplayQueueControl({
   patch,
   onQueued,
@@ -43,7 +35,7 @@ export function ReplayQueueControl({
   const queueable = isReplayQueueable(patch);
   const unavailableReason = replayQueueUnavailableReason(patch);
 
-  function handleStrategyChange(value: string | null): void {
+  function handleStrategyChange(value: string): void {
     if (value === "runner" || value === "test-run") setStrategy(value);
   }
 
@@ -70,57 +62,23 @@ export function ReplayQueueControl({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-56">
-          <label
-            htmlFor="replay-strategy"
-            className="text-xs font-medium text-foreground"
-          >
-            Replay strategy
-          </label>
-          <Select
-            value={strategy}
-            items={[...REPLAY_STRATEGY_CHOICES]}
-            onValueChange={handleStrategyChange}
-          >
-            <SelectTrigger
-              id="replay-strategy"
-              className="min-w-0"
-              disabled={pending}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {REPLAY_STRATEGY_CHOICES.map((choice) => (
-                <SelectItem key={choice.value} value={choice.value}>
-                  {choice.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          loading={pending}
-          disabled={!queueable || pending}
-          onClick={() => void handleQueue()}
-        >
-          Queue replay
-        </Button>
-      </div>
-      {unavailableReason !== null ? (
-        <p className="text-pretty text-xs text-muted-foreground">
-          {unavailableReason}
-        </p>
-      ) : null}
-      {feedback !== null ? (
-        <Alert variant={feedback.variant}>
-          <AlertTitle>{feedback.title}</AlertTitle>
-          <AlertDescription>{feedback.message}</AlertDescription>
-        </Alert>
-      ) : null}
-    </div>
+    <AgentActivity2
+      strategy={strategy}
+      choices={[...REPLAY_STRATEGY_CHOICES]}
+      pending={pending}
+      queueable={queueable}
+      unavailableReason={unavailableReason}
+      feedback={
+        feedback === null
+          ? null
+          : {
+              tone: feedback.variant,
+              title: feedback.title,
+              message: feedback.message,
+            }
+      }
+      onStrategyChange={handleStrategyChange}
+      onQueue={() => void handleQueue()}
+    />
   );
 }
