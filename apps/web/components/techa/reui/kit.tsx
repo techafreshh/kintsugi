@@ -496,7 +496,7 @@ export function EmptyState({
   className,
 }: {
   title: string;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
 }): React.ReactElement {
@@ -522,9 +522,11 @@ export function EmptyState({
         >
           {title}
         </EmptyTitle>
-        <EmptyDescription className="text-sm/relaxed">
-          {description}
-        </EmptyDescription>
+        {description !== undefined ? (
+          <EmptyDescription className="text-sm/relaxed">
+            {description}
+          </EmptyDescription>
+        ) : null}
       </EmptyHeader>
       {action !== undefined ? <EmptyContent>{action}</EmptyContent> : null}
     </Empty>
